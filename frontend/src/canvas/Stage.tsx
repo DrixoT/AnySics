@@ -5,7 +5,7 @@ import Konva from "konva";
 import { useSceneStore } from "../scene/store";
 import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
 import { useThemeTokens } from "../theme";
-import { bodyPose, forceEdgePoint, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceEnd } from "../scene/geometry";
+import { bodyPose, forceEdgePoint, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd } from "../scene/geometry";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
@@ -27,8 +27,8 @@ import { NetPullBar } from "../analyze/NetPullBar";
 import { displacementAt, ropeDisplacements } from "../analyze/displacement";
 import { beats } from "../analyze/beats";
 import { easeOutExpo } from "../analyze/animate";
-import { slopeUnit } from "../scene/geometry";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
+import { analyzeEndBounds, arrowBelowByBody, endSceneForAnswer, layoutAnalyzeLabels, overlayPlacement } from "../analyze/labels";
 import { logEvent } from "../events";
 
 const WORLD_W = 1100, WORLD_H = 640;
@@ -78,31 +78,27 @@ export function Stage({ children }: { children?: ReactNode }) {
   const playback = useAnalyzePlayback(scene, mode);
   const [size, setSize] = useState({ width: 0, height: 0 }), [preview, setPreview] = useState<{ x: number; y: number } | null>(null), [ropePicks, setRopePicks] = useState<RopePick[]>([]), [forceStart, setForceStart] = useState<{ bodyId: string; x: number; y: number; rotationDeg: number } | null>(null), [liveIssue, setLiveIssue] = useState<null | { code: string; message: string; elementId?: string }>(null), [hoverId, setHoverId] = useState<string | null>(null), [editorFor, setEditorFor] = useState<string | null>(null), [enteringId, setEnteringId] = useState<string | null>(null);
   const [ringBodyId, setRingBodyId] = useState<string | null>(null), [agentForceId, setAgentForceId] = useState<string | null>(null), [reference, setReference] = useState<Analysis | null>(null), [feedbackFindingId, setFeedbackFindingId] = useState<string | null>(null), [errorLine, setErrorLine] = useState("");
+  const [overlaySize, setOverlaySize] = useState({ width: 360, height: 104 });
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId), findings = useSceneStore((state) => state.findings), feedbackStep = useSceneStore((state) => state.feedbackStep);
   const previousScene = useRef(scene), enteringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastValidatedScene = useRef(scene), checkRequest = useRef(0);
   useEffect(() => { if(mode!=="exercise"){setRingBodyId(null);setAgentForceId(null);setFeedbackFindingId(null);useSceneStore.getState().setFeedbackStep(0);} },[mode]);
   useEffect(() => { if(ringBodyId&&!scene.bodies.some(({id})=>id===ringBodyId))setRingBodyId(null);if(agentForceId&&!studentForces.some(({id})=>id===agentForceId))setAgentForceId(null); },[ringBodyId,agentForceId,scene.bodies,studentForces]);
   const transform = useMemo<StageTransform>(() => { const scale = Math.min(1, size.width / WORLD_W || 1, size.height / WORLD_H || 1), offsetX = (size.width - WORLD_W * scale) / 2, offsetY = (size.height - WORLD_H * scale) / 2; return { scale, offsetX, offsetY, worldToScreen: (x,y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x,y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) }; }, [size]);
-  const timing = playback.answer ? beats(playback.answer) : { barStart: 400, motionStart: 900 };
-  const barStart = timing.barStart, movementStart = timing.motionStart;
+  const timing = playback.answer ? beats(playback.answer) : null;
+  const barStart = timing?.barStart ?? 0, movementStart = timing?.motionStart ?? 0;
   const moving = playback.status === "playing" || playback.status === "done";
-  const motionProgress = playback.reduced ? 0 : Math.max(0, Math.min(1, (playback.elapsed - movementStart) / 2000));
+  const motionProgress = playback.reduced || !timing?.motion ? 0 : Math.max(0, Math.min(1, (playback.elapsed - movementStart) / timing.motion));
   const analysisScene = useMemo(() => {
     if (!playback.answer || !motionProgress) return scene;
-    const arrowBelowByBody: Record<string, number> = {};
-    for (const force of playback.answer.forces) {
-      const body = scene.bodies.find(({ id }) => id === force.bodyId); if (!body) continue;
-      const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), angle = -force.angleDeg * Math.PI / 180;
-      arrowBelowByBody[body.id] = Math.max(arrowBelowByBody[body.id] ?? 0, start.y + Math.sin(angle) * Math.max(24, Math.min(160, force.magnitude * 3)) - pose.y, 0);
-    }
+    const arrowLimits = arrowBelowByBody(scene, playback.answer, transform.scale);
     const moves = playback.answer!.motion.map((motion) => ({ body: scene.bodies.find(({ id }) => id === motion.bodyId), motion })).filter((item): item is { body: Body; motion: NonNullable<typeof item.motion> } => !!item.body);
-    const linked = moves.length > 1 && scene.ropes.length > 0 ? ropeDisplacements(scene, moves.map(({ body, motion }) => ({ body, directionDeg: motion.directionDeg })), playback.answer!.acceleration, motionProgress * 2, arrowBelowByBody) : [];
+    const linked = moves.length > 1 && scene.ropes.length > 0 ? ropeDisplacements(scene, moves.map(({ body, motion }) => ({ body, directionDeg: motion.directionDeg })), playback.answer!.acceleration, motionProgress * 2, arrowLimits) : [];
     const bodies = scene.bodies.map((body) => {
       const motion = playback.answer!.motion.find(({ bodyId }) => bodyId === body.id);
       if (!motion) return body;
       const moveIndex = moves.findIndex(({ body: item }) => item.id === body.id);
-      const shift = linked.length ? linked[moveIndex] : displacementAt(scene, body, motion.directionDeg, playback.answer!.acceleration, motionProgress, arrowBelowByBody[body.id] ?? 0);
+      const shift = linked.length ? linked[moveIndex] : displacementAt(scene, body, motion.directionDeg, playback.answer!.acceleration, motionProgress, arrowLimits[body.id] ?? 0);
       if (body.surfaceId) {
         const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
         if (surface) {
@@ -113,7 +109,26 @@ export function Stage({ children }: { children?: ReactNode }) {
       return { ...body, x: body.x + shift.x, y: body.y + shift.y };
     });
     return { ...scene, bodies };
-  }, [scene, playback.answer, motionProgress]);
+  }, [scene, playback.answer, motionProgress, transform.scale]);
+  const analyzeLayout = useMemo(() => {
+    const answer = playback.answer;
+    const endScene = answer ? endSceneForAnswer(scene, answer, transform.scale) : scene;
+    const labels = answer ? layoutAnalyzeLabels(endScene, answer, transform.scale) : [];
+    const bounds = answer ? analyzeEndBounds(scene, answer, labels, transform.scale) : sceneBounds(endScene);
+    const boundsScreen = {
+      minX: transform.worldToScreen(bounds.minX, 0).x,
+      minY: transform.worldToScreen(0, bounds.minY).y,
+      maxX: transform.worldToScreen(bounds.maxX, 0).x,
+      maxY: transform.worldToScreen(0, bounds.maxY).y,
+    };
+    const placement = overlayPlacement(boundsScreen, size, overlaySize);
+    const topLeftWorld = transform.screenToWorld(placement.left, placement.top);
+    const bottomRightWorld = transform.screenToWorld(placement.left + overlaySize.width, placement.top + overlaySize.height);
+    return { ...placement, endScene, overlayWorld: [{ x: topLeftWorld.x, y: topLeftWorld.y, width: bottomRightWorld.x - topLeftWorld.x, height: bottomRightWorld.y - topLeftWorld.y }] };
+  }, [scene, playback.answer, transform, size, overlaySize]);
+  const onOverlayMeasured = useCallback((measured: { width: number; height: number }) => {
+    setOverlaySize((current) => current.width === measured.width && current.height === measured.height ? current : measured);
+  }, []);
   activeTransform = transform;
   useEffect(() => { window.dispatchEvent(new Event("anysics-stage-transform")); }, [transform]);
   useEffect(() => {
@@ -157,19 +172,6 @@ export function Stage({ children }: { children?: ReactNode }) {
     store.add(result.kind, result.element);
   };
   const issues = validate(scene), issue = liveIssue ?? issues[0] ?? null, anchor = issue ? (issue.elementId ? poseCenter(scene, issue.elementId) : { x: 550, y: 56 }) : poseCenter(scene, selectionId), selectedPose = poseCenter(scene, selectionId), screenAnchor = transform.worldToScreen(anchor.x, anchor.y), screenSelected = transform.worldToScreen(selectedPose.x, selectedPose.y);
-  const analyzeBounds = sceneBounds(analysisScene);
-  const endBounds = playback.answer?.forces.reduce((bounds, force) => {
-    const body = analysisScene.bodies.find(({ id }) => id === force.bodyId); if (!body) return bounds;
-    const pose = bodyPose(analysisScene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), angle = -force.angleDeg * Math.PI / 180;
-    const length = Math.max(24, Math.min(160, force.magnitude * 3)), tipX = start.x + Math.cos(angle) * length, tipY = start.y + Math.sin(angle) * length;
-    return { minX: Math.min(bounds.minX, tipX - 44), maxX: Math.max(bounds.maxX, tipX + 8), maxY: Math.max(bounds.maxY, tipY + 24) };
-  }, { minX: analyzeBounds.minX, maxX: analyzeBounds.maxX, maxY: analyzeBounds.maxY }) ?? { minX: analyzeBounds.minX, maxX: analyzeBounds.maxX, maxY: analyzeBounds.maxY };
-  const boundsScreen = transform.worldToScreen(endBounds.minX, endBounds.maxY);
-  const barTop = Math.min(Math.max(8, boundsScreen.y + 48), Math.max(8, size.height - 104 - 72));
-  const barScreenAnchor = { x: boundsScreen.x, y: barTop };
-  const barLeft = size.height - 104 - (boundsScreen.y + 48) >= 72
-    ? Math.max(8, Math.min(size.width - 288, transform.worldToScreen((endBounds.minX + endBounds.maxX) / 2, 0).x - 140))
-    : Math.max(8, Math.min(size.width - 288, transform.worldToScreen(endBounds.minX, 0).x));
   const chips = scrubberSpecs(scene, selectionId);
   const runCheck = async () => {
     const store = useSceneStore.getState();
@@ -200,7 +202,7 @@ export function Stage({ children }: { children?: ReactNode }) {
         {(mode === "analyze" && moving ? analysisScene : scene).bodies.map((body) => {const drawScene=mode === "analyze"&&moving?analysisScene:scene, pose=bodyPose(drawScene,body);return <ScaleInGroup key={body.id} x={pose.x} y={pose.y} active={enteringId===body.id}><BlockElement body={body} scene={drawScene} tokens={tokens} selected={selectionId===body.id} invalid={issue?.elementId===body.id} draggable={mode==="build"&&!tool} onSelect={()=>clickBody(body)} onDown={()=>{if(mode==="build"&&tool==="applied")setForceStart({bodyId:body.id,...bodyPose(scene,body)});}} onMove={(x,y)=> { const snap=nearestSurface(scene,{x,y}), surface=snap&&snap.distance<60?snap:null; useSceneStore.getState().update(body.id,body.surfaceId||surface?{surfaceId:surface?.surfaceId??body.surfaceId,s:surface?.s??body.s}:{x,y}); }} /></ScaleInGroup>;})}
         {mode !== "analyze" && scene.appliedForces.map((force) => {const body=scene.bodies.find((item)=>item.id===force.bodyId),pose=body?bodyPose(scene,body):{x:0,y:0};return <ScaleInGroup key={force.id} x={pose.x} y={pose.y} active={enteringId===force.id}><AppliedForceElement force={force} scene={scene} tokens={tokens} selected={selectionId===force.id} draggable={mode==="build"} onSelect={()=>useSceneStore.getState().select(force.id)} onMove={(angleDeg,magnitude)=>useSceneStore.getState().update(force.id,{angleDeg,magnitude})} /></ScaleInGroup>;})}
         {(mode === "analyze"&&moving?analysisScene:scene).ropes.map((rope) => {const drawScene=mode === "analyze"&&moving?analysisScene:scene,path=ropePath(drawScene,rope),xs=path.filter((_,i)=>i%2===0),ys=path.filter((_,i)=>i%2===1),x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;return <ScaleInGroup key={`rope-top-${rope.id}`} x={x} y={y} active={false}><RopeElement rope={rope} scene={drawScene} tokens={tokens} selected={selectionId===rope.id} onHover={(hovered)=>setHoverId(hovered?rope.id:null)} onSelect={()=>useSceneStore.getState().select(rope.id)} /></ScaleInGroup>;})}
-        {mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} scale={transform.scale} reduced={playback.reduced} tokens={tokens} />}
+        {mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyzeLayout.overlayWorld} />}
         {scene.surfaces.map((surface) => { const end=surfaceEnd(surface), covered=scene.pulleys.some((pulley)=>Math.hypot(pulley.x-end.x,pulley.y-end.y)<pulleyRadius(scene,pulley)+8), active=selectionId===surface.id||hoverId===surface.id; return <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active&&!covered?.8:0} listening={!covered} hitStrokeWidth={32} draggable={mode==="build"&&!tool&&!covered} onMouseEnter={()=>setHoverId(surface.id)} onMouseLeave={()=>setHoverId(null)} onClick={()=>useSceneStore.getState().select(surface.id)} onTap={()=>useSceneStore.getState().select(surface.id)} onDragMove={(event)=>{const p=event.target.position(), dx=p.x-surface.x,dy=surface.y-p.y; const angle=Math.min(75,Math.max(0,Math.round(Math.atan2(dy,dx)*180/Math.PI))); useSceneStore.getState().update(surface.id,{angleDeg:angle,length:Math.max(100,Math.hypot(dx,dy))});}} onDragEnd={()=>{}} />; })}
         {preview && tool === "block" && <Rect x={preview.x-28} y={preview.y-28} width={56} height={56} cornerRadius={4} stroke={tokens.accent} strokeWidth={2} dash={[5,4]} listening={false} />}
         {preview && tool === "surface" && <Line points={[preview.x,preview.y,preview.x+420,preview.y]} stroke={tokens.accent} strokeWidth={3} dash={[5,4]} listening={false} />}
@@ -218,8 +220,8 @@ export function Stage({ children }: { children?: ReactNode }) {
     {scene.pulleys.filter((item)=>item.id===selectionId||item.id===hoverId).map((pulley)=>{const point=transform.worldToScreen(pulley.x+pulleyRadius(scene,pulley)+5,pulley.y-pulleyRadius(scene,pulley));return <span key={`lock-${pulley.id}`} title="Frictionless" aria-label="Frictionless" className="pointer-events-auto absolute z-20 text-muted" style={{left:point.x,top:point.y}}><LockSimple size={16} weight="regular" /></span>;})}
     {scene.ropes.filter((item)=>item.id===selectionId||item.id===hoverId).map((rope)=>{const path=ropePath(scene,rope), index=Math.max(0,Math.floor(path.length/4)), point=transform.worldToScreen(path[index]??0,path[index+1]??0);return <span key={`lock-${rope.id}`} title="Massless" aria-label="Massless" className="pointer-events-auto absolute z-20 text-muted" style={{left:point.x,top:point.y}}><LockSimple size={16} weight="regular" /></span>;})}
     {mode === "exercise" && <ExerciseLayer scene={scene} transform={transform} size={size} ringBodyId={ringBodyId} setRingBodyId={setRingBodyId} agentForceId={agentForceId} setAgentForceId={setAgentForceId} feedbackFindingId={feedbackFindingId} setFeedbackFindingId={setFeedbackFindingId} errorLine={errorLine} runCheck={runCheck} onCanvasFocus={() => hostRef.current?.focus({ preventScroll: true })} />}
-    {mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart && <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / 500)} hint={(playback.reduced || playback.elapsed >= barStart + 500) ? playback.answer.hint : undefined} style={{ left: barLeft, top: barScreenAnchor.y }} tokens={{ friction: tokens["force-friction"], applied: tokens["force-applied"], ink: tokens.ink }} />}
-    {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <Feedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "Unsupported" }} pointer="up" style={{ left: barLeft, top: barScreenAnchor.y + 30 }} />}
+    {mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart && <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} style={{ left: analyzeLayout.left, top: analyzeLayout.top }} tokens={{ friction: tokens["force-friction"], applied: tokens["force-applied"], ink: tokens.ink }} onMeasured={onOverlayMeasured} />}
+    {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <Feedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "Unsupported" }} pointer="up" style={{ left: analyzeLayout.left, top: analyzeLayout.top }} />}
     <Feedback issue={mode === "build" ? visibleIssue : null} style={{ left: screenAnchor.x+24, top: screenAnchor.y-56 }} />
     {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
     <div className="sr-only">{[...scene.bodies.map((item)=>({id:item.id,label:`Block ${item.label}`})),...scene.surfaces.map((item)=>({id:item.id,label:"Surface"})),...scene.pulleys.map((item)=>({id:item.id,label:"Pulley"})),...scene.ropes.map((item)=>({id:item.id,label:"Rope"})),...scene.appliedForces.map((item)=>({id:item.id,label:"Applied force"})),{id:"__gravity",label:"Gravity"}].map((item)=><button key={item.id} className="canvas-element-button" aria-label={item.label} onFocus={()=>useSceneStore.getState().select(item.id)} onClick={()=>{ if (mode==="exercise" && scene.bodies.some((body)=>body.id===item.id)) setRingBodyId(item.id); else useSceneStore.getState().select(item.id); }} />)}{mode==="exercise"&&studentForces.map((force)=><button key={force.id} className="canvas-element-button" aria-label={forceNames[force.type]} onFocus={()=>useSceneStore.getState().selectStudentForce(force.id)} onClick={()=>useSceneStore.getState().selectStudentForce(force.id)}/>)}</div>
