@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { presets } from "./presets";
 import { bodyPose } from "./geometry";
 import type { AppliedForce, Body, Pulley, Rope, Scene, Surface } from "./types";
+import { validate } from "./validate";
 
 export type Mode = "build" | "exercise" | "analyze";
 export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | null;
@@ -17,16 +18,22 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function persist(scene: Scene) {
   if (typeof window === "undefined") return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => localStorage.setItem("anysics.scene", JSON.stringify(scene)), 300);
+  saveTimer = setTimeout(() => { try { localStorage.setItem("anysics.scene", JSON.stringify(scene)); } catch { /* storage can be unavailable */ } }, 300);
 }
-function validScene(value: unknown): value is Scene {
+export function validScene(value: unknown): value is Scene {
   if (!value || typeof value !== "object") return false;
-  const scene = value as Scene;
-  return scene.version === 1 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces].every(Array.isArray);
+  try {
+    const scene = value as Scene;
+    return scene.version === 1 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces].every(Array.isArray) && validate(scene).length === 0;
+  } catch { return false; }
+}
+export function restoreScene(raw: string | null): Scene {
+  try { if (raw) { const parsed: unknown = JSON.parse(raw); if (validScene(parsed)) return parsed; } } catch { /* use preset */ }
+  return structuredClone(presets[2]);
 }
 function initialScene(): Scene {
   if (typeof window !== "undefined") {
-    try { const raw = localStorage.getItem("anysics.scene"); if (raw) { const parsed: unknown = JSON.parse(raw); if (validScene(parsed)) return parsed; } } catch { /* use preset */ }
+    try { return restoreScene(localStorage.getItem("anysics.scene")); } catch { /* use preset */ }
   }
   return structuredClone(presets[2]);
 }
