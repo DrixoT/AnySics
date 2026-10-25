@@ -1,4 +1,6 @@
 import os
+import re
+import json
 
 import anthropic
 
@@ -42,6 +44,10 @@ def _tool_input(response, tool_name: str):
     return block.input
 
 
+def _one_clean_sentence(value: str) -> bool:
+    return not any(mark in value for mark in ("—", "–")) and len(re.findall(r"[.!?](?:\s|$)", value.strip())) <= 1
+
+
 def analyze(scene: Scene, key: str, reference: Analysis) -> Analysis:
     if stub_mode():
         return reference
@@ -60,11 +66,16 @@ def phrase(findings: list[Finding], reference: Analysis, scene: Scene, key: str)
     try:
         response = client_for_key(key).messages.create(
             model=MODEL, max_tokens=2000, system=HINT_SYSTEM,
-            messages=[{"role": "user", "content": [{"kind": f.kind, "bodyId": f.bodyId, "forceType": f.forceType, "expectedAngleDeg": f.expectedAngleDeg, "expectedMagnitude": f.expectedMagnitude} for f in findings]}],
+            messages=[{"role": "user", "content": json.dumps([f.model_dump() for f in findings])}],
             tools=[HINT_TOOL], tool_choice={"type": "tool", "name": "phrase_hints"},
         )
         hints = _tool_input(response, "phrase_hints")["hints"]
-        if len(hints) != len(findings) or any(not isinstance(h, dict) or not isinstance(h.get("question"), str) or not isinstance(h.get("explanation"), str) for h in hints):
+        if len(hints) != len(findings) or any(
+            not isinstance(h, dict) or not isinstance(h.get("question"), str) or
+            not isinstance(h.get("explanation"), str) or
+            not _one_clean_sentence(h["question"]) or not _one_clean_sentence(h["explanation"])
+            for h in hints
+        ):
             return fallback
         return hints
     except Exception:

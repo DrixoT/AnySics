@@ -7,14 +7,14 @@ FORCES = {
 }
 
 
-def _agent(value: str) -> str:
+def _agent(value: str, scene: Scene) -> str:
     if value == "earth":
         return "Earth"
     if value == "hand":
         return "hand"
-    if value.startswith("surface"):
+    if value in {surface.id for surface in scene.surfaces}:
         return "surface"
-    if value.startswith("rope"):
+    if value in {rope.id for rope in scene.ropes}:
         return "rope"
     return value
 
@@ -35,7 +35,7 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points at {finding.expectedAngleDeg:.0f}°, not where you drew it."}
     if finding.kind == "wrong_agent":
         force = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == finding.forceType), None)
-        agent = _agent(force.exertedBy) if force else "the object"
+        agent = _agent(force.exertedBy, scene) if force else "the object"
         return {"question": f"Which object exerts the {name} ({sym})?", "explanation": f"The {name} is exerted by the {agent}."}
     value = finding.expectedMagnitude or 0
     inclined = finding.forceType == "normal" and any(
