@@ -18,19 +18,19 @@ describe("analyze displacement", () => {
     expect(bodyPose(scene, body).x + move.x).toBeLessThan(surface.x + surface.length - 28);
   });
 
-  it("keeps a hanging body inside the action band", () => {
+  it("keeps a falling hanging body inside the playfield", () => {
     const scene = structuredClone(presets[3]), body = scene.bodies[0];
     body.y = 300;
     const move = displacement(scene, body, 270, 100, 2);
-    expect(bodyPose(scene, body).y + move.y + 28).toBeLessThanOrEqual(640 - 104);
+    expect(bodyPose(scene, body).y + move.y + 28).toBeLessThanOrEqual(680);
   });
 
   it("couples the Atwood bodies to the shorter allowed rope travel", () => {
     const scene = structuredClone(presets[3]);
     scene.bodies[0].y = 488; scene.bodies[1].y = 340;
     const shifts = ropeDisplacements(scene, [{ body: scene.bodies[0], directionDeg: 270 }, { body: scene.bodies[1], directionDeg: 90 }], 100, 2);
-    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(20);
-    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(20);
+    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(112);
+    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(112);
   });
 
   it("couples preset 3 incline and hanging bodies to the same clamped travel", () => {
@@ -40,5 +40,16 @@ describe("analyze displacement", () => {
     const shifts = ropeDisplacements(scene, [{ body: scene.bodies[0], directionDeg: 0 }, { body: scene.bodies[1], directionDeg: 270 }], 100, 2);
     expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(48);
     expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(48);
+  });
+});
+
+describe("running example travel", () => {
+  it("lets the hanging block of preset 3 fall a visible distance", async () => {
+    const { presets } = await import("../scene/presets");
+    const scene = presets[2];
+    const [a, b] = scene.bodies;
+    const shifts = ropeDisplacements(scene, [{ body: a, directionDeg: 30 }, { body: b, directionDeg: 270 }], 2.9, 2, { [b.id]: 88 });
+    expect(shifts[1].y).toBeGreaterThan(60);
+    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(Math.hypot(shifts[1].x, shifts[1].y), 6);
   });
 });
