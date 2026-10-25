@@ -20,6 +20,8 @@ async function assertTextCensus(page: Page) {
 }
 
 test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
+  const eventCount = async () => (await (await request.get("/api/events/count")).json()).count as number;
+  const before = await eventCount();
   await page.goto("/");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -47,7 +49,5 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Flag: Force of motion" })).toHaveCount(1);
   await assertTextCensus(page);
 
-  const count = await request.get("/api/events/count");
-  expect(count.ok()).toBeTruthy();
-  expect((await count.json()).count).toBeGreaterThan(0);
+  await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
 });
