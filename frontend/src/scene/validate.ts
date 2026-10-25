@@ -9,6 +9,7 @@ const messages = {
   rope_same_body: "Tie the rope between two different blocks.",
   rope_unknown_ref: "Connect the rope to two blocks and a pulley.",
   body_two_ropes: "A block can hold only one rope.",
+  rope_needs_hanging: "Hang one block below the pulley.",
   angle_range: "Keep the slope between 0° and 75°.",
   mass_positive: "Give every block a mass above zero.",
   friction_order: "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
@@ -61,6 +62,8 @@ export function validate(scene: Scene): ValidationIssue[] {
       if (attachedBodies.has(bodyId)) issues.push(issue("body_two_ropes", bodyId));
       attachedBodies.add(bodyId);
     }
+    const ends = scene.bodies.filter((body) => body.id === rope.fromBodyId || body.id === rope.toBodyId);
+    if (rope.fromBodyId !== rope.toBodyId && ends.every((body) => body.surfaceId !== null)) issues.push(issue("rope_needs_hanging", rope.id));
   }
 
   for (const body of scene.bodies) {

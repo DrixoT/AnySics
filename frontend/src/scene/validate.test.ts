@@ -60,3 +60,11 @@ describe("scene validation", () => {
     });
   }
 });
+
+describe("rope over a pulley", () => {
+  it("needs one hanging block", () => {
+    const scene = structuredClone(presets[2]);
+    scene.bodies[1] = { ...scene.bodies[1], surfaceId: scene.surfaces[0].id, s: 0.3 };
+    expect(validate(scene).map((item) => item.code)).toEqual(["rope_needs_hanging"]);
+  });
+});

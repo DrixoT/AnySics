@@ -120,6 +120,7 @@ MESSAGES = {
     "rope_same_body": "Tie the rope between two different blocks.",
     "rope_unknown_ref": "Connect the rope to two blocks and a pulley.",
     "body_two_ropes": "A block can hold only one rope.",
+    "rope_needs_hanging": "Hang one block below the pulley.",
     "angle_range": "Keep the slope between 0° and 75°.",
     "mass_positive": "Give every block a mass above zero.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
@@ -170,6 +171,9 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
             if body_id in attached_bodies:
                 issues.append(_issue("body_two_ropes", body_id))
             attached_bodies.add(body_id)
+        ends = [body for body in scene.bodies if body.id in (rope.fromBodyId, rope.toBodyId)]
+        if rope.fromBodyId != rope.toBodyId and all(body.surfaceId is not None for body in ends):
+            issues.append(_issue("rope_needs_hanging", rope.id))
 
     for body in scene.bodies:
         if body.surfaceId is None and body.id not in attached_bodies:
