@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { useTheme } from "../theme";
 import { useSceneStore, type Mode } from "../scene/store";
 import { PresetGrid } from "./PresetGrid";
+import { logEvent } from "../events";
 
 function Tip({ children, label }: { children: React.ReactElement; label: string }) {
   return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
@@ -22,8 +23,8 @@ export function TopBar({ onKeyClick, keyVerified, keyFailed }: { onKeyClick: () 
       <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="analyze" aria-label="Analyze"><Play size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Analyze</TooltipContent></Tooltip>
     </ToggleGroup>
     <div className="ml-auto flex items-center gap-1">
-      <PresetGrid onLoad={(scene) => useSceneStore.getState().loadScene(scene)} />
-      <Tip label="Theme"><Button variant="ghost" size="icon" aria-label="Theme" onClick={toggle}>{theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</Button></Tip>
+      <PresetGrid onLoad={(scene, index) => useSceneStore.getState().loadScene(scene, index)} />
+      <Tip label="Theme"><Button variant="ghost" size="icon" aria-label="Theme" onClick={() => { const next = theme === "dark" ? "light" : "dark"; toggle(); logEvent("theme", { theme: next }); }}>{theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</Button></Tip>
       <Tip label="Key"><Button variant="ghost" size="icon" aria-label="Key" className={keyFailed ? "text-signal" : keyVerified ? "text-accent" : "text-muted"} onClick={onKeyClick}><Key size={20} weight="regular" /></Button></Tip>
     </div>
   </header>;

@@ -17,7 +17,7 @@ export type Analysis = {
 };
 export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number };
 export type Finding = { kind: "missing" | "extra" | "misdirected" | "wrong_agent" | "wrong_magnitude"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
-export type Event = { ts: string; sessionId: string; kind: string; payload: Record<string, unknown> };
+export type Event = { ts: number; sessionId: string; kind: string; payload: Record<string, unknown> };
 
 export class ApiError extends Error {
   readonly status: number;
