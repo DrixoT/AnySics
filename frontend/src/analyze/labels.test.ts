@@ -33,3 +33,12 @@ describe("analyze label placement", () => {
     expect(placeLabel([{ ...blocked }, { x: 20, y: 0, width: 10, height: 10 }], [blocked])).toEqual({ x: 20, y: 0, width: 10, height: 10 });
   });
 });
+
+describe("overlay placement on a narrow canvas", () => {
+  it("goes above the scene when neither below nor left fits", async () => {
+    const { overlayPlacement } = await import("./labels");
+    const place = overlayPlacement({ minX: 120, minY: 300, maxX: 600, maxY: 820 }, { width: 696, height: 968 }, { width: 320, height: 110 });
+    expect(place.top + 110).toBeLessThanOrEqual(300 - 24);
+    expect(place.side).toBe(false);
+  });
+});

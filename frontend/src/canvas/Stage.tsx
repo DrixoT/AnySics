@@ -84,7 +84,15 @@ export function Stage({ children }: { children?: ReactNode }) {
   const lastValidatedScene = useRef(scene), checkRequest = useRef(0);
   useEffect(() => { if(mode!=="exercise"){setRingBodyId(null);setAgentForceId(null);setFeedbackFindingId(null);useSceneStore.getState().setFeedbackStep(0);} },[mode]);
   useEffect(() => { if(ringBodyId&&!scene.bodies.some(({id})=>id===ringBodyId))setRingBodyId(null);if(agentForceId&&!studentForces.some(({id})=>id===agentForceId))setAgentForceId(null); },[ringBodyId,agentForceId,scene.bodies,studentForces]);
-  const transform = useMemo<StageTransform>(() => { const scale = Math.min(1, size.width / WORLD_W || 1, size.height / WORLD_H || 1), offsetX = (size.width - WORLD_W * scale) / 2, offsetY = (size.height - WORLD_H * scale) / 2; return { scale, offsetX, offsetY, worldToScreen: (x,y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x,y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) }; }, [size]);
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch), frameRef = useRef<{ epoch: number; box: { minX: number; minY: number; maxX: number; maxY: number } } | null>(null);
+  const frame = useMemo(() => {
+    const empty = !scene.surfaces.length && !scene.bodies.length && !scene.pulleys.length;
+    const bounds = sceneBounds(scene), padded = empty ? { minX: 0, minY: 0, maxX: WORLD_W, maxY: WORLD_H } : { minX: bounds.minX - 120, minY: bounds.minY - 140, maxX: bounds.maxX + 120, maxY: bounds.maxY + 140 };
+    const previous = frameRef.current, box = !previous || previous.epoch !== sceneEpoch ? padded : { minX: Math.min(previous.box.minX, padded.minX), minY: Math.min(previous.box.minY, padded.minY), maxX: Math.max(previous.box.maxX, padded.maxX), maxY: Math.max(previous.box.maxY, padded.maxY) };
+    frameRef.current = { epoch: sceneEpoch, box };
+    return box;
+  }, [scene, sceneEpoch]);
+  const transform = useMemo<StageTransform>(() => { const width = frame.maxX - frame.minX, height = frame.maxY - frame.minY, scale = Math.min(1, size.width / width || 1, size.height / height || 1), offsetX = (size.width - width * scale) / 2 - frame.minX * scale, offsetY = (size.height - height * scale) / 2 - frame.minY * scale; return { scale, offsetX, offsetY, worldToScreen: (x,y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x,y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) }; }, [size, frame]);
   const timing = playback.answer ? beats(playback.answer) : null;
   const barStart = timing?.barStart ?? 0, movementStart = timing?.motionStart ?? 0;
   const moving = playback.status === "playing" || playback.status === "done";
