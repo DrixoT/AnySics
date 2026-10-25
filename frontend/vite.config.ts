@@ -11,6 +11,9 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      allow: [fileURLToPath(new URL("..", import.meta.url))],
+    },
     proxy: {
       "/api": "http://localhost:8000",
     },
