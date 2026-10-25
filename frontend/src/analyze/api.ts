@@ -1,0 +1,61 @@
+import type { Scene } from "../scene/types";
+
+export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied";
+export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null };
+export type Motion = { bodyId: string; directionDeg: number };
+export type Analysis = {
+  supported: boolean;
+  reason?: string | null;
+  forces: Force[];
+  drive: number;
+  maxStaticFriction: number;
+  regime: "static" | "moving";
+  acceleration: number;
+  tension?: number | null;
+  motion: Motion[];
+  hint: string;
+};
+export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number };
+export type Finding = { kind: "missing" | "extra" | "misdirected" | "wrong_agent" | "wrong_magnitude"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
+export type Event = { ts: string; sessionId: string; kind: string; payload: Record<string, unknown> };
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const key = localStorage.getItem("anysics.key");
+  if (!headers.has("X-Anthropic-Key")) headers.set("X-Anthropic-Key", key ?? "");
+  if (init.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { ...init, headers });
+  if (!response.ok) {
+    let detail = response.statusText || "Request failed";
+    try {
+      const body = await response.json() as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch { /* Keep the HTTP status detail. */ }
+    throw new ApiError(response.status, detail);
+  }
+  return response.status === 204 ? undefined as T : await response.json() as T;
+}
+
+export function checkKey(key: string) {
+  return request<{ ok?: boolean }>("/api/key/check", { method: "POST", headers: { "X-Anthropic-Key": key } });
+}
+export function analyze(scene: Scene) {
+  return request<{ answer: Analysis }>("/api/analyze", { method: "POST", body: JSON.stringify({ scene }) });
+}
+export function check(scene: Scene, studentForces: StudentForce[]) {
+  return request<{ findings: Finding[]; reference: Analysis }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+}
+export function postEvents(events: Event[]) {
+  return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
+}
