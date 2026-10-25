@@ -13,7 +13,7 @@ export function ForceArrow({ x, y, angleDeg, length, color, symbol, dashed, opac
     {shownLength > 0 && <>
       <Line points={[x, y, tipX, tipY]} stroke={color} strokeWidth={3} dash={dashed ? [6, 4] : undefined} lineCap="round" listening={false} />
       <Line points={[tipX, tipY, baseX + wingX, baseY + wingY, baseX - wingX, baseY - wingY]} closed fill={color} stroke={color} strokeWidth={1} listening={false} />
-      {symbol && <Text x={tipX + Math.cos(radians) * 5} y={tipY + Math.sin(radians) * 5 - 8} text={symbol} fontFamily="Geist Mono Variable" fontSize={13} fill={color} listening={false} />}
+      {symbol && <Text x={tipX + Math.cos(radians) * 15} y={tipY + Math.sin(radians) * 15 - 8} text={symbol} fontFamily="Geist Mono Variable" fontSize={13} fill={color} listening={false} />}
     </>}
     {selectable && shownLength > 0 && <Circle x={tipX} y={tipY} radius={22} fill="transparent" hitStrokeWidth={4} draggable={interactive} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => onDrag(event, true)} />}
   </Group>;

@@ -32,4 +32,13 @@ describe("analyze displacement", () => {
     expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(20);
     expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(20);
   });
+
+  it("couples preset 3 incline and hanging bodies to the same clamped travel", () => {
+    const scene = structuredClone(presets[2]);
+    scene.bodies[0].s = 0.8;
+    scene.bodies[1].y = 340;
+    const shifts = ropeDisplacements(scene, [{ body: scene.bodies[0], directionDeg: 0 }, { body: scene.bodies[1], directionDeg: 270 }], 100, 2);
+    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(48);
+    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(48);
+  });
 });
