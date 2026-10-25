@@ -4,6 +4,7 @@ import { analyze, ApiError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
+import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
 
@@ -51,6 +52,7 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
     try {
       const result = await analyze(scene);
       if (id !== runId.current || mode !== "analyze") return;
+      logEvent("analyze", { regime: result.answer.regime, acceleration: result.answer.acceleration });
       setAnswer(result.answer); play(result.answer);
     } catch (cause) {
       if (id !== runId.current) return;

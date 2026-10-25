@@ -5,10 +5,11 @@ import time
 import anthropic
 from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
-from sqlmodel import SQLModel
+from sqlalchemy import func, select
+from sqlmodel import Session, SQLModel
 
 from app import llm
-from app.log import make_engine, write_event
+from app.log import Event, make_engine, write_event
 from app.schemas import Analysis, Finding, Scene, StudentForce, validate_scene
 from app.solver import compare, solve
 
@@ -125,3 +126,12 @@ def events(batch: list[ClientEvent]):
     for event in batch:
         write_event(engine, event.ts, event.sessionId, event.kind, event.payload)
     return Response(status_code=204)
+
+
+@app.get("/api/events/count")
+def event_count():
+    if not llm.stub_mode():
+        raise HTTPException(status_code=404, detail="Not found")
+    with Session(engine) as session:
+        count = session.exec(select(func.count()).select_from(Event)).one()[0]
+    return {"count": count}

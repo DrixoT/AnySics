@@ -32,6 +32,14 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_event_count_stub_only(client, monkeypatch):
+    assert client.get("/api/events/count").json() == {"count": 0}
+    client.post("/api/events", json=[{"ts": 1.0, "sessionId": "test", "kind": "mode", "payload": {"mode": "build"}}])
+    assert client.get("/api/events/count").json() == {"count": 1}
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    assert client.get("/api/events/count").status_code == 404
+
+
 def test_key_check_stub_and_empty(client):
     assert client.post("/api/key/check", headers={"X-Anthropic-Key": "anything"}).json() == {"ok": True}
     assert client.post("/api/key/check").status_code == 401
