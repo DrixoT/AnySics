@@ -113,12 +113,12 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
     reference = solve(request.scene)
     if not reference.supported:
         write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": []})
-        return {"findings": [], "reference": reference}
+        return {"findings": [], "reference": reference, "supported": False, "reason": reference.reason or "This scene cannot be evaluated."}
     findings = compare(reference, request.studentForces)
     hints = llm.phrase(findings, reference, request.scene, key)
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
     write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
-    return {"findings": rows, "reference": reference}
+    return {"findings": rows, "reference": reference, "supported": True, "reason": None}
 
 
 @app.post("/api/events", status_code=204)

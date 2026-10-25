@@ -3,6 +3,14 @@ import { presets } from "./presets";
 import { restoreScene, useSceneStore, validScene } from "./store";
 
 describe("scene store", () => {
+  it("clears the armed tool and selection on every mode change", () => {
+    useSceneStore.getState().setTool("block");
+    useSceneStore.getState().select("body-1");
+    useSceneStore.getState().setMode("exercise");
+    useSceneStore.getState().setMode("build");
+    expect(useSceneStore.getState().tool).toBeNull();
+    expect(useSceneStore.getState().selectionId).toBeNull();
+  });
   it("rejects an invalid saved scene during restore validation", () => {
     const invalid = { ...presets[0], bodies: [{ ...presets[0].bodies[0], mass: -1 }] };
     expect(validScene(invalid)).toBe(false);

@@ -37,7 +37,7 @@ const cases: [string, (scene: Scene) => void][] = [
 ];
 
 describe("scene validation", () => {
-  it("accepts each preset", () => {
+  it("loads all six presets and validates each", () => {
     expect(presets).toHaveLength(6);
     for (const scene of presets) expect(validate(scene)).toEqual([]);
   });

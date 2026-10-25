@@ -9,6 +9,10 @@ import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
 import { endSceneForAnswer, layoutAnalyzeLabels, type LabelRect } from "./labels";
 
+export function analyzeLiveText(answer: Analysis) {
+  return answer.regime === "static" ? "a 0 m/s²" : `a ${answer.acceleration.toFixed(2)} m/s²${answer.tension == null ? "" : ` T ${answer.tension.toFixed(1)} N`}`;
+}
+
 export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
   const timing = beats(answer), order = [...new Set(answer.forces.map(({ bodyId }) => bodyId))];
   const arrows = answer.forces.map((force, index) => {

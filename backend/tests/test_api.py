@@ -85,6 +85,15 @@ def test_check_motion_finding_and_logs(client):
     assert len(rows()) == 1 and rows()[0].kind == "check"
 
 
+def test_check_unsupported_scene_returns_reason(client):
+    unsupported = {"version": 1, "g": 9.8, "surfaces": [], "bodies": [], "pulleys": [], "ropes": [], "appliedForces": []}
+    response = client.post("/api/check", json={"scene": unsupported, "studentForces": []})
+    assert response.status_code == 200
+    assert response.json()["supported"] is False
+    assert response.json()["reason"] == response.json()["reference"]["reason"]
+    assert response.json()["findings"] == []
+
+
 def test_client_events_insert_rows(client):
     response = client.post("/api/events", json=[{"ts": 12.5, "sessionId": "s1", "kind": "draw", "payload": {"x": 2}}])
     assert response.status_code == 204
@@ -144,6 +153,22 @@ def test_real_hint_client_failure_uses_templates(client, monkeypatch):
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": []}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 200
     assert response.json()["findings"][0]["question"] == "Is anything else pushing or pulling on this block?"
+
+
+def test_real_key_check_authentication_error_is_401(client, monkeypatch):
+    def rejected(*args, **kwargs):
+        raise anthropic.AuthenticationError("rejected", response=httpx.Response(401, request=httpx.Request("GET", "https://api.anthropic.com")), body=None)
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", rejected)
+    assert client.post("/api/key/check", headers={"X-Anthropic-Key": "sk-ant-test"}).status_code == 401
+
+
+def test_real_key_check_api_error_is_502(client, monkeypatch):
+    def unreachable(*args, **kwargs):
+        raise anthropic.APIConnectionError(request=httpx.Request("GET", "https://api.anthropic.com"))
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", unreachable)
+    assert client.post("/api/key/check", headers={"X-Anthropic-Key": "sk-ant-test"}).status_code == 502
 
 
 def test_wrong_agent_template_maps_scene_surface_id(client):

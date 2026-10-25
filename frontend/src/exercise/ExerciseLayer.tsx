@@ -29,8 +29,8 @@ type Props = {
   feedbackFindingId: string | null;
   setFeedbackFindingId: (id: string | null) => void;
   errorLine: string;
+  unsupportedCheck?: boolean;
   runCheck: () => void;
-  onCanvasFocus: () => void;
 };
 
 export function exerciseFindingKey(finding: Finding, index: number) { return `${index}:${finding.studentForceId ?? `${finding.bodyId}:${finding.forceType}`}`; }
@@ -75,25 +75,26 @@ function useSceneStoreForces() {
   return useSceneStore((state) => state.studentForces);
 }
 
-export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, runCheck, onCanvasFocus }: Omit<Props, "tokens" | "reference">) {
+export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck }: Omit<Props, "tokens" | "reference">) {
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId);
   const findings = useSceneStore((state) => state.findings), checkState = useSceneStore((state) => state.checkState), feedbackStep = useSceneStore((state) => state.feedbackStep);
   const setFeedbackStep = useSceneStore((state) => state.setFeedbackStep);
+  const focusBody = (bodyId: string) => document.querySelector<HTMLButtonElement>(`.canvas-element-button[data-body-id="${bodyId}"]`)?.focus({ preventScroll: true });
   const pickForce = (bodyId: string, type: StudentForce["type"]) => {
     const next: StudentForce = { id: `student-force-${crypto.randomUUID().slice(0, 8)}`, bodyId, type, exertedBy: "", angleDeg: 45 };
-    useSceneStore.getState().addStudentForce(next); setRingBodyId(null); setAgentForceId(next.id); onCanvasFocus();
+    useSceneStore.getState().addStudentForce(next); setRingBodyId(null); setAgentForceId(next.id); focusBody(bodyId);
   };
   const clickFlag = (finding: Finding, index: number) => {
     const key = exerciseFindingKey(finding, index), same = feedbackFindingId === key;
     const next = nextFeedbackStep(feedbackStep, same);
     setFeedbackFindingId(next.active ? key : null); setFeedbackStep(next.step);
   };
-  const pulseForces = checkState === "done" && findings.length === 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return <>
     {ringBodyId && scene.bodies.find(({ id }) => id === ringBodyId) && (() => {
       const body = scene.bodies.find(({ id }) => id === ringBodyId)!;
       const point = transform.worldToScreen(bodyPose(scene, body).x, bodyPose(scene, body).y);
-      return <ForceRing x={point.x} y={point.y} width={size.width} height={size.height} onPick={(type) => pickForce(body.id, type)} onClose={() => { setRingBodyId(null); onCanvasFocus(); }} />;
+      return <ForceRing x={point.x} y={point.y} width={size.width} height={size.height} onPick={(type) => pickForce(body.id, type)} onClose={() => { setRingBodyId(null); focusBody(body.id); }} />;
     })()}
     {agentForceId && (() => {
       const force = studentForces.find(({ id }) => id === agentForceId), body = force && scene.bodies.find(({ id }) => id === force.bodyId);
@@ -106,7 +107,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       return <>
         {surface && surfacePoint && <button type="button" aria-label="Surface" title="Surface" className={buttonClass} style={{ left: surfacePoint.x, top: surfacePoint.y - 28 }} onClick={() => choose(surface.id)}><SurfaceGlyph className="h-6 w-6" /></button>}
         {ropePoints.map(({ rope, point }) => <button key={rope.id} type="button" aria-label="Rope" title="Rope" className={buttonClass} style={{ left: point.x, top: point.y - 28 }} onClick={() => choose(rope.id)}><RopeGlyph className="h-6 w-6" /></button>)}
-        <button type="button" aria-label="Hand" title="Hand" className={buttonClass} style={{ left: screenBody.x + 48, top: screenBody.y - 48 }} onClick={() => choose("hand")}><HandGrabbing size={24} weight="regular" /></button>
+        <button type="button" aria-label="Hand" title="Hand" className={buttonClass} style={{ left: screenBody.x - 50, top: screenBody.y + 50 }} onClick={() => choose("hand")}><HandGrabbing size={24} weight="regular" /></button>
         <button type="button" aria-label="Earth" title="Earth" className={buttonClass} style={{ left: size.width / 2, top: size.height - 124 }} onClick={() => choose("earth")}><Globe size={24} weight="regular" /></button>
       </>;
     })()}
@@ -144,7 +145,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {active && message && <Feedback issue={{ code: finding.kind, message }} style={{ left: Math.min(size.width - 340, point.x + 24), top: point.y - 20 }} />}
       </span>;
     })}
-    {checkState === "error" && <Feedback issue={{ code: "check-error", message: errorLine }} style={{ left: 16, bottom: 92 }} />}
+    {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <Feedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} style={{ left: 16, bottom: 92 }} />}
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
   </>;
 }
