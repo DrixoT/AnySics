@@ -6,7 +6,7 @@ const allowedUnits = new Set(["kg", "N", "m/s²", "°"]);
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
     const text = document.body.innerText;
-    const feedback = [...document.querySelectorAll<HTMLElement>('[role="status"], [data-feedback]')]
+    const feedback = [...document.querySelectorAll<HTMLElement>('[role="status"]:not([aria-label="Analysis result"]), [data-feedback]')]
       .filter((element) => element.innerText.trim())
       .map((element) => element.innerText.trim());
     return { text, feedback };
@@ -36,6 +36,7 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await page.getByRole("radio", { name: "Analyze" }).click();
   await page.getByRole("button", { name: "Analyze" }).click();
   await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+\d+(?:\.\d+)?\s+m\/s²/);
   await expect(page.locator("[data-feedback]")).toBeVisible();
   await assertTextCensus(page);
 

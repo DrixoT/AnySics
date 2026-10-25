@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { StudentForce } from "../analyze/api";
 import { ForceGlyph, forceNames } from "../glyphs/forces";
 
@@ -8,6 +8,7 @@ export function forceRingPoints(radius = 96) {
 }
 export function ForceRing({ x, y, width, height, onPick, onClose }: { x: number; y: number; width: number; height: number; onPick: (type: StudentForce["type"]) => void; onClose: () => void }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]), points = forceRingPoints();
+  useEffect(() => { buttons.current[0]?.focus(); }, []);
   const clampCenter = (value: number, extent: number) => extent < 236 ? extent / 2 : Math.max(118, Math.min(extent - 118, value));
   const center = { x: clampCenter(x, width), y: clampCenter(y, height) };
   return <div data-force-ring role="group" aria-label="Forces" className="absolute inset-0 z-30" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>

@@ -54,7 +54,7 @@ export function analyze(scene: Scene) {
   return request<{ answer: Analysis }>("/api/analyze", { method: "POST", body: JSON.stringify({ scene }) });
 }
 export function check(scene: Scene, studentForces: StudentForce[]) {
-  return request<{ findings: Finding[]; reference: Analysis }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+  return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
 }
 export function postEvents(events: Event[]) {
   return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
