@@ -74,3 +74,26 @@ export function forceEdgePoint(center: { x: number; y: number }, angleDeg: numbe
   const scale = (size / 2) / Math.max(Math.abs(localX), Math.abs(localY));
   return { x: center.x + dx * scale, y: center.y + dy * scale };
 }
+
+export function sceneBounds(scene: Scene) {
+  const points: { x: number; y: number }[] = [];
+  const add = (x: number, y: number) => points.push({ x, y });
+  for (const surface of scene.surfaces) {
+    const end = surfaceEnd(surface);
+    add(surface.x, surface.y); add(end.x, end.y);
+    if (surface.angleDeg > 0) add(end.x, surface.y);
+  }
+  for (const body of scene.bodies) {
+    const pose = bodyPose(scene, body), angle = radians(pose.rotationDeg);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) add(pose.x + (sx * BODY_SIZE / 2) * Math.cos(angle) - (sy * BODY_SIZE / 2) * Math.sin(angle), pose.y + (sx * BODY_SIZE / 2) * Math.sin(angle) + (sy * BODY_SIZE / 2) * Math.cos(angle));
+  }
+  for (const pulley of scene.pulleys) { const radius = pulleyRadius(scene, pulley); add(pulley.x - radius, pulley.y - radius); add(pulley.x + radius, pulley.y + radius); }
+  for (const rope of scene.ropes) { const path = ropePath(scene, rope); for (let i = 0; i + 1 < path.length; i += 2) add(path[i], path[i + 1]); }
+  for (const force of scene.appliedForces) {
+    const body = scene.bodies.find((item) => item.id === force.bodyId); if (!body) continue;
+    const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6)), angle = -radians(force.angleDeg);
+    add(start.x, start.y); add(start.x + Math.cos(angle) * length, start.y + Math.sin(angle) * length);
+  }
+  if (!points.length) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+  return { minX: Math.min(...points.map(({ x }) => x)), minY: Math.min(...points.map(({ y }) => y)), maxX: Math.max(...points.map(({ x }) => x)), maxY: Math.max(...points.map(({ y }) => y)) };
+}

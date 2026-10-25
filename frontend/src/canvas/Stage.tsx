@@ -15,9 +15,9 @@ import { Feedback } from "./Feedback";
 import { Scrubber, scrubberSpecs } from "./Scrubber";
 import { validate } from "../scene/validate";
 import { LockSimple } from "@phosphor-icons/react";
-import { handleCanvasKey } from "./keyboard";
+import { handleCanvasKey, nudgeSelection } from "./keyboard";
 import { createPlacement } from "./placement";
-import { buildRope } from "./ropeBuilder";
+import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 
 const WORLD_W = 1100, WORLD_H = 640;
 export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number } };
@@ -25,15 +25,16 @@ export function useStageTransform(): StageTransform { return useStageTransformCo
 let activeTransform: StageTransform = { scale: 1, offsetX: 0, offsetY: 0, worldToScreen: (x,y) => ({x,y}), screenToWorld: (x,y) => ({x,y}) };
 function useStageTransformContext() { const [, update] = useState(0); useEffect(() => { const listener = () => update((v) => v + 1); window.addEventListener("anysics-stage-transform", listener); return () => window.removeEventListener("anysics-stage-transform", listener); }, []); return activeTransform; }
 
-export function SceneDrawing({ scene, tokens, selectionId = null, onSelect, mini = false, children }: { scene: Scene; tokens: ReturnType<typeof useThemeTokens>; selectionId?: string | null; onSelect?: (id: string) => void; mini?: boolean; children?: ReactNode }) {
-  if (children) return <>{children}</>;
+export function SceneDrawing({ scene, tokens, selectionId = null, onSelect, mini = false, children, renderElements }: { scene: Scene; tokens: ReturnType<typeof useThemeTokens>; selectionId?: string | null; onSelect?: (id: string) => void; mini?: boolean; children?: ReactNode; renderElements?: () => ReactNode }) {
   return <>
-    {scene.surfaces.map((surface) => <SurfaceElement key={surface.id} surface={surface} tokens={tokens} selected={selectionId === surface.id} onSelect={() => onSelect?.(surface.id)} />)}
-    {scene.pulleys.map((pulley) => <PulleyElement key={pulley.id} pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} onSelect={() => onSelect?.(pulley.id)} />)}
-    {scene.ropes.map((rope) => <RopeElement key={rope.id} rope={rope} scene={scene} tokens={tokens} selected={selectionId === rope.id} onSelect={() => onSelect?.(rope.id)} />)}
-    {scene.bodies.map((body) => <BlockElement key={body.id} body={body} scene={scene} tokens={tokens} selected={selectionId === body.id} onSelect={() => onSelect?.(body.id)} />)}
-    {scene.appliedForces.map((force) => <AppliedForceElement key={force.id} force={force} scene={scene} tokens={tokens} selected={selectionId === force.id} onSelect={() => onSelect?.(force.id)} />)}
-    {!mini && <Text x={24} y={608} text={`g ${scene.g.toFixed(1)} m/s²`} fontFamily="Geist Mono Variable" fontSize={13} fill={tokens.muted} listening={false} />}
+    {!renderElements && scene.surfaces.map((surface) => <SurfaceElement key={surface.id} surface={surface} tokens={tokens} selected={selectionId === surface.id} onSelect={() => onSelect?.(surface.id)} />)}
+    {!renderElements && scene.pulleys.map((pulley) => <PulleyElement key={pulley.id} pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} onSelect={() => onSelect?.(pulley.id)} />)}
+    {!renderElements && scene.ropes.map((rope) => <RopeElement key={rope.id} rope={rope} scene={scene} tokens={tokens} selected={selectionId === rope.id} onSelect={() => onSelect?.(rope.id)} />)}
+    {!renderElements && scene.bodies.map((body) => <BlockElement key={body.id} body={body} scene={scene} tokens={tokens} selected={selectionId === body.id} onSelect={() => onSelect?.(body.id)} />)}
+    {!renderElements && scene.appliedForces.map((force) => <AppliedForceElement key={force.id} force={force} scene={scene} tokens={tokens} selected={selectionId === force.id} onSelect={() => onSelect?.(force.id)} />)}
+    {renderElements?.()}
+    {!mini && !renderElements && <Text x={24} y={608} text={`g ${scene.g.toFixed(1)} m/s²`} fontFamily="Geist Mono Variable" fontSize={13} fill={tokens.muted} listening={false} />}
+    {children}
   </>;
 }
 function id(prefix: string) { return `${prefix}-${crypto.randomUUID().slice(0, 8)}`; }
@@ -62,7 +63,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
   const scene = useSceneStore((state) => state.scene), tool = useSceneStore((state) => state.tool), selectionId = useSceneStore((state) => state.selectionId), mode = useSceneStore((state) => state.mode);
   const tokens = useThemeTokens();
-  const [size, setSize] = useState({ width: 0, height: 0 }), [preview, setPreview] = useState<{ x: number; y: number } | null>(null), [ropePicks, setRopePicks] = useState<string[]>([]), [forceStart, setForceStart] = useState<{ bodyId: string; x: number; y: number; rotationDeg: number } | null>(null), [liveIssue, setLiveIssue] = useState<null | { code: string; message: string; elementId?: string }>(null), [hoverId, setHoverId] = useState<string | null>(null), [editorFor, setEditorFor] = useState<string | null>(null), [enteringId, setEnteringId] = useState<string | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 }), [preview, setPreview] = useState<{ x: number; y: number } | null>(null), [ropePicks, setRopePicks] = useState<RopePick[]>([]), [forceStart, setForceStart] = useState<{ bodyId: string; x: number; y: number; rotationDeg: number } | null>(null), [liveIssue, setLiveIssue] = useState<null | { code: string; message: string; elementId?: string }>(null), [hoverId, setHoverId] = useState<string | null>(null), [editorFor, setEditorFor] = useState<string | null>(null), [enteringId, setEnteringId] = useState<string | null>(null);
   const previousScene = useRef(scene), enteringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastValidatedScene = useRef(scene);
   const transform = useMemo<StageTransform>(() => { const scale = Math.min(1, size.width / WORLD_W || 1, size.height / WORLD_H || 1), offsetX = (size.width - WORLD_W * scale) / 2, offsetY = (size.height - WORLD_H * scale) / 2; return { scale, offsetX, offsetY, worldToScreen: (x,y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x,y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) }; }, [size]);
@@ -77,24 +78,27 @@ export function Stage({ children }: { children?: ReactNode }) {
     return () => { if(enteringTimer.current) clearTimeout(enteringTimer.current); };
   }, [scene]);
   useEffect(() => { const node = hostRef.current; if (!node) return; const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height })); observer.observe(node); return () => observer.disconnect(); }, []);
-  useEffect(() => { const onKey = (event: KeyboardEvent) => handleCanvasKey(event, (key) => { const target = event.target as HTMLElement | null, canvasFocused = target === hostRef.current || !!target?.closest(".canvas-element-button"); if (key === "Escape") { setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null); useSceneStore.getState().setTool(null); useSceneStore.getState().select(null); } else if (mode === "build" && canvasFocused && (key === "Delete" || key === "Backspace") && selectionId) { event.preventDefault(); useSceneStore.getState().remove(selectionId); } else if (mode === "build" && canvasFocused && selectionId && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) { event.preventDefault(); const dx=key === "ArrowRight"?5:key === "ArrowLeft"?-5:0, dy=key === "ArrowDown"?5:key === "ArrowUp"?-5:0, selected = scene.bodies.find((body) => body.id === selectionId); if (selected?.surfaceId) useSceneStore.getState().update(selected.id, { s: Math.max(0, Math.min(1, selected.s + (dx > 0 || dy < 0 ? .01 : -.01))) }); else if (selected) useSceneStore.getState().update(selected.id, { x: selected.x + dx, y: selected.y + dy }); else { const surface = scene.surfaces.find((item) => item.id === selectionId), pulley=scene.pulleys.find((item)=>item.id===selectionId), force=scene.appliedForces.find((item)=>item.id===selectionId); if (surface) useSceneStore.getState().update(surface.id, { x: surface.x + dx, y: surface.y + dy }); else if(pulley) useSceneStore.getState().update(pulley.id,{x:pulley.x+dx,y:pulley.y+dy}); else if(force) useSceneStore.getState().update(force.id,{magnitude:Math.max(0,force.magnitude+(dx?Math.sign(dx):0)),angleDeg:force.angleDeg+(dy?Math.sign(dy):0)}); } } else if (mode === "build" && canvasFocused && key === "Enter" && selectionId) setEditorFor(selectionId); }); window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [selectionId, scene, mode]);
+  useEffect(() => { const onKey = (event: KeyboardEvent) => handleCanvasKey(event, (key) => { const target = event.target as HTMLElement | null, canvasFocused = target === hostRef.current || !!target?.closest(".canvas-element-button"); if (key === "Escape") { setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null); useSceneStore.getState().setTool(null); useSceneStore.getState().select(null); } else if (mode === "build" && canvasFocused && (key === "Delete" || key === "Backspace") && selectionId) { event.preventDefault(); useSceneStore.getState().remove(selectionId); } else if (mode === "build" && canvasFocused && selectionId && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) { event.preventDefault(); nudgeSelection(scene, selectionId, key); } else if (mode === "build" && canvasFocused && key === "Enter" && selectionId) setEditorFor(selectionId); }); window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [selectionId, scene, mode]);
   const worldPointer = useCallback(() => { const pos = stageRef.current?.getPointerPosition(); return pos ? transform.screenToWorld(pos.x, pos.y) : { x: 0, y: 0 }; }, [transform]);
-  const clickBody = (body: Body) => {
-    if (tool === "rope") {
-      if (ropePicks.length === 2) { setLiveIssue({ code: "rope_unknown_ref", message: "Connect the rope to two blocks and a pulley.", elementId: body.id }); setRopePicks([]); return; }
-      const picks = [...ropePicks, body.id]; setRopePicks(picks);
-      if (picks.length === 1) return;
-      if (picks.length === 3) {
-        const result = buildRope(scene, picks);
-        if (result.issue) setLiveIssue(result.issue); else if (result.rope) { const next=result.rope, candidate={...scene,ropes:[...scene.ropes,next]}, pulley=scene.pulleys.find((item)=>item.id===next.pulleyId)!; useSceneStore.getState().add("rope", next); for (const bodyId of [next.fromBodyId,next.toBodyId]) { const item=scene.bodies.find((entry)=>entry.id===bodyId); if(item?.surfaceId===null) useSceneStore.getState().update(bodyId,{x:pulley.x+(item.x < scene.bodies.find((entry)=>entry.id!==bodyId)?.x! ? -1 : 1)*pulleyRadius(candidate,pulley)}); } setLiveIssue(null); }
-        setRopePicks([]); return;
-      }
+  const acceptRopePick = (picked: RopePick) => {
+    const result = nextRopePicks(ropePicks, picked);
+    setRopePicks(result.picks);
+    if (result.issue) { setLiveIssue(result.issue); return; }
+    if (result.rope) {
+      const checked = buildRope(scene, result.rope);
+      if (checked.issue) { setLiveIssue(checked.issue); return; }
+      useSceneStore.getState().add("rope", result.rope);
+      for (const body of repositionHangingBodies(scene, result.rope)) useSceneStore.getState().update(body.id, { x: body.x });
+      setLiveIssue(null);
     }
+  };
+  const clickBody = (body: Body) => {
+    if (tool === "rope") { acceptRopePick({ kind: "body", id: body.id }); return; }
     if (tool === "applied") return;
     useSceneStore.getState().select(body.id);
   };
   const clickPulley = (pulley: Pulley) => {
-    if (tool === "rope" && ropePicks.length === 1) { setRopePicks([...ropePicks, pulley.id]); return; }
+    if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
     useSceneStore.getState().select(pulley.id);
   };
   const place = (point: { x: number; y: number }) => {
@@ -112,9 +116,9 @@ export function Stage({ children }: { children?: ReactNode }) {
   const stageCursor = tool ? "crosshair" : "default";
   const visibleIssue = issue;
   useEffect(() => { if (scene !== lastValidatedScene.current) { lastValidatedScene.current = scene; if (liveIssue && !validate(scene).some((item) => item.code === liveIssue.code && item.elementId === liveIssue.elementId)) setLiveIssue(null); } }, [scene, liveIssue]);
-  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={(event) => { if (mode !== "build") return; event.preventDefault(); const rect = hostRef.current!.getBoundingClientRect(); setPreview(transform.screenToWorld(event.clientX-rect.left,event.clientY-rect.top)); }} onDragLeave={() => setPreview(null)} onDrop={(event) => { if (mode !== "build") return; event.preventDefault(); const kind = event.dataTransfer.getData("application/anysics-tool"); if (kind) { useSceneStore.getState().setTool(kind as "block"|"surface"|"pulley"|"rope"|"applied"); const rect=hostRef.current!.getBoundingClientRect(); place(transform.screenToWorld(event.clientX-rect.left,event.clientY-rect.top)); setPreview(null); } }}>
+  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={(event) => { if (mode !== "build") return; event.preventDefault(); const rect = hostRef.current!.getBoundingClientRect(); setPreview(transform.screenToWorld(event.clientX-rect.left,event.clientY-rect.top)); }} onDragLeave={() => setPreview(null)} onDrop={(event) => { if (mode !== "build") return; event.preventDefault(); const kind = event.dataTransfer.getData("application/anysics-tool"); if (kind) { useSceneStore.getState().setTool(kind as "block"|"surface"|"pulley"|"rope"|"applied"); const rect=hostRef.current!.getBoundingClientRect(); place(transform.screenToWorld(event.clientX-rect.left,event.clientY-rect.top)); setPreview(null); } useSceneStore.getState().setTool(null); }} >
     {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={onStageDown} onMouseUp={onStageUp} onTouchStart={onStageDown as never} onTouchEnd={onStageUp} onMouseMove={onMove} onMouseLeave={() => setPreview(null)} style={{ position:"absolute", inset:0, cursor:stageCursor }}>
-      <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens}>
+      <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <>
         {scene.surfaces.map((surface) => {const center=pointOnSurface(surface,.5);return <ScaleInGroup key={surface.id} x={center.x} y={center.y} active={enteringId===surface.id}><SurfaceElement surface={surface} tokens={tokens} selected={selectionId===surface.id} invalid={issue?.elementId===surface.id} draggable={mode==="build"&&!tool} onSelect={()=>useSceneStore.getState().select(surface.id)} onDragEnd={(x,y)=>useSceneStore.getState().update(surface.id,{x,y})} /></ScaleInGroup>;})}
         {scene.pulleys.map((pulley) => <ScaleInGroup key={pulley.id} x={pulley.x} y={pulley.y} active={enteringId===pulley.id}><PulleyElement pulley={pulley} scene={scene} tokens={tokens} selected={selectionId===pulley.id} draggable={mode==="build"&&!tool} onHover={(hovered)=>setHoverId(hovered?pulley.id:null)} onSelect={()=>clickPulley(pulley)} onMove={(x,y)=>useSceneStore.getState().update(pulley.id,{x,y})} /></ScaleInGroup>)}
         {scene.bodies.map((body) => {const pose=bodyPose(scene,body);return <ScaleInGroup key={body.id} x={pose.x} y={pose.y} active={enteringId===body.id}><BlockElement body={body} scene={scene} tokens={tokens} selected={selectionId===body.id} invalid={issue?.elementId===body.id} draggable={mode==="build"&&!tool} onSelect={()=>clickBody(body)} onDown={()=>{if(mode==="build"&&tool==="applied")setForceStart({bodyId:body.id,...bodyPose(scene,body)});}} onMove={(x,y)=> { const snap=nearestSurface(scene,{x,y}), surface=snap&&snap.distance<60?snap:null; useSceneStore.getState().update(body.id,body.surfaceId||surface?{surfaceId:surface?.surfaceId??body.surfaceId,s:surface?.s??body.s}:{x,y}); }} /></ScaleInGroup>;})}
@@ -125,11 +129,11 @@ export function Stage({ children }: { children?: ReactNode }) {
         {preview && tool === "surface" && <Line points={[preview.x,preview.y,preview.x+420,preview.y]} stroke={tokens.accent} strokeWidth={3} dash={[5,4]} listening={false} />}
         {preview && tool === "pulley" && <Circle x={preview.x} y={preview.y} radius={20} stroke={tokens.accent} strokeWidth={2} dash={[5,4]} listening={false} />}
         {preview && tool === "applied" && <Arrow points={[preview.x,preview.y,preview.x+60,preview.y]} stroke={tokens["force-applied"]} fill={tokens["force-applied"]} strokeWidth={2} dash={[5,4]} listening={false} />}
-        {tool === "rope" && ropePicks.length > 0 && <Line points={[...(ropePicks.length===1 ? (()=>{ const body=scene.bodies.find(({id})=>id===ropePicks[0]); const p=body?bodyPose(scene,body):{x:0,y:0};return [p.x,p.y];})() : (()=>{ const pulley=scene.pulleys.find(({id})=>id===ropePicks[1]); return pulley?[pulley.x,pulley.y]:[];})()), ...(preview?[preview.x,preview.y]:[])]} stroke={tokens.accent} strokeWidth={2} dash={[5,4]} listening={false} />}
+        {tool === "rope" && ropePicks.length > 0 && <Line points={[...(ropePicks.length===1 ? (()=>{ const body=scene.bodies.find(({id})=>id===ropePicks[0].id); const p=body?bodyPose(scene,body):{x:0,y:0};return [p.x,p.y];})() : (()=>{ const pulley=scene.pulleys.find(({id})=>id===ropePicks[1]?.id); return pulley?[pulley.x,pulley.y]:[];})()), ...(preview?[preview.x,preview.y]:[])]} stroke={tokens.accent} strokeWidth={2} dash={[5,4]} listening={false} />}
         {forceStart && preview && (()=>{const angle=-Math.atan2(preview.y-forceStart.y,preview.x-forceStart.x)*180/Math.PI,start=forceEdgePoint(forceStart,angle,forceStart.rotationDeg);return <Line points={[start.x,start.y,preview.x,preview.y]} stroke={tokens["force-applied"]} strokeWidth={3} pointerAtBeginning={false} pointerAtEnding listening={false} />;})()}
         <Rect x={12} y={592} width={184} height={44} fill="transparent" onClick={() => useSceneStore.getState().select("__gravity")} onTap={() => useSceneStore.getState().select("__gravity")} />
         <Text x={24} y={608} text={`g ${scene.g.toFixed(1)} m/s²`} fontFamily="Geist Mono Variable" fontSize={13} fill={tokens.muted} listening={false} />
-      </SceneDrawing></Group></Layer>{children}
+      </>} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && chips.map((chip,index)=> <Scrubber key={chip.kind} kind={chip.kind} id={chip.id ?? undefined} value={chip.value} editable={mode === "build"} open={editorFor===selectionId&&index===0} onCommit={() => setEditorFor(null)} style={{ left: Math.min(Math.max(8,screenSelected.x+38),Math.max(8,size.width-128)), top: screenSelected.y-22+index*48 }} />)}

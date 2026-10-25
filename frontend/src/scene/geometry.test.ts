@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "./presets";
-import { bodyPose, nearestSurface, pointOnSurface, pulleyRadius, ropePath, surfaceNormal, BODY_SIZE } from "./geometry";
+import { bodyPose, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceNormal, BODY_SIZE } from "./geometry";
 import type { Surface } from "./types";
 
 describe("scene geometry", () => {
@@ -36,5 +36,14 @@ describe("scene geometry", () => {
     expect(pulleyRadius(scene, scene.pulleys[0])).toBe(20);
     expect(pulleyRadius(scene, scene.pulleys[1])).toBe(20);
     const atwood = presets[3]; expect(pulleyRadius(atwood, atwood.pulleys[0])).toBe(32);
+  });
+  it("computes independent x and y bounds from full scene extents", () => {
+    const bounds = sceneBounds(presets[3]);
+    expect(bounds.minX).toBeLessThan(presets[3].pulleys[0].x);
+    expect(bounds.maxX).toBeGreaterThan(presets[3].pulleys[0].x);
+    expect(bounds.minY).toBeLessThan(presets[3].bodies[0].y);
+    expect(bounds.maxY).toBeGreaterThan(presets[3].bodies[1].y);
+    expect(bounds.maxX - bounds.minX).toBeGreaterThan(0);
+    expect(bounds.maxY - bounds.minY).toBeGreaterThan(0);
   });
 });
