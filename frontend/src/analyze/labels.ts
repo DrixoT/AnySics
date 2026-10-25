@@ -149,6 +149,8 @@ export function overlayPlacement(bounds: { minX: number; minY: number; maxX: num
   const bandTop = viewport.height - 104, belowTop = bounds.maxY + 24;
   const left = Math.max(8, Math.min(viewport.width - overlay.width - 8, (bounds.minX + bounds.maxX - overlay.width) / 2));
   if (belowTop + overlay.height <= bandTop) return { left, top: belowTop, side: false };
-  const sideLeft = Math.max(8, bounds.minX - overlay.width - 24);
+  const sideRoom = bounds.minX - overlay.width - 24, aboveTop = bounds.minY - 24 - overlay.height;
+  if (sideRoom < 8 && aboveTop >= 8) return { left, top: aboveTop, side: false };
+  const sideLeft = Math.max(8, sideRoom);
   return { left: Math.min(viewport.width - overlay.width - 8, sideLeft), top: Math.max(8, Math.min(viewport.height - overlay.height - 8, (bounds.minY + bounds.maxY - overlay.height) / 2)), side: true };
 }

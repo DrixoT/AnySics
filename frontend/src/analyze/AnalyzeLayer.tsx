@@ -22,7 +22,12 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
     return <ForceArrow key={`ai-${force.bodyId}-${force.type}-${index}`} x={start.x} y={start.y} angleDeg={force.angleDeg} length={Math.max(24, Math.min(160, force.magnitude * 3)) / scale} color={forceColor(force.type, tokens)} aiMarker aiMarkerColor={tokens.accent} progress={progress} selectable={false} />;
   });
   const endScene = endSceneForAnswer(origin, answer, scale);
-  const labels = layoutAnalyzeLabels(endScene, answer, scale, overlay);
+  const labels = layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
+    const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
+    if (!now || !end) return label;
+    const current = bodyPose(scene, now), final = bodyPose(endScene, end);
+    return { ...label, x: label.x + current.x - final.x, y: label.y + current.y - final.y };
+  });
   const ghosts = reduced ? answer.motion.flatMap((motion) => {
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
     const start = bodyPose(origin, body), endBody = endScene.bodies.find(({ id }) => id === body.id)!;
