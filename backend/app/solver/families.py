@@ -66,8 +66,11 @@ def _classify(scene: Scene) -> tuple[Solution | None, Analysis | None]:
         if surface_body is not None:
             surface = _surface_for(scene, surface_body)
             angle = radians(float(surface.angleDeg))
-            dx = float(pulley.x) - float(surface_body.x)
-            dy = -(float(pulley.y) - float(surface_body.y))
+            along = float(surface_body.s) * float(surface.length)
+            body_x = float(surface.x) + along * cos(angle)
+            body_y = float(surface.y) - along * sin(angle)
+            dx = float(pulley.x) - body_x
+            dy = -(float(pulley.y) - body_y)
             toward_positive = dx * cos(angle) + dy * sin(angle) > 0
             sign = 1 if toward_positive else -1
             applied = next((f for f in forces if f.bodyId == surface_body.id), None)
@@ -77,6 +80,10 @@ def _classify(scene: Scene) -> tuple[Solution | None, Analysis | None]:
             body_a, body_b = sorted((first, second), key=lambda body: body.label)
             return Solution("B2", body_a, None, body_b, None), None
 
+    if not bodies:
+        return None, _unsupported("Add a block, then press play.")
+    if len(bodies) == 2 and not ropes:
+        return None, _unsupported("Tie the two blocks with a rope over a pulley.")
     return None, _unsupported(OUTSIDE_REASON)
 
 

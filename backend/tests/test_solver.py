@@ -1,4 +1,4 @@
-from math import tan
+from math import cos, radians, sin, tan
 
 import pytest
 
@@ -29,7 +29,7 @@ def b1_scene(*, mass_a=2, mass_b=3, angle=30, mu_s=0.4, mu_k=0.3, applied=()):
     return scene(
         surfaces=[surface(angle=angle, mu_s=mu_s, mu_k=mu_k)],
         bodies=[body(mass=mass_a), body("b", "B", mass_b, None, x=200, y=-100)],
-        pulleys=[{"id": "p1", "x": 100, "y": 0}],
+        pulleys=[{"id": "p1", "x": 500 * cos(radians(angle)), "y": -500 * sin(radians(angle))}],
         ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
         applied=applied,
     )
@@ -220,3 +220,14 @@ def test_force_on_hanging_block_is_unsupported():
     ))
     assert not result.supported
     assert result.reason == "Apply the force to a block resting on a surface."
+
+
+def test_pulley_left_of_a_flat_block_pulls_it_left():
+    result = solve(scene(
+        surfaces=[{"id": "s1", "x": 200, "y": 400, "length": 500, "angleDeg": 0, "muS": 0.2, "muK": 0.1}],
+        bodies=[body(mass=2), body("b", "B", 1, None, x=150, y=500)],
+        pulleys=[{"id": "p1", "x": 170, "y": 400}],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+    ))
+    assert result.supported and result.regime == "moving"
+    assert {m.bodyId: m.directionDeg for m in result.motion}["a"] == pytest.approx(180)

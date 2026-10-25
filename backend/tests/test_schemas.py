@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -92,3 +93,10 @@ def test_scene_defaults() -> None:
     scene = Scene.model_validate({"surfaces": [], "bodies": [], "pulleys": [], "ropes": [], "appliedForces": []})
     assert scene.version == 1
     assert scene.g == 9.8
+
+
+def test_rope_between_two_surface_blocks_needs_a_hanging_block():
+    data = json.loads((SCENES / "03-incline-hanging.json").read_text())
+    data["bodies"][1].update({"surfaceId": data["surfaces"][0]["id"], "s": 0.3})
+    codes = [issue.code for issue in validate_scene(Scene.model_validate(data))]
+    assert codes == ["rope_needs_hanging"]
