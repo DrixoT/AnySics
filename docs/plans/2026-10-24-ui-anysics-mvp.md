@@ -2,7 +2,7 @@
 
 ## Context
 
-AnySics (IFT 6077, UdeM) is a 2D web app where a student builds a mechanics
+AnySics is a 2D web app where a student builds a mechanics
 situation by direct manipulation instead of describing it in text, then either
 draws the forces themselves (Exercise mode, checked against a SymPy reference)
 or presses Analyze and watches the LLM's structured answer unfold on the same
