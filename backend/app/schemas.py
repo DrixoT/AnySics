@@ -66,6 +66,51 @@ class ValidationIssue(SchemaModel):
     elementId: StrictStr | None = None
 
 
+class Force(SchemaModel):
+    bodyId: StrictStr
+    type: Literal["gravity", "normal", "friction", "tension", "applied"]
+    magnitude: float
+    angleDeg: float
+    exertedBy: StrictStr
+    regime: Literal["static", "kinetic"] | None = None
+
+
+class Motion(SchemaModel):
+    bodyId: StrictStr
+    directionDeg: float
+
+
+class Analysis(SchemaModel):
+    supported: bool
+    reason: str | None = None
+    forces: list[Force] = []
+    drive: float = 0
+    maxStaticFriction: float = 0
+    regime: Literal["static", "moving"] = "static"
+    acceleration: float = 0
+    tension: float | None = None
+    motion: list[Motion] = []
+    hint: str = ""
+
+
+class StudentForce(SchemaModel):
+    id: StrictStr
+    bodyId: StrictStr
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "motion", "air"]
+    exertedBy: StrictStr
+    angleDeg: float
+    magnitude: float | None = None
+
+
+class Finding(SchemaModel):
+    kind: Literal["missing", "extra", "misdirected", "wrong_agent", "wrong_magnitude"]
+    bodyId: StrictStr
+    forceType: StrictStr
+    studentForceId: StrictStr | None
+    expectedAngleDeg: float | None
+    expectedMagnitude: float | None
+
+
 MESSAGES = {
     "too_many_bodies": "Use at most two blocks.",
     "too_many_ropes": "Use one rope at most.",
