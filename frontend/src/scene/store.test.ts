@@ -11,10 +11,12 @@ describe("scene store", () => {
     expect(useSceneStore.getState().tool).toBeNull();
     expect(useSceneStore.getState().selectionId).toBeNull();
   });
-  it("rejects an invalid saved scene during restore validation", () => {
-    const invalid = { ...presets[0], bodies: [{ ...presets[0].bodies[0], mass: -1 }] };
-    expect(validScene(invalid)).toBe(false);
-    expect(restoreScene(JSON.stringify(invalid))).toEqual(presets[2]);
+  it("keeps a saved scene with fixable issues and rejects a broken one", () => {
+    const fixable = { ...presets[0], bodies: [{ ...presets[0].bodies[0], mass: -1 }] };
+    expect(restoreScene(JSON.stringify(fixable))).toEqual(fixable);
+    const broken = { ...presets[0], bodies: [{ id: "b1" }] };
+    expect(validScene(broken)).toBe(false);
+    expect(restoreScene(JSON.stringify(broken))).toEqual(presets[2]);
     expect(validScene({ version: 1, g: 9.8, surfaces: [{}], bodies: [], pulleys: [], ropes: [], appliedForces: [] })).toBe(false);
   });
 
