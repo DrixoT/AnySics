@@ -29,7 +29,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 w-72 rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-md outline-none",
+          "animate-ui-state z-50 w-72 rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-md outline-none",
           className
         )}
         {...props}
@@ -44,45 +44,9 @@ function PopoverAnchor({
   return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
 }
 
-function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="popover-header"
-      className={cn("flex flex-col gap-1 text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-function PopoverTitle({ className, ...props }: React.ComponentProps<"h2">) {
-  return (
-    <div
-      data-slot="popover-title"
-      className={cn("font-medium", className)}
-      {...props}
-    />
-  )
-}
-
-function PopoverDescription({
-  className,
-  ...props
-}: React.ComponentProps<"p">) {
-  return (
-    <p
-      data-slot="popover-description"
-      className={cn("text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
 export {
   Popover,
   PopoverTrigger,
   PopoverContent,
   PopoverAnchor,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverDescription,
 }
