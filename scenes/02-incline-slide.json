@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "g": 9.8,
+  "surfaces": [{ "id": "s1", "x": 300, "y": 480, "length": 500, "angleDeg": 30, "muS": 0.3, "muK": 0.2 }],
+  "bodies": [{ "id": "b1", "label": "A", "mass": 2.0, "surfaceId": "s1", "s": 0.55, "x": 0, "y": 0 }],
+  "pulleys": [],
+  "ropes": [],
+  "appliedForces": []
+}
