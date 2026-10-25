@@ -7,7 +7,7 @@ from app.schemas import Analysis, AppliedForce, Body, Scene, Surface, validate_s
 
 
 EPSILON = 1e-9
-OUTSIDE_REASON = "This setup is outside what the solver handles yet."
+OUTSIDE_REASON = "The solver cannot handle this setup yet, so try one of the presets."
 HANGING_FORCE_REASON = "Apply the force to a block resting on a surface."
 
 
@@ -185,7 +185,7 @@ def solve_family(scene: Scene) -> tuple[Solution | None, Analysis | None]:
         _solve_b2(scene, solution)
 
     if solution.family != "B2" and solution.normal <= 0:
-        return None, _unsupported("The push lifts the block off the surface.")
+        return None, _unsupported("The push lifts the block off the surface, so make it smaller or aim it lower.")
     if solution.tension is not None and solution.tension < -EPSILON:
-        return None, _unsupported("The rope would go slack.")
+        return None, _unsupported("The push would make the rope go slack, so make it smaller.")
     return solution, None

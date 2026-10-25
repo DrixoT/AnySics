@@ -6,6 +6,14 @@ FORCES = {
     "applied": ("applied force", "F"),
 }
 
+DIRECTIONS = {
+    "gravity": "straight down",
+    "normal": "straight out of the surface",
+    "friction": "along the surface, against the slide",
+    "tension": "along the rope, toward the pulley",
+    "applied": "the way the hand pushes",
+}
+
 
 def _agent(value: str, scene: Scene) -> str:
     if value == "earth":
@@ -25,14 +33,14 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         return {"question": "Is anything else pushing or pulling on this block?", "explanation": f"The {name} ({sym}) acts here and is missing."}
     if finding.kind == "extra":
         if finding.forceType == "motion":
-            explanation = "No object exerts a force of motion; motion comes from the forces already drawn."
+            explanation = "Motion is not a force, so no object pushes the block along its path."
         elif finding.forceType == "air":
             explanation = "Air resistance is ignored in this problem."
         else:
             explanation = f"No {name} acts on this block here."
         return {"question": "What object is exerting this force?", "explanation": explanation}
     if finding.kind == "misdirected":
-        return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points at {finding.expectedAngleDeg:.0f}°, not where you drew it."}
+        return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points {DIRECTIONS.get(finding.forceType, 'another way')}."}
     if finding.kind == "wrong_agent":
         force = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == finding.forceType), None)
         agent = _agent(force.exertedBy, scene) if force else "the object"

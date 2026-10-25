@@ -134,7 +134,7 @@ def test_case_9_upward_applied_force_lifts_block_and_is_unsupported():
         applied=[{"id": "push", "bodyId": "a", "magnitude": 20, "angleDeg": 90}],
     ))
     assert not result.supported
-    assert result.reason == "The push lifts the block off the surface."
+    assert result.reason == "The push lifts the block off the surface, so make it smaller or aim it lower."
 
 
 def test_case_10_normal_on_thirty_degree_incline():
@@ -199,7 +199,7 @@ def test_push_toward_pulley_that_outruns_the_rope_is_unsupported():
         applied=[{"id": "push", "bodyId": "a", "magnitude": 100, "angleDeg": 0}],
     ))
     assert not result.supported
-    assert result.reason == "The rope would go slack."
+    assert result.reason == "The push would make the rope go slack, so make it smaller."
 
 
 def test_upward_push_lifts_roped_block_and_is_unsupported():
@@ -208,7 +208,7 @@ def test_upward_push_lifts_roped_block_and_is_unsupported():
         applied=[{"id": "push", "bodyId": "a", "magnitude": 30, "angleDeg": 90}],
     ))
     assert not result.supported
-    assert result.reason == "The push lifts the block off the surface."
+    assert result.reason == "The push lifts the block off the surface, so make it smaller or aim it lower."
 
 
 def test_force_on_hanging_block_is_unsupported():
