@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { presets } from "./presets";
 import { bodyPose } from "./geometry";
 import type { AppliedForce, Body, Pulley, Rope, Scene, Surface } from "./types";
-import { validate } from "./validate";
 import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
 
@@ -28,7 +27,14 @@ export function validScene(value: unknown): value is Scene {
   if (!value || typeof value !== "object") return false;
   try {
     const scene = value as Scene;
-    return scene.version === 1 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces].every(Array.isArray) && validate(scene).length === 0;
+    const finite = (item: object, keys: string[]) => keys.every((key) => Number.isFinite((item as Record<string, unknown>)[key]));
+    const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
+    return scene.version === 1 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces].every(Array.isArray)
+      && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]))
+      && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string"))
+      && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]))
+      && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId", "pulleyId"]))
+      && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]));
   } catch { return false; }
 }
 export function restoreScene(raw: string | null): Scene {
