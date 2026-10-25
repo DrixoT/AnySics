@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import anthropic
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
@@ -94,3 +96,79 @@ def test_malformed_llm_answer_is_502(client, monkeypatch):
     response = client.post("/api/analyze", json={"scene": PRESET}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 502
     assert response.json() == {"detail": "The AI answer was malformed. Try again."}
+
+
+def test_real_hint_tool_uses_llm_phrasing_and_valid_message(client, monkeypatch):
+    calls = []
+
+    class Messages:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            return type("Response", (), {"content": [type("Block", (), {
+                "type": "tool_use", "name": "phrase_hints",
+                "input": {"hints": [{"question": "Does another force act?", "explanation": "The normal force acts here."} for _ in json.loads(kwargs["messages"][0]["content"])]},
+            })()]})()
+
+    class Client:
+        messages = Messages()
+
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", lambda key: Client())
+    response = client.post("/api/check", json={"scene": PRESET, "studentForces": []}, headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 200
+    assert response.json()["findings"][0]["question"] == "Does another force act?"
+    message_content = calls[0]["messages"][0]["content"]
+    assert isinstance(message_content, str) or (
+        isinstance(message_content, list) and all(block.get("type") == "text" and isinstance(block.get("text"), str) for block in message_content)
+    )
+
+
+def test_real_hint_client_failure_uses_templates(client, monkeypatch):
+    class Messages:
+        def create(self, **kwargs):
+            raise RuntimeError("offline")
+
+    class Client:
+        messages = Messages()
+
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", lambda key: Client())
+    response = client.post("/api/check", json={"scene": PRESET, "studentForces": []}, headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 200
+    assert response.json()["findings"][0]["question"] == "Is anything else pushing or pulling on this block?"
+
+
+def test_wrong_agent_template_maps_scene_surface_id(client):
+    scene = Scene.model_validate(PRESET)
+    reference = solve(scene)
+    surface_force = next(force for force in reference.forces if force.exertedBy in {surface.id for surface in scene.surfaces})
+    students = [
+        {"id": f"f{i}", **(force.model_dump(exclude={"regime"}) | ({"exertedBy": "hand"} if force.type == surface_force.type and force.bodyId == surface_force.bodyId else {}))}
+        for i, force in enumerate(reference.forces)
+    ]
+    response = client.post("/api/check", json={"scene": PRESET, "studentForces": students})
+    wrong_agent = next(item for item in response.json()["findings"] if item["kind"] == "wrong_agent")
+    assert "exerted by the surface" in wrong_agent["explanation"]
+
+
+def test_analyze_authentication_error_is_401(client, monkeypatch):
+    def rejected(*args):
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
+        raise anthropic.AuthenticationError("rejected", response=response, body=None)
+
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "analyze", rejected)
+    response = client.post("/api/analyze", json={"scene": PRESET}, headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "That key was rejected. Paste a key that starts with sk-ant."}
+
+
+def test_analyze_unreachable_error_is_502(client, monkeypatch):
+    def unreachable(*args):
+        raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "analyze", unreachable)
+    response = client.post("/api/analyze", json={"scene": PRESET}, headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Anthropic could not be reached. Try again in a moment."}

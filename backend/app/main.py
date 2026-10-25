@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+import logging
 import time
 
+import anthropic
 from fastapi import FastAPI, Header, HTTPException, Response
-from pydantic import BaseModel, StrictFloat, StrictInt
+from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
 from sqlmodel import SQLModel
 
 from app import llm
@@ -11,6 +13,7 @@ from app.schemas import Analysis, Finding, Scene, StudentForce, validate_scene
 from app.solver import compare, solve
 
 engine = None
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -66,9 +69,9 @@ def key_check(x_anthropic_key: str = Header(default="", alias="X-Anthropic-Key")
     try:
         llm.client_for_key(x_anthropic_key).models.list(limit=1)
         return {"ok": True}
-    except llm.anthropic.AuthenticationError:
+    except anthropic.AuthenticationError:
         raise HTTPException(status_code=401, detail="That key was rejected. Paste a key that starts with sk-ant.")
-    except llm.anthropic.APIError:
+    except anthropic.APIError:
         raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
 
 
@@ -84,7 +87,17 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
         return {"answer": reference}
     try:
         answer = llm.analyze(request.scene, key, reference)
-    except Exception:
+    except anthropic.AuthenticationError as exc:
+        logger.error("LLM analyze failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=401, detail="That key was rejected. Paste a key that starts with sk-ant.")
+    except anthropic.APIError as exc:
+        logger.error("LLM analyze failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    except (ValidationError, ValueError) as exc:
+        logger.error("LLM analyze failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
+    except Exception as exc:
+        logger.error("LLM analyze failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
     _record_analyze(request.scene, answer, reference)
     return {"answer": answer}
@@ -102,7 +115,7 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
         return {"findings": [], "reference": reference}
     findings = compare(reference, request.studentForces)
     hints = llm.phrase(findings, reference, request.scene, key)
-    rows = [{**finding.model_dump(), **hint} for finding, hint in zip(findings, hints)]
+    rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
     write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
     return {"findings": rows, "reference": reference}
 

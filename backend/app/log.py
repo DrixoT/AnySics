@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sqlalchemy import Column, JSON
 from sqlmodel import Field, Session, SQLModel, create_engine
@@ -16,7 +17,8 @@ class Event(SQLModel, table=True):
 
 
 def make_engine():
-    return create_engine(os.getenv("ANYSICS_DB", "sqlite:///anysics.db"), connect_args={"check_same_thread": False})
+    default_db = Path(__file__).resolve().parents[1] / "anysics.db"
+    return create_engine(os.getenv("ANYSICS_DB", f"sqlite:///{default_db}"), connect_args={"check_same_thread": False})
 
 
 def write_event(engine, ts: float, session_id: str, kind: str, payload: dict) -> None:
