@@ -29,6 +29,7 @@ import { beats } from "../analyze/beats";
 import { easeOutExpo } from "../analyze/animate";
 import { slopeUnit } from "../scene/geometry";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
+import { logEvent } from "../events";
 
 const WORLD_W = 1100, WORLD_H = 640;
 export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number } };
@@ -178,7 +179,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     try {
       const result = await check(submittedScene, submittedForces), current = useSceneStore.getState();
       if (requestId !== checkRequest.current || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
-      setReference(result.reference); current.setFindings(result.findings);
+      setReference(result.reference); current.setFindings(result.findings); logEvent("check", { studentForces: submittedForces.length, findingKinds: [...new Set(result.findings.map(({ kind }) => kind))] });
     } catch (error) {
       const current = useSceneStore.getState();
       if (requestId !== checkRequest.current || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
@@ -221,6 +222,6 @@ export function Stage({ children }: { children?: ReactNode }) {
     {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <Feedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "Unsupported" }} pointer="up" style={{ left: barLeft, top: barScreenAnchor.y + 30 }} />}
     <Feedback issue={mode === "build" ? visibleIssue : null} style={{ left: screenAnchor.x+24, top: screenAnchor.y-56 }} />
     {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
-    <div className="sr-only">{[...scene.bodies.map((item)=>({id:item.id,label:`Block ${item.label}`})),...scene.surfaces.map((item)=>({id:item.id,label:"Surface"})),...scene.pulleys.map((item)=>({id:item.id,label:"Pulley"})),...scene.ropes.map((item)=>({id:item.id,label:"Rope"})),...scene.appliedForces.map((item)=>({id:item.id,label:"Applied force"})),{id:"__gravity",label:"Gravity"}].map((item)=><button key={item.id} className="canvas-element-button" aria-label={item.label} onFocus={()=>useSceneStore.getState().select(item.id)} onClick={()=>useSceneStore.getState().select(item.id)} />)}{mode==="exercise"&&studentForces.map((force)=><button key={force.id} className="canvas-element-button" aria-label={forceNames[force.type]} onFocus={()=>useSceneStore.getState().selectStudentForce(force.id)} onClick={()=>useSceneStore.getState().selectStudentForce(force.id)}/>)}</div>
+    <div className="sr-only">{[...scene.bodies.map((item)=>({id:item.id,label:`Block ${item.label}`})),...scene.surfaces.map((item)=>({id:item.id,label:"Surface"})),...scene.pulleys.map((item)=>({id:item.id,label:"Pulley"})),...scene.ropes.map((item)=>({id:item.id,label:"Rope"})),...scene.appliedForces.map((item)=>({id:item.id,label:"Applied force"})),{id:"__gravity",label:"Gravity"}].map((item)=><button key={item.id} className="canvas-element-button" aria-label={item.label} onFocus={()=>useSceneStore.getState().select(item.id)} onClick={()=>{ if (mode==="exercise" && scene.bodies.some((body)=>body.id===item.id)) setRingBodyId(item.id); else useSceneStore.getState().select(item.id); }} />)}{mode==="exercise"&&studentForces.map((force)=><button key={force.id} className="canvas-element-button" aria-label={forceNames[force.type]} onFocus={()=>useSceneStore.getState().selectStudentForce(force.id)} onClick={()=>useSceneStore.getState().selectStudentForce(force.id)}/>)}</div>
   </div>;
 }
