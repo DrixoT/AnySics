@@ -1,7 +1,9 @@
 import { BODY_SIZE, bodyPose, pulleyRadius, slopeUnit } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
-const PLAYFIELD_BOTTOM = 680;
+// ponytail: one stage per page, so the visible bottom is module state; pass it explicitly if a second stage appears
+let playfieldBottom = 680;
+export function setPlayfieldBottom(y: number) { playfieldBottom = y; }
 
 function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180;
@@ -22,7 +24,7 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
   const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
   if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2));
   if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
-  if (dy > 0) return Math.max(0, PLAYFIELD_BOTTOM - arrowBelow - BODY_SIZE / 2 - pose.y);
+  if (dy > 0) return Math.max(0, playfieldBottom - arrowBelow - BODY_SIZE / 2 - pose.y);
   return 220;
 }
 
