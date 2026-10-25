@@ -91,6 +91,7 @@ input, textarea { caret-color: var(--accent); }
 button, a, input { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
+.feedback-popover::before { content: ""; position: absolute; left: -5px; top: 18px; width: 8px; height: 8px; background: var(--panel); border-left: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); transform: rotate(45deg); }
 * { scrollbar-width: thin; scrollbar-color: var(--muted) var(--paper); }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-track { background: var(--paper); }
