@@ -8,12 +8,11 @@ import { useState } from "react";
 import { Stage as KonvaStage, Layer, Group } from "react-konva";
 import { useThemeTokens } from "../theme";
 import { SceneDrawing } from "../canvas/Stage";
-import { surfaceEnd } from "../scene/geometry";
+import { sceneBounds } from "../scene/geometry";
 
 function SceneSketch({ scene }: { scene: Scene }) {
   const tokens = useThemeTokens();
-  const points = [...scene.surfaces.flatMap((surface) => { const end = surfaceEnd(surface); return [surface.x, surface.y, end.x, end.y, end.x, surface.y]; }), ...scene.bodies.flatMap((body) => [body.x - 32, body.y - 32, body.x + 32, body.y + 32]), ...scene.pulleys.flatMap((pulley) => [pulley.x - 36, pulley.y - 36, pulley.x + 36, pulley.y + 36])];
-  const minX = Math.min(...points), maxX = Math.max(...points), minY = Math.min(...points), maxY = Math.max(...points), scale = Math.min(104 / Math.max(1, maxX - minX), 64 / Math.max(1, maxY - minY));
+  const { minX, minY, maxX, maxY } = sceneBounds(scene), width = maxX - minX, height = maxY - minY, scale = Math.min(104 / Math.max(1, width), 64 / Math.max(1, height));
   return <div aria-hidden="true" className="pointer-events-none"><KonvaStage width={120} height={80}><Layer><Group x={(120-(maxX-minX)*scale)/2-minX*scale} y={(80-(maxY-minY)*scale)/2-minY*scale} scaleX={scale} scaleY={scale}><SceneDrawing scene={scene} tokens={tokens} mini /></Group></Layer></KonvaStage></div>;
 }
 
