@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { presets } from "./presets";
+import { nearestSurface, pointOnSurface, ropePath, surfaceNormal } from "./geometry";
+import type { Surface } from "./types";
+
+describe("scene geometry", () => {
+  it("projects positions at both ends and the midpoint of a flat surface", () => {
+    const surface: Surface = { id:"s", x:10, y:20, length:100, angleDeg:0, muS:.5, muK:.4 };
+    expect(pointOnSurface(surface,0)).toEqual({x:10,y:20}); expect(pointOnSurface(surface,.5).x).toBeCloseTo(60); expect(pointOnSurface(surface,1).x).toBeCloseTo(110);
+  });
+  it("projects positions on a thirty degree incline", () => {
+    const surface: Surface = { id:"s", x:0, y:100, length:100, angleDeg:30, muS:.5, muK:.4 };
+    expect(pointOnSurface(surface,.5).x).toBeCloseTo(43.301); expect(pointOnSurface(surface,.5).y).toBeCloseTo(75); expect(pointOnSurface(surface,1).x).toBeCloseTo(86.603);
+  });
+  it("computes the upward normal for thirty degrees", () => { const normal=surfaceNormal({id:"s",x:0,y:0,length:10,angleDeg:30,muS:.5,muK:.4}); expect(normal.x).toBeCloseTo(-.5); expect(normal.y).toBeCloseTo(-Math.sqrt(3)/2); });
+  it("chooses the closer of two surfaces", () => { const scene={...presets[0],surfaces:[{...presets[0].surfaces[0],id:"near",y:100},{...presets[0].surfaces[0],id:"far",y:200}]}; expect(nearestSurface(scene,{x:500,y:108})?.surfaceId).toBe("near"); });
+  it("traces the incline to hanging rope in preset 03", () => { const scene=presets[2], path=ropePath(scene,scene.ropes[0]); expect(path.length).toBeGreaterThanOrEqual(10); expect(path[0]).toBeCloseTo(300+500*.6*Math.cos(Math.PI/6)-14+28*Math.cos(Math.PI/6)); expect(path.at(-1)).toBeCloseTo(scene.bodies[1].y-28); });
+  it("traces both hanging bodies around the Atwood pulley in preset 04", () => { const scene=presets[3], path=ropePath(scene,scene.ropes[0]); expect(path).toHaveLength(12); expect(path[0]).toBe(scene.pulleys[0].x-32); expect(path[2]).toBe(scene.pulleys[0].x-32); expect(path.at(-1)).toBe(scene.bodies[1].y-28); });
+});

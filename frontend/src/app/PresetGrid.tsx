@@ -5,18 +5,13 @@ import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { SquaresFour } from "@phosphor-icons/react";
 import { useState } from "react";
+import { Stage as KonvaStage, Layer, Group } from "react-konva";
+import { useThemeTokens } from "../theme";
+import { SceneDrawing } from "../canvas/Stage";
 
 function SceneSketch({ scene }: { scene: Scene }) {
-  const surface = scene.surfaces[0];
-  const angle = (surface?.angleDeg ?? 0) * Math.PI / 180;
-  const endX = 36 + Math.cos(angle) * 90;
-  const endY = 64 - Math.sin(angle) * 38;
-  return <svg viewBox="0 0 120 80" className="h-full w-full" aria-hidden="true">
-    {surface && <><path d={`M20 64 L${endX} ${endY}`} stroke="var(--ink)" strokeWidth="2" />{[0, 1, 2, 3, 4, 5].map((n) => { const x = 27 + n * 13; const y = 64 - Math.tan(angle) * (x - 20); return <path key={n} d={`M${x} ${y + 2}l-4 6`} stroke="var(--muted)" strokeWidth="1" />; })}</>}
-    {scene.bodies.map((body, index) => <rect key={body.id} x={38 + index * 22} y={39 - Math.min(index, 1) * 8} width="15" height="15" rx="2" fill="var(--panel)" stroke="var(--ink)" strokeWidth="1.5" />)}
-    {scene.pulleys.map((pulley) => <g key={pulley.id}><path d="M86 23v6h7" stroke="var(--ink)" strokeWidth="1.5" fill="none" /><circle cx="86" cy="34" r="7" fill="var(--panel)" stroke="var(--ink)" strokeWidth="1.5" /><circle cx="86" cy="34" r="1.5" fill="var(--ink)" /></g>)}
-    {scene.ropes.length > 0 && <path d="M52 45L80 34" stroke="var(--muted)" strokeWidth="1.5" />}
-  </svg>;
+  const tokens = useThemeTokens();
+  return <KonvaStage width={120} height={80} aria-hidden="true"><Layer><Group x={5} y={5} scaleX={.1} scaleY={.1}><SceneDrawing scene={scene} tokens={tokens} mini /></Group></Layer></KonvaStage>;
 }
 
 export function PresetGrid({ onLoad }: { onLoad: (scene: Scene) => void }) {

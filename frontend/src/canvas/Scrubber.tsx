@@ -1,0 +1,28 @@
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { useSceneStore } from "../scene/store";
+import type { Scene } from "../scene/types";
+type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "g";
+const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
+  mass: { symbol: "m", unit: "kg", label: "Mass in kilograms", tip: "Mass", step: .1, min: .1, max: 1000, digits: 1 }, angle: { symbol: "θ", unit: "°", label: "Angle in degrees", tip: "Angle", step: 1, min: 0, max: 75, digits: 0 },
+  muS: { symbol: "μs", unit: "", label: "Static friction", tip: "Static", step: .01, min: 0, max: 1.5, digits: 2 }, muK: { symbol: "μk", unit: "", label: "Kinetic friction", tip: "Kinetic", step: .01, min: 0, max: 1.5, digits: 2 },
+  force: { symbol: "F", unit: "N", label: "Force in newtons", tip: "Force", step: .5, min: 0, max: 1000, digits: 1 }, g: { symbol: "g", unit: "m/s²", label: "Gravity", tip: "Gravity", step: .1, min: 0, max: 100, digits: 1 },
+};
+export function Scrubber({ kind, id, value, style, onCommit, open = false }: { kind: Kind; id?: string; value: number; style: CSSProperties; onCommit?: (value: number) => void; open?: boolean }) {
+  const [editing, setEditing] = useState(false), [draft, setDraft] = useState(String(value));
+  const start = useRef<{ x: number; value: number } | null>(null), input = useRef<HTMLInputElement>(null), cfg = spec[kind];
+  const update = (next: number) => { let clamped = Math.min(cfg.max, Math.max(cfg.min, next)); if (id && kind === "muS") clamped = Math.max(clamped, useSceneStore.getState().scene.surfaces.find((item) => item.id === id)?.muK ?? 0); if (id && kind === "muK") clamped = Math.min(clamped, useSceneStore.getState().scene.surfaces.find((item) => item.id === id)?.muS ?? 1.5); if (id) useSceneStore.getState().update(id, kind === "mass" ? { mass: clamped } : kind === "angle" ? { angleDeg: clamped } : kind === "force" ? { magnitude: clamped } : { [kind]: clamped }); else if (kind === "g") useSceneStore.getState().setGravity(clamped); onCommit?.(clamped); };
+  useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
+  useEffect(() => { if (open) { setDraft(String(value)); setEditing(true); } }, [open]);
+  const commit = () => { const parsed = Number(draft); if (Number.isFinite(parsed)) update(parsed); else setDraft(String(value)); setEditing(false); };
+  return <div title={cfg.tip} aria-label={cfg.label} className={`absolute z-20 flex h-11 min-w-[120px] items-center gap-2 rounded-[8px] border bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none ${editing ? "border-accent" : "border-hairline"}`} style={style} onPointerDown={(event) => { if (editing) return; start.current = { x: event.clientX, value }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { if (start.current && event.buttons) { const delta = event.clientX - start.current.x; update(start.current.value + delta * cfg.step); } }} onPointerUp={(event) => { if (start.current && Math.abs(event.clientX - start.current.x) < 4) { setDraft(String(value)); setEditing(true); } start.current = null; }}>
+    <span>{cfg.symbol}</span>{editing ? <input ref={input} aria-label={cfg.label} className="w-16 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (["Enter","Escape","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") { setDraft(String(value)); setEditing(false); } }} /> : <span>{kind === "force" ? String(Number(value.toFixed(1))) : value.toFixed(cfg.digits)}</span>}{cfg.unit && <span className="text-muted">{cfg.unit}</span>}
+  </div>;
+}
+export function scrubberSpecs(scene: Scene, id: string | null) {
+  const body = scene.bodies.find((item) => item.id === id), surface = scene.surfaces.find((item) => item.id === id), force = scene.appliedForces.find((item) => item.id === id);
+  if (body) return [{ kind: "mass" as const, id, value: body.mass }];
+  if (surface) return [{ kind: "angle" as const, id, value: surface.angleDeg }, { kind: "muS" as const, id, value: surface.muS }, { kind: "muK" as const, id, value: surface.muK }];
+  if (force) return [{ kind: "force" as const, id, value: force.magnitude }];
+  return [];
+}

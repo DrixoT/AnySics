@@ -17,6 +17,6 @@ export function GlyphRail() {
   const setTool = useSceneStore((state) => state.setTool);
   const disabled = mode !== "build";
   return <aside className="flex w-[72px] shrink-0 flex-col gap-2 border-r border-hairline bg-panel px-2 pt-3" aria-label="Tools">
-    {tools.map(({ value, label, Glyph }) => <Tooltip key={value}><TooltipTrigger asChild><Button variant="ghost" size="icon" disabled={disabled} aria-label={label} aria-pressed={tool === value} className={`h-14 w-14 text-ink ${tool === value ? "outline outline-1 outline-accent text-accent" : ""}`} onClick={() => setTool(tool === value ? null : value as Tool)}><Glyph className="h-7 w-7" /></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>)}
+    {tools.map(({ value, label, Glyph }) => <Tooltip key={value}><TooltipTrigger asChild><Button variant="ghost" size="icon" draggable={!disabled} onDragStart={(event) => event.dataTransfer.setData("application/anysics-tool", value)} disabled={disabled} aria-label={label} aria-pressed={tool === value} className={`h-14 w-14 text-ink ${tool === value ? "outline outline-1 outline-accent text-accent" : ""}`} onClick={() => setTool(tool === value ? null : value as Tool)}><Glyph className="h-7 w-7" /></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>)}
   </aside>;
 }
