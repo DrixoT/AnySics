@@ -186,4 +186,6 @@ def solve_family(scene: Scene) -> tuple[Solution | None, Analysis | None]:
 
     if solution.family != "B2" and solution.normal <= 0:
         return None, _unsupported("The push lifts the block off the surface.")
+    if solution.tension is not None and solution.tension < -EPSILON:
+        return None, _unsupported("The rope would go slack.")
     return solution, None

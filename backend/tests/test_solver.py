@@ -164,3 +164,59 @@ def test_unsupported_setup_reports_reason():
     result = solve(scene(bodies=[body("a", "A", 2, None)]))
     assert not result.supported
     assert result.reason == "A hanging block needs a rope over a pulley."
+
+
+def flat_b1(*, pulley_x, hanging_x, mass_a=2, mass_b=1, mu_s=0.2, mu_k=0.1, applied=()):
+    return scene(
+        surfaces=[surface(mu_s=mu_s, mu_k=mu_k)],
+        bodies=[body(mass=mass_a), body("b", "B", mass_b, None, x=hanging_x, y=100)],
+        pulleys=[{"id": "p1", "x": pulley_x, "y": 0}],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+        applied=applied,
+    )
+
+
+def test_pulley_behind_block_with_push_lifts_hanging_mass():
+    result = solve(flat_b1(
+        pulley_x=-50, hanging_x=-60,
+        applied=[{"id": "push", "bodyId": "a", "magnitude": 30, "angleDeg": 0}],
+    ))
+    assert result.supported and result.regime == "moving"
+    assert_close(result.drive, -20.2)
+    assert_close(result.acceleration, 6.08)
+    assert_close(result.tension, 15.88)
+    directions = {m.bodyId: m.directionDeg for m in result.motion}
+    assert directions == {"a": pytest.approx(0), "b": pytest.approx(90)}
+    friction = next(f for f in result.forces if f.type == "friction")
+    tension_on_a = next(f for f in result.forces if f.type == "tension" and f.bodyId == "a")
+    assert_close(friction.angleDeg, 180)
+    assert_close(tension_on_a.angleDeg, 180)
+
+
+def test_push_toward_pulley_that_outruns_the_rope_is_unsupported():
+    result = solve(flat_b1(
+        pulley_x=600, hanging_x=610, mass_a=1, mu_s=0.5, mu_k=0.4,
+        applied=[{"id": "push", "bodyId": "a", "magnitude": 100, "angleDeg": 0}],
+    ))
+    assert not result.supported
+    assert result.reason == "The rope would go slack."
+
+
+def test_upward_push_lifts_roped_block_and_is_unsupported():
+    result = solve(flat_b1(
+        pulley_x=600, hanging_x=610,
+        applied=[{"id": "push", "bodyId": "a", "magnitude": 30, "angleDeg": 90}],
+    ))
+    assert not result.supported
+    assert result.reason == "The push lifts the block off the surface."
+
+
+def test_force_on_hanging_block_is_unsupported():
+    result = solve(scene(
+        bodies=[body("a", "A", 2, None, x=-20, y=100), body("b", "B", 3, None, x=20, y=100)],
+        pulleys=[{"id": "p1", "x": 0, "y": 0}],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+        applied=[{"id": "push", "bodyId": "a", "magnitude": 5, "angleDeg": 0}],
+    ))
+    assert not result.supported
+    assert result.reason == "Apply the force to a block resting on a surface."
