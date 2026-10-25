@@ -31,3 +31,22 @@ describe("undo", () => {
     vi.useRealTimers();
   });
 });
+
+describe("redo", () => {
+  it("re-applies undone steps and is cleared by a new edit", async () => {
+    const { redo } = await import("./history");
+    vi.useFakeTimers();
+    vi.advanceTimersByTime(1000);
+    const body = useSceneStore.getState().scene.bodies[0], start = body.mass;
+    useSceneStore.getState().update(body.id, { mass: start + 1 });
+    undo("build");
+    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(start);
+    redo("build");
+    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(start + 1);
+    undo("build");
+    vi.advanceTimersByTime(1000);
+    useSceneStore.getState().update(body.id, { mass: start + 5 });
+    expect(useHistory.getState().buildFuture).toEqual([]);
+    vi.useRealTimers();
+  });
+});
