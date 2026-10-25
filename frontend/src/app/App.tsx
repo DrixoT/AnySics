@@ -35,7 +35,7 @@ export default function App() {
           </section>
         </div>
       </main>
-      <KeyGate authorized={verified} onVerified={setVerified} onFailed={() => setKeyFailed(true)} reopenToken={reopenToken} />
+      <KeyGate authorized={verified} onVerified={(ok) => { setVerified(ok); if (ok) setKeyFailed(false); }} onFailed={() => setKeyFailed(true)} reopenToken={reopenToken} />
     </>}
   </TooltipProvider>;
 }
