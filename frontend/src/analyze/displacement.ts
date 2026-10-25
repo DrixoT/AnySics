@@ -1,8 +1,7 @@
 import { BODY_SIZE, bodyPose, pulleyRadius, slopeUnit } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
-const PLAYFIELD_BOTTOM = 640;
-const ACTION_BAND_HEIGHT = 104;
+const PLAYFIELD_BOTTOM = 680;
 
 function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180;
@@ -23,7 +22,7 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
   const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
   if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2));
   if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
-  if (dy > 0) return Math.max(0, PLAYFIELD_BOTTOM - arrowBelow - ACTION_BAND_HEIGHT - BODY_SIZE / 2 - pose.y);
+  if (dy > 0) return Math.max(0, PLAYFIELD_BOTTOM - arrowBelow - BODY_SIZE / 2 - pose.y);
   return 220;
 }
 
