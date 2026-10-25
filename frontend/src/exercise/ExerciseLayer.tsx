@@ -1,5 +1,6 @@
 import { Group, Line } from "react-konva";
-import { CaretRight, FlagPennant, Globe, HandGrabbing } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { CaretRight, FlagPennant, Globe, HandGrabbing, HandPointing } from "@phosphor-icons/react";
 import type { Analysis, Finding, StudentForce } from "../analyze/api";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { forceArrowGeometry, forceColor, forceSymbol, flagOffset } from "../canvas/forces";
@@ -10,7 +11,7 @@ import { CheckAction } from "./CheckAction";
 import { SurfaceGlyph, RopeGlyph } from "../glyphs/tools";
 import { forceNames } from "../glyphs/forces";
 import { useSceneStore } from "../scene/store";
-import { bodyPose, forceEdgePoint, pointOnSurface, ropePath, surfaceEnd } from "../scene/geometry";
+import { bodyPose, forceEdgePoint, ropePath, surfaceEnd } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/Stage";
@@ -57,9 +58,9 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
     {forces.map((item) => {
       const layout = forceLayout(scene, item, transform);
       if (!layout) return null;
-      const selected = item.id === selectedStudentForceId;
+      const selected = item.id === selectedStudentForceId, focusId = agentForceId ?? selectedStudentForceId;
       return <Group key={item.id} onMouseDown={(event) => { event.cancelBubble = true; onSelectForce(item.id); }} onTap={(event) => { event.cancelBubble = true; onSelectForce(item.id); }}>
-        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
+        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} dimmed={!!focusId && focusId !== item.id} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
       </Group>;
     })}
     {feedbackStep === 3 && keyFinding && reference && reference.forces.filter(({ bodyId }) => bodyId === keyFinding.bodyId).map((item, index) => {
@@ -73,6 +74,12 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
 
 function useSceneStoreForces() {
   return useSceneStore((state) => state.studentForces);
+}
+
+type Coach = { added: boolean; aimed: boolean; agent: boolean; checked: boolean; flagged: boolean };
+const COACH_KEY = "anysics.coach";
+function readCoach(): Coach {
+  try { return { added: false, aimed: false, agent: false, checked: false, flagged: false, ...JSON.parse(localStorage.getItem(COACH_KEY) ?? "{}") }; } catch { return { added: false, aimed: false, agent: false, checked: false, flagged: false }; }
 }
 
 export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck }: Omit<Props, "tokens" | "reference">) {
@@ -89,8 +96,42 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const next = nextFeedbackStep(feedbackStep, same);
     setFeedbackFindingId(next.active ? key : null); setFeedbackStep(next.step);
   };
+  const [coach, setCoach] = useState(readCoach);
+  useEffect(() => {
+    const next = { ...coach };
+    if (studentForces.length) next.added = true;
+    if (studentForces.some((force) => force.angleDeg !== 45)) next.aimed = true;
+    if (studentForces.some((force) => force.exertedBy)) next.agent = true;
+    if (checkState === "done") next.checked = true;
+    if (feedbackFindingId) next.flagged = true;
+    if (Object.keys(next).some((key) => next[key as keyof Coach] !== coach[key as keyof Coach])) { setCoach(next); try { localStorage.setItem(COACH_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ } }
+  }, [studentForces, checkState, feedbackFindingId, coach]);
+  const agentForce = studentForces.find(({ id }) => id === agentForceId), agentLayout = agentForce && forceLayout(scene, agentForce, transform);
+  const firstBody = scene.bodies[0], firstPose = firstBody && bodyPose(scene, firstBody), firstScreen = firstPose && transform.worldToScreen(firstPose.x, firstPose.y);
+  const busyLine = !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
+  const coachLine: { message: string; style: React.CSSProperties } | null = busyLine ? null
+    : ringBodyId ? null
+    : !studentForces.length && !coach.added && firstScreen ? { message: "Click a block to add a force.", style: { left: firstScreen.x + 48 * transform.scale, top: firstScreen.y - 64 * transform.scale } }
+    : agentLayout && agentForce?.angleDeg === 45 && !coach.aimed ? { message: "Drag the arrowhead to aim it.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : agentLayout && !coach.agent ? { message: "Click what exerts this force.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : findings.length && !coach.flagged ? { message: "Click a red flag to see what is wrong.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : null;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return <>
+    {scene.appliedForces.map((push) => {
+      const body = scene.bodies.find(({ id }) => id === push.bodyId);
+      if (!body) return null;
+      const pose = bodyPose(scene, body), back = forceEdgePoint(pose, push.angleDeg + 180, pose.rotationDeg), rad = push.angleDeg * Math.PI / 180;
+      const point = transform.worldToScreen(back.x - Math.cos(rad) * 18 / transform.scale, back.y + Math.sin(rad) * 18 / transform.scale);
+      return <span key={push.id} aria-hidden="true" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 text-force-applied" style={{ left: point.x, top: point.y, transform: `translate(-50%, -50%) rotate(${90 - push.angleDeg}deg)` }}><HandPointing size={30} weight="duotone" /></span>;
+    })}
+    {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
+      const pose = bodyPose(scene, body), point = transform.worldToScreen(pose.x, pose.y), size = 56 * transform.scale + 18;
+      return <span key={`coach-${body.id}`} aria-hidden="true" className={`pointer-events-none absolute z-10 rounded-[12px] border-2 border-accent ${reduceMotion ? "opacity-60" : "coach-pulse"}`} style={{ left: point.x - size / 2, top: point.y - size / 2, width: size, height: size }} />;
+    })}
+    {coachLine && <Feedback issue={{ code: "coach", message: coachLine.message }} style={coachLine.style} />}
     {ringBodyId && scene.bodies.find(({ id }) => id === ringBodyId) && (() => {
       const body = scene.bodies.find(({ id }) => id === ringBodyId)!;
       const point = transform.worldToScreen(bodyPose(scene, body).x, bodyPose(scene, body).y);
@@ -99,16 +140,27 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     {agentForceId && (() => {
       const force = studentForces.find(({ id }) => id === agentForceId), body = force && scene.bodies.find(({ id }) => id === force.bodyId);
       if (!force || !body) return null;
-      const pose = bodyPose(scene, body), screenBody = transform.worldToScreen(pose.x, pose.y), surface = body.surfaceId && scene.surfaces.find(({ id }) => id === body.surfaceId), ropes = scene.ropes.filter((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
+      const pose = bodyPose(scene, body), screenBody = transform.worldToScreen(pose.x, pose.y), surface = body.surfaceId ? scene.surfaces.find(({ id }) => id === body.surfaceId) : undefined, ropes = scene.ropes.filter((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
       const choose = (exertedBy: string) => { useSceneStore.getState().updateStudentForce(force.id, { exertedBy }); setAgentForceId(null); };
       const buttonClass = "absolute z-30 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-accent bg-panel text-accent shadow-sm hover:bg-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-[calc(50%+1px)]";
-      const surfacePoint = surface ? transform.worldToScreen(pointOnSurface(surface, .5).x, pointOnSurface(surface, .5).y) : null;
-      const ropePoints = ropes.map((rope) => { const path = ropePath(scene, rope), n = Math.floor(path.length / 4) * 2; return { rope, point: transform.worldToScreen(path[n] ?? pose.x, path[n + 1] ?? pose.y) }; });
+      const layout = forceLayout(scene, force, transform);
+      if (!layout) return null;
+      const along = { x: layout.tip.x - layout.screenStart.x, y: layout.tip.y - layout.screenStart.y }, norm = Math.hypot(along.x, along.y) || 1, unit = { x: along.x / norm, y: along.y / norm };
+      const mid = { x: (layout.screenStart.x + layout.tip.x) / 2, y: (layout.screenStart.y + layout.tip.y) / 2 };
+      let perp = { x: -unit.y, y: unit.x };
+      if (perp.x * (mid.x - screenBody.x) + perp.y * (mid.y - screenBody.y) < 0) perp = { x: -perp.x, y: -perp.y };
+      const choices = [
+        ...(surface ? [{ key: surface.id, label: "Surface", icon: <SurfaceGlyph className="h-6 w-6" /> }] : []),
+        ...ropes.map((rope) => ({ key: rope.id, label: "Rope", icon: <RopeGlyph className="h-6 w-6" /> })),
+        { key: "hand", label: "Hand", icon: <HandGrabbing size={24} weight="regular" /> },
+        { key: "earth", label: "Earth", icon: <Globe size={24} weight="regular" /> },
+      ];
       return <>
-        {surface && surfacePoint && <button type="button" aria-label="Surface" title="Surface" className={buttonClass} style={{ left: surfacePoint.x, top: surfacePoint.y - 28 }} onClick={() => choose(surface.id)}><SurfaceGlyph className="h-6 w-6" /></button>}
-        {ropePoints.map(({ rope, point }) => <button key={rope.id} type="button" aria-label="Rope" title="Rope" className={buttonClass} style={{ left: point.x, top: point.y - 28 }} onClick={() => choose(rope.id)}><RopeGlyph className="h-6 w-6" /></button>)}
-        <button type="button" aria-label="Hand" title="Hand" className={buttonClass} style={{ left: screenBody.x - 50, top: screenBody.y + 50 }} onClick={() => choose("hand")}><HandGrabbing size={24} weight="regular" /></button>
-        <button type="button" aria-label="Earth" title="Earth" className={buttonClass} style={{ left: size.width / 2, top: size.height - 124 }} onClick={() => choose("earth")}><Globe size={24} weight="regular" /></button>
+        {choices.map((choice, index) => {
+          const offset = (index - (choices.length - 1) / 2) * 52;
+          const left = Math.max(26, Math.min(size.width - 26, mid.x + perp.x * 64 + unit.x * offset)), top = Math.max(26, Math.min(size.height - 110, mid.y + perp.y * 64 + unit.y * offset));
+          return <button key={choice.key} type="button" aria-label={choice.label} title={choice.label} className={buttonClass} style={{ left, top }} onClick={() => choose(choice.key)}>{choice.icon}</button>;
+        })}
       </>;
     })()}
     {studentForces.map((force) => {
@@ -119,7 +171,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       return <span key={`exercise-ui-${force.id}`}>
         {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : null}</span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
-        {selectedStudentForceId === force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={{ left: tip.x + 30, top: tip.y - 22 }} />}
+        {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={{ left: tip.x + 30, top: tip.y - 22 }} />}
       </span>;
     })}
     {findings.map((finding, index) => {
