@@ -25,7 +25,7 @@ export default function App() {
 
   return <TooltipProvider delayDuration={300}>
     {!desktop ? <SmallScreenNotice /> : <>
-      {verified && <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper">
+      <main inert={!verified} aria-hidden={!verified} className={`flex h-full min-h-0 flex-col overflow-hidden bg-paper ${!verified ? "pointer-events-none" : ""}`}>
         <TopBar onKeyClick={() => setReopenToken((value) => value + 1)} keyVerified={verified} keyFailed={keyFailed} />
         <div className="flex min-h-0 flex-1">
           <GlyphRail />
@@ -34,8 +34,8 @@ export default function App() {
             <div className="pointer-events-none absolute bottom-6 left-1/2 h-14 w-14 -translate-x-1/2" />
           </section>
         </div>
-      </main>}
-      <KeyGate authorized={verified} onVerified={(value) => { setVerified(value); setKeyFailed(!value); }} reopenToken={reopenToken} />
+      </main>
+      <KeyGate authorized={verified} onVerified={setVerified} onFailed={() => setKeyFailed(true)} reopenToken={reopenToken} />
     </>}
   </TooltipProvider>;
 }

@@ -15,11 +15,11 @@ export function TopBar({ onKeyClick, keyVerified, keyFailed }: { onKeyClick: () 
   const mode = useSceneStore((state) => state.mode);
   const setMode = useSceneStore((state) => state.setMode);
   return <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b border-hairline bg-panel px-4">
-    <div aria-label="AnySics" className="font-display text-[22px] font-bold tracking-[-0.03em] text-ink">AnySics</div>
+    <div className="font-display text-[22px] font-bold tracking-[-0.03em] text-ink">AnySics</div>
     <ToggleGroup type="single" value={mode} onValueChange={(value: string) => value && setMode(value as Mode)} aria-label="Mode" className="absolute left-1/2 -translate-x-1/2 gap-0 rounded-[8px] border border-hairline bg-paper p-1">
-      <Tip label="Build"><ToggleGroupItem value="build" aria-label="Build"><Cube size={20} weight="regular" /></ToggleGroupItem></Tip>
-      <Tip label="Exercise"><ToggleGroupItem value="exercise" aria-label="Exercise"><PencilLine size={20} weight="regular" /></ToggleGroupItem></Tip>
-      <Tip label="Analyze"><ToggleGroupItem value="analyze" aria-label="Analyze"><Play size={20} weight="regular" /></ToggleGroupItem></Tip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="build" aria-label="Build"><Cube size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Build</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="exercise" aria-label="Exercise"><PencilLine size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Exercise</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="analyze" aria-label="Analyze"><Play size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Analyze</TooltipContent></Tooltip>
     </ToggleGroup>
     <div className="ml-auto flex items-center gap-1">
       <PresetGrid onLoad={(scene) => useSceneStore.getState().loadScene(scene)} />
