@@ -3,6 +3,7 @@ import { ArrowClockwise, ArrowCounterClockwise, Play } from "@phosphor-icons/rea
 import { analyze, ApiError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
+import { beats } from "./beats";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
 
@@ -19,7 +20,8 @@ export type PlaybackState = {
 export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
   const [answer, setAnswer] = useState<Analysis | null>(null), [status, setStatus] = useState<PlaybackState["status"]>("idle"), [elapsed, setElapsed] = useState(0), [error, setError] = useState("");
   const cancel = useRef<(() => void) | null>(null), sceneRef = useRef(scene), runId = useRef(0);
-  const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => { const media = window.matchMedia("(prefers-reduced-motion: reduce)"), update = () => setReduced(media.matches); update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
   const clear = useCallback(() => {
     runId.current++;
     cancel.current?.(); cancel.current = null;
@@ -35,12 +37,9 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
     cancel.current?.(); cancel.current = null; setElapsed(0);
     if (!result.supported) { setStatus("unsupported"); return; }
     setStatus("playing");
-    if (reduced) { setElapsed(400 + 80 * Math.max(0, new Set(result.forces.map(({ bodyId }) => bodyId)).size - 1) + 500 + 2000); setStatus("done"); return; }
-    const bodyCount = Math.max(1, new Set(result.forces.map(({ bodyId }) => bodyId)).size);
-    const arrowsMs = 400 + 80 * (bodyCount - 1), barMs = 500, movementMs = result.motion.length ? 2000 : 0, duration = arrowsMs + barMs + movementMs;
-    cancel.current = start(duration, (t01) => {
-      const linear = t01 >= 1 ? 1 : -Math.log2(1 - t01) / 10;
-      const time = linear * duration;
+    const timing = beats(result), duration = timing.motionStart + timing.motion;
+    if (reduced) { setElapsed(duration); setStatus("done"); return; }
+    cancel.current = start(duration, (time) => {
       setElapsed(time);
       if (time >= duration) { cancel.current = null; setStatus("done"); }
     });
@@ -63,10 +62,12 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
 }
 
 export function AnalyzeAction({ playback }: { playback: PlaybackState }) {
-  if (playback.status === "loading") return <div aria-label="Analyze" className="h-14 w-14 animate-pulse rounded-[8px] bg-hairline" />;
-  const replaying = playback.status === "done" || playback.status === "playing";
+  const loading = playback.status === "loading";
+  const animating = playback.status === "playing";
+  const replaying = playback.status === "done";
   const retry = playback.status === "error";
-  return <button type="button" aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className="flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px" onClick={retry ? playback.run : replaying ? playback.replay : playback.run}>
-    {retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}
+  return <button type="button" disabled={loading || animating} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className="relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px disabled:cursor-wait" onClick={retry ? playback.run : replaying ? playback.replay : playback.run}>
+    <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>
+    {loading && <span role="status" aria-label="Analyzing" className="absolute inset-0 animate-pulse rounded-[8px] bg-hairline" />}
   </button>;
 }

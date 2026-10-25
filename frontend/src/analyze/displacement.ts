@@ -1,25 +1,47 @@
-import { BODY_SIZE, bodyPose, slopeUnit } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, pulleyRadius, slopeUnit } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
-export function displacement(scene: Scene, body: Body, directionDeg: number, acceleration: number, seconds: number) {
+const PLAYFIELD_BOTTOM = 640;
+const ACTION_BAND_HEIGHT = 104;
+
+function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180;
-  const dx = Math.cos(angle), dy = -Math.sin(angle);
-  let distance = Math.min(220, Math.max(0, 0.5 * acceleration * seconds * seconds * 40));
+  const dx = Math.cos(angle), dy = -Math.sin(angle), pose = bodyPose(scene, body);
   if (body.surfaceId) {
     const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-    if (surface) {
-      const unit = slopeUnit(surface), sign = dx * unit.x + dy * unit.y < 0 ? -1 : 1;
-      const available = sign > 0 ? surface.length - body.s * surface.length : body.s * surface.length;
-      distance = Math.min(distance, Math.max(0, available));
+    if (!surface) return 220;
+    const unit = slopeUnit(surface), sign = dx * unit.x + dy * unit.y < 0 ? -1 : 1;
+    let available = sign > 0 ? (1 - body.s) * surface.length : body.s * surface.length;
+    const atPulley = scene.ropes.some((rope) => rope.pulleyId && (rope.fromBodyId === body.id || rope.toBodyId === body.id));
+    if (atPulley && sign > 0) {
+      const pulley = scene.pulleys.find((item) => item.id === scene.ropes.find((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id)?.pulleyId);
+      if (pulley) available = Math.max(0, available - pulleyRadius(scene, pulley) - 4);
     }
-  } else {
-    const pose = bodyPose(scene, body);
-    if (dy < 0) distance = Math.min(distance, Math.max(0, pose.y - BODY_SIZE / 2));
-    if (dy > 0) distance = Math.min(distance, Math.max(0, 640 - BODY_SIZE / 2 - pose.y));
+    return Math.max(0, available - BODY_SIZE / 2);
   }
+  const rope = scene.ropes.find((item) => item.fromBodyId === body.id || item.toBodyId === body.id);
+  const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
+  if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2));
+  if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
+  if (dy > 0) return Math.max(0, PLAYFIELD_BOTTOM - arrowBelow - ACTION_BAND_HEIGHT - BODY_SIZE / 2 - pose.y);
+  return 220;
+}
+
+export function displacement(scene: Scene, body: Body, directionDeg: number, acceleration: number, seconds: number, limit = 220, arrowBelow = 0) {
+  const angle = directionDeg * Math.PI / 180, dx = Math.cos(angle), dy = -Math.sin(angle);
+  const distance = Math.min(Math.max(0, limit), Math.max(0, allowedDistance(scene, body, directionDeg, arrowBelow)), Math.max(0, 0.5 * acceleration * seconds * seconds * 40));
   return { x: dx * distance, y: dy * distance };
 }
 
-export function displacementAt(scene: Scene, body: Body, directionDeg: number, acceleration: number, progress: number) {
-  return displacement(scene, body, directionDeg, acceleration, Math.max(0, Math.min(1, progress)) * 2);
+export function ropeDisplacements(scene: Scene, members: { body: Body; directionDeg: number }[], acceleration: number, seconds: number, arrowBelowByBody: Record<string, number> = {}) {
+  const requested = Math.max(0, 0.5 * acceleration * seconds * seconds * 40);
+  const common = Math.min(220, requested, ...members.map(({ body, directionDeg }) => allowedDistance(scene, body, directionDeg, arrowBelowByBody[body.id] ?? 0)));
+  return members.map(({ directionDeg }) => {
+    const angle = directionDeg * Math.PI / 180;
+    return { x: Math.cos(angle) * common, y: -Math.sin(angle) * common };
+  });
+}
+
+export function displacementAt(scene: Scene, body: Body, directionDeg: number, acceleration: number, progress: number, arrowBelow = 0) {
+  return displacement(scene, body, directionDeg, acceleration, Math.max(0, Math.min(1, progress)) * 2, 220, arrowBelow);
 }
