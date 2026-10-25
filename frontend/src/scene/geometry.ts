@@ -57,6 +57,9 @@ export function ropePath(scene: Scene, rope: Rope): number[] {
     }).flat();
     return [leftPose.x, leftPose.y - BODY_SIZE / 2, leftPose.x, pulley.y, ...arc, rightPose.x, pulley.y, rightPose.x, rightPose.y - BODY_SIZE / 2];
   }
+  if (!hanging(from) && !hanging(to)) {
+    return [from, to].flatMap((body) => { const pose = bodyPose(scene, body), face = forceEdgePoint(pose, Math.atan2(pose.y - pulley.y, pulley.x - pose.x) * 180 / Math.PI, pose.rotationDeg); return [face.x, face.y, pulley.x, pulley.y]; });
+  }
   const onSurface = hanging(from) ? to : from, drop = hanging(from) ? from : to;
   const pose = bodyPose(scene, onSurface), surface = scene.surfaces.find(({ id }) => id === onSurface.surfaceId);
   const unit = surface ? slopeUnit(surface) : { x: 1, y: 0 };
