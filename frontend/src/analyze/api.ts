@@ -59,3 +59,16 @@ export function check(scene: Scene, studentForces: StudentForce[]) {
 export function postEvents(events: Event[]) {
   return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
 }
+
+const plainByStatus: Record<number, string> = {
+  422: "This setup cannot be solved yet, so fix it in build mode first.",
+  429: "The AI is busy right now, so wait a moment and try again.",
+};
+/** One plain feedback line for a failed request. Our backend's 401 and 502 details are already written for students. */
+export function friendlyError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (plainByStatus[error.status]) return plainByStatus[error.status];
+    if ((error.status === 401 || error.status === 502) && error.detail) return error.detail;
+  }
+  return "AnySics could not reach its server, so try again.";
+}
