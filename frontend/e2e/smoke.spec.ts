@@ -49,7 +49,7 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await page.getByRole("button", { name: "Force of motion" }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Check" }).click();
-  await expect(page.getByRole("button", { name: "Flag: Force of motion" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Flag: Force of motion/ })).toHaveCount(1);
   await assertTextCensus(page);
 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);

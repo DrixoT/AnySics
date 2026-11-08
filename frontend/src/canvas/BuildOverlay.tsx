@@ -65,6 +65,6 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing }: {
   ];
   return <div className="sr-only">
     {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} onFocus={() => useSceneStore.getState().select(item.id)} onClick={() => { if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
-    {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={forceNames[force.type]} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
+    {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°`} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
   </div>;
 }
