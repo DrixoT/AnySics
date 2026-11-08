@@ -1,0 +1,4 @@
+.build-scrubber { touch-action: none; }
+.build-selection .build-delete { transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+.build-delete:hover { color: var(--signal); border-color: var(--signal); }
+@media (prefers-reduced-motion: reduce) { .build-selection .build-delete { transition: none; } }
