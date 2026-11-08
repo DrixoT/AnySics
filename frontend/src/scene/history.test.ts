@@ -1,52 +1,86 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { presets } from "./presets";
 import { useSceneStore } from "./store";
-import { undo, useHistory } from "./history";
+import { beginGesture, cancelGesture, endGesture, redo, undo, useHistory } from "./history";
+import { pendingEvents } from "../events";
+import { handleCanvasKey } from "../canvas/keyboard";
 
-describe("undo", () => {
-  it("reverts build edits one gesture at a time and leaves exercise history alone", () => {
-    vi.useFakeTimers();
-    useSceneStore.getState().loadScene(presets[0]);
-    vi.advanceTimersByTime(1000);
-    const body = useSceneStore.getState().scene.bodies[0];
-    useSceneStore.getState().update(body.id, { mass: 3 });
-    useSceneStore.getState().update(body.id, { mass: 4 });
-    vi.advanceTimersByTime(1000);
-    useSceneStore.getState().update(body.id, { mass: 9 });
-    undo("build");
-    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(4);
-    undo("build");
-    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(body.mass);
-    expect(useHistory.getState().exercise.every((forces) => Array.isArray(forces))).toBe(true);
-    vi.useRealTimers();
-  });
-
-  it("removes the last student force", () => {
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(1000);
-    const body = useSceneStore.getState().scene.bodies[0];
-    useSceneStore.getState().addStudentForce({ id: "f1", bodyId: body.id, type: "gravity", exertedBy: "", angleDeg: 45 });
-    undo("exercise");
-    expect(useSceneStore.getState().studentForces).toEqual([]);
-    vi.useRealTimers();
-  });
+beforeEach(() => {
+  cancelGesture();
+  useSceneStore.getState().setMode("build");
+  useSceneStore.getState().loadScene(presets[0]);
+  useHistory.setState({ build: [], exercise: [], buildFuture: [], exerciseFuture: [] });
 });
 
-describe("redo", () => {
-  it("re-applies undone steps and is cleared by a new edit", async () => {
-    const { redo } = await import("./history");
+describe("gesture history", () => {
+  it("makes a long drag one undo step and one edit event", () => {
     vi.useFakeTimers();
-    vi.advanceTimersByTime(1000);
-    const body = useSceneStore.getState().scene.bodies[0], start = body.mass;
-    useSceneStore.getState().update(body.id, { mass: start + 1 });
+    const body = useSceneStore.getState().scene.bodies[0], events = pendingEvents();
+    beginGesture();
+    useSceneStore.getState().update(body.id, { s: .2 });
+    vi.advanceTimersByTime(5000);
+    useSceneStore.getState().update(body.id, { s: .8 });
+    expect(pendingEvents()).toBe(events);
+    expect(useHistory.getState().gesture).toBe(true);
+    endGesture();
+    expect(useHistory.getState().build).toHaveLength(1);
+    expect(useHistory.getState().exercise).toHaveLength(0);
+    expect(pendingEvents()).toBe(events + 1);
     undo("build");
-    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(start);
+    expect(useSceneStore.getState().scene.bodies[0].s).toBe(body.s);
     redo("build");
-    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(start + 1);
-    undo("build");
-    vi.advanceTimersByTime(1000);
-    useSceneStore.getState().update(body.id, { mass: start + 5 });
-    expect(useHistory.getState().buildFuture).toEqual([]);
+    expect(useSceneStore.getState().scene.bodies[0].s).toBe(.8);
     vi.useRealTimers();
+  });
+
+  it("keeps consecutive gestures and discrete clicks separate", () => {
+    const body = useSceneStore.getState().scene.bodies[0];
+    for (const mass of [3, 4]) {
+      beginGesture(); useSceneStore.getState().update(body.id, { mass }); endGesture();
+    }
+    useSceneStore.getState().setGravity(10);
+    expect(useHistory.getState().build).toHaveLength(3);
+    undo("build"); undo("build");
+    expect(useSceneStore.getState().scene.bodies[0].mass).toBe(3);
+  });
+
+  it("Escape restores the pre-gesture scene without an edit or undo step", () => {
+    const before = useSceneStore.getState().scene, events = pendingEvents();
+    beginGesture();
+    useSceneStore.getState().update(before.surfaces[0].id, { angleDeg: 55 });
+    const preventDefault = vi.fn(), action = vi.fn();
+    handleCanvasKey({ key: "Escape", preventDefault } as unknown as KeyboardEvent, action);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledWith("Escape");
+    expect(useSceneStore.getState().scene).toBe(before);
+    expect(useHistory.getState().gesture).toBe(false);
+    expect(useHistory.getState().build).toHaveLength(0);
+    expect(pendingEvents()).toBe(events);
+  });
+
+  it("ends a gesture on mode change and ignores empty gestures", () => {
+    beginGesture(); endGesture();
+    expect(useHistory.getState().build).toHaveLength(0);
+    beginGesture();
+    useSceneStore.getState().setGravity(12);
+    useSceneStore.getState().setMode("exercise");
+    expect(useHistory.getState().gesture).toBe(false);
+    expect(useHistory.getState().build).toHaveLength(1);
+    undo("build");
+    expect(useSceneStore.getState().scene.g).toBe(presets[0].g);
+  });
+
+  it("keeps exercise history separate and clears redo on a new edit", () => {
+    const body = useSceneStore.getState().scene.bodies[0];
+    useSceneStore.getState().addStudentForce({ id: "f1", bodyId: body.id, type: "gravity", exertedBy: "earth", angleDeg: 270 });
+    undo("exercise");
+    expect(useSceneStore.getState().studentForces).toEqual([]);
+    redo("exercise");
+    expect(useSceneStore.getState().studentForces).toHaveLength(1);
+    useSceneStore.getState().update(body.id, { mass: 3 });
+    undo("build");
+    useSceneStore.getState().update(body.id, { mass: 4 });
+    expect(useHistory.getState().buildFuture).toEqual([]);
+    expect(useSceneStore.getState().studentForces).toHaveLength(1);
   });
 });
