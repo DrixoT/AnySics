@@ -160,7 +160,12 @@ def test_real_key_check_authentication_error_is_401(client, monkeypatch):
         raise anthropic.AuthenticationError("rejected", response=httpx.Response(401, request=httpx.Request("GET", "https://api.anthropic.com")), body=None)
     monkeypatch.setenv("ANYSICS_LLM", "real")
     monkeypatch.setattr(llm, "client_for_key", rejected)
-    assert client.post("/api/key/check", headers={"X-Anthropic-Key": "sk-ant-test"}).status_code == 401
+    response = client.post("/api/key/check", headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Anthropic didn't accept that key, so copy it again in full or make a new one in Console."}
+    malformed = client.post("/api/key/check", headers={"X-Anthropic-Key": "not-a-key"})
+    assert malformed.json() == {"detail": "That key was rejected. Paste a key that starts with sk-ant."}
+    assert client.post("/api/key/check").json() == {"detail": "Add your Anthropic key to continue."}
 
 
 def test_real_key_check_api_error_is_502(client, monkeypatch):
@@ -193,7 +198,7 @@ def test_analyze_authentication_error_is_401(client, monkeypatch):
     monkeypatch.setattr(llm, "analyze", rejected)
     response = client.post("/api/analyze", json={"scene": PRESET}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 401
-    assert response.json() == {"detail": "That key was rejected. Paste a key that starts with sk-ant."}
+    assert response.json() == {"detail": "Anthropic didn't accept that key, so copy it again in full or make a new one in Console."}
 
 
 def test_analyze_unreachable_error_is_502(client, monkeypatch):

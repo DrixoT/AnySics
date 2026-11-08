@@ -50,6 +50,15 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _rejected_key(key: str | None) -> str:
+    """The student-facing line for a key Anthropic refused (or no key at all)."""
+    if not key:
+        return "Add your Anthropic key to continue."
+    if not key.startswith("sk-ant"):
+        return "That key was rejected. Paste a key that starts with sk-ant."
+    return "Anthropic didn't accept that key, so copy it again in full or make a new one in Console."
+
+
 def _require_key(key: str | None) -> str:
     if not key and not llm.stub_mode():
         raise HTTPException(status_code=401, detail="Add your Anthropic key to continue.")
@@ -64,14 +73,14 @@ def _record_analyze(scene: Scene, answer: Analysis, reference: Analysis) -> None
 @app.post("/api/key/check")
 def key_check(x_anthropic_key: str = Header(default="", alias="X-Anthropic-Key")):
     if not x_anthropic_key:
-        raise HTTPException(status_code=401, detail="That key was rejected. Paste a key that starts with sk-ant.")
+        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
     if llm.stub_mode():
         return {"ok": True}
     try:
         llm.client_for_key(x_anthropic_key).models.list(limit=1)
         return {"ok": True}
     except anthropic.AuthenticationError:
-        raise HTTPException(status_code=401, detail="That key was rejected. Paste a key that starts with sk-ant.")
+        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
     except anthropic.APIError:
         raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
 
@@ -90,7 +99,7 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
         answer = llm.analyze(request.scene, key, reference)
     except anthropic.AuthenticationError as exc:
         logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=401, detail="That key was rejected. Paste a key that starts with sk-ant.")
+        raise HTTPException(status_code=401, detail=_rejected_key(key))
     except anthropic.APIError as exc:
         logger.error("LLM analyze failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
