@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Group, Layer, Stage as KonvaStage } from "react-konva";
 import Konva from "konva";
@@ -35,6 +35,8 @@ export function Stage({ children }: { children?: ReactNode }) {
   });
   const { playback } = analyze;
 
+  // Keep canvas pixels in sync with pointer conversion and view-transition snapshots.
+  useLayoutEffect(() => { stageRef.current?.draw(); }, [transform, tokens]);
   useEffect(() => { const node = hostRef.current; if (!node) return; const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height })); observer.observe(node); return () => observer.disconnect(); }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => handleCanvasKey(event, (key) => {
@@ -64,6 +66,7 @@ export function Stage({ children }: { children?: ReactNode }) {
         exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} />}
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
+    <div key={mode} className="mode-overlays pointer-events-none absolute inset-0">
     <BuildScrubbers build={build} scene={scene} mode={mode} transform={transform} size={size} />
     {mode === "exercise" && <ExerciseLayer scene={scene} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} runCheck={exercise.runCheck} />}
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
@@ -72,5 +75,6 @@ export function Stage({ children }: { children?: ReactNode }) {
     <BuildFeedback build={build} mode={mode} />
     <AnalyzeControls analyze={analyze} mode={mode} />
     <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} />
+    </div>
   </div>;
 }
