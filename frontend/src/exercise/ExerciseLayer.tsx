@@ -14,7 +14,7 @@ import { useSceneStore } from "../scene/store";
 import { bodyPose, forceEdgePoint, ropePath, surfaceEnd } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import type { StageTransform } from "../canvas/Stage";
+import type { StageTransform } from "../canvas/camera";
 import { nextFeedbackStep } from "./feedback";
 
 type Props = {
