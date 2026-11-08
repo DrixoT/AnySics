@@ -1,4 +1,8 @@
-import { flagOffset } from "../canvas/forces";
+import { flagOffset, forceLabelBox, forceSymbol } from "../canvas/forces";
+import { bodyPose, forceEdgePoint } from "../scene/geometry";
+import type { Scene } from "../scene/types";
+import type { Analysis, StudentForce } from "../analyze/api";
+import { rectDistance } from "../analyze/labels";
 
 export type Point = { x: number; y: number };
 export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: number };
@@ -75,4 +79,38 @@ export function magnitudeChipPlacement(tip: Point, angleDeg: number, scale: numb
     left: Math.max(8, Math.min(size.width - width - 8, tip.x + dx * reach - width / 2)),
     top: Math.max(8, Math.min(size.height - height - 8, tip.y + dy * reach - height / 2)),
   };
+}
+
+/**
+ * The dashed reference arrows on `bodyId` at the overlay step, as drawn (world units). A tension label moves
+ * 14 units off its arrow, to the upper (or right) side, because the rope runs along a tension arrow.
+ */
+export function referenceArrows(scene: Scene, reference: Analysis, bodyId: string, scale: number) {
+  const body = scene.bodies.find(({ id }) => id === bodyId);
+  if (!body) return [];
+  const pose = bodyPose(scene, body);
+  return reference.forces.filter((force) => force.bodyId === bodyId).map((force) => {
+    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), radians = -force.angleDeg * Math.PI / 180;
+    let across = { x: Math.sin(radians), y: -Math.cos(radians) };
+    if (across.y > 1e-6 || (Math.abs(across.y) <= 1e-6 && across.x < 0)) across = { x: -across.x, y: -across.y };
+    const labelOffset = force.type === "tension" ? { x: across.x * 14, y: across.y * 14 } : undefined;
+    return { force, start, length: Math.max(24, Math.min(160, force.magnitude * 3)) / scale, labelOffset };
+  });
+}
+
+/** Student arrows on `bodyId` whose symbol sits within 12px of a reference symbol at the overlay step; their symbol hides. */
+export function crowdedStudentSymbols(scene: Scene, students: StudentForce[], reference: Analysis, bodyId: string, scale: number) {
+  const body = scene.bodies.find(({ id }) => id === bodyId);
+  if (!body) return new Set<string>();
+  const pose = bodyPose(scene, body);
+  const references = referenceArrows(scene, reference, bodyId, scale).flatMap(({ force, start, length, labelOffset }) => {
+    const symbol = forceSymbol(force.type);
+    return symbol ? [forceLabelBox(start.x, start.y, force.angleDeg, length, symbol, labelOffset)] : [];
+  });
+  return new Set(students.filter((force) => {
+    const symbol = forceSymbol(force.type);
+    if (force.bodyId !== bodyId || !symbol) return false;
+    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), box = forceLabelBox(start.x, start.y, force.angleDeg, 80 / scale, symbol);
+    return references.some((other) => rectDistance(box, other) * scale < 12);
+  }).map(({ id }) => id));
 }

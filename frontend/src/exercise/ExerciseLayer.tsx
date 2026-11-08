@@ -16,7 +16,7 @@ import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
 import { correctForces, feedbackFlags } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
-import { agentChoicePoints, magnitudeChipPlacement } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 
@@ -57,6 +57,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
   const ropes = agentForceId ? scene.ropes.filter(({ id }) => id === highlightedAgent) : [];
   const flag = feedbackFlags(findings).find(({ key }) => key === feedbackFindingId);
   const overlayBody = flag && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
+  const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
   return <>
     {surface && <Line points={[surface.x, surface.y, ...Object.values(surfaceEnd(surface))]} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />}
     {ropes.map((rope) => <Line key={rope.id} points={ropePath(scene, rope)} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />)}
@@ -65,7 +66,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
       if (!layout) return null;
       const selected = item.id === selectedStudentForceId, focusId = agentForceId ?? selectedStudentForceId;
       return <Group key={item.id} onMouseDown={(event) => { event.cancelBubble = true; onSelectForce(item.id); }} onTap={(event) => { event.cancelBubble = true; onSelectForce(item.id); }}>
-        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={overlayBody === item.bodyId ? .25 : focusId && focusId !== item.id ? .4 : 1} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
+        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={overlayBody === item.bodyId ? .25 : focusId && focusId !== item.id ? .4 : 1} hideSymbol={!!crowded?.has(item.id)} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
       </Group>;
     })}
     {overlayBody && reference && <ReferenceOverlay key={feedbackFindingId} scene={scene} reference={reference} bodyId={overlayBody} transform={transform} tokens={tokens} />}
@@ -77,12 +78,8 @@ function ReferenceOverlay({ scene, reference, bodyId, transform, tokens }: { sce
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => reduced ? undefined : start(400 + Math.max(0, forces.length - 1) * 80, setElapsed), [reduced, forces.length]);
-  const body = scene.bodies.find((body) => body.id === bodyId);
-  if (!body) return null;
-  const pose = bodyPose(scene, body);
-  return forces.map((force, index) => {
-    const edge = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    return <ForceArrow key={`${force.type}-${index}`} x={edge.x} y={edge.y} angleDeg={force.angleDeg} length={Math.max(24, Math.min(160, force.magnitude * 3)) / transform.scale} color={forceColor(force.type, tokens)} symbol={forceSymbol(force.type)} dashed opacity={.9} progress={reduced ? 1 : easeOutExpo((elapsed - index * 80) / 400)} selectable={false} />;
+  return referenceArrows(scene, reference, bodyId, transform.scale).map(({ force, start: edge, length, labelOffset }, index) => {
+    return <ForceArrow key={`${force.type}-${index}`} x={edge.x} y={edge.y} angleDeg={force.angleDeg} length={length} labelOffset={labelOffset} color={forceColor(force.type, tokens)} symbol={forceSymbol(force.type)} dashed opacity={.9} progress={reduced ? 1 : easeOutExpo((elapsed - index * 80) / 400)} selectable={false} />;
   });
 }
 
@@ -96,8 +93,8 @@ function readCoach(): Coach {
   try { return { added: false, aimed: false, agent: false, checked: false, flagged: false, ...JSON.parse(localStorage.getItem(COACH_KEY) ?? "{}") }; } catch { return { added: false, aimed: false, agent: false, checked: false, flagged: false }; }
 }
 
-/** The hand at the push's tail: shows where the scene is pushed without drawing the F arrow (Exercise asks for it; Analyze draws it later). */
-export function PushHands({ scene, transform }: { scene: Scene; transform: StageTransform }) {
+/** The hand at the push's tail: shows where the scene is pushed without drawing the F arrow the student must place. */
+function PushHands({ scene, transform }: { scene: Scene; transform: StageTransform }) {
   return <>{scene.appliedForces.map((push) => {
     const body = scene.bodies.find(({ id }) => id === push.bodyId);
     if (!body) return null;
@@ -143,9 +140,9 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const busyLine = !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
   const coachLine: { message: string; style: React.CSSProperties } | null = busyLine ? null
     : ringBodyId ? null
-    : !studentForces.length && !coach.added && firstScreen ? { message: "Click a block to add a force.", style: { left: firstScreen.x + 48 * transform.scale, top: firstScreen.y - 64 * transform.scale } }
+    : !studentForces.length && !coach.added && firstScreen ? { message: "Tap a block to add a force.", style: { left: firstScreen.x + 48 * transform.scale, top: firstScreen.y - 64 * transform.scale } }
     : agentLayout && agentForce?.angleDeg === 45 && !coach.aimed ? { message: "Drag the arrowhead or use arrow keys to aim it.", style: { left: size.width / 2 + 44, bottom: 34 } }
-    : agentLayout && !coach.agent ? { message: "Click what exerts this force.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : agentLayout && !coach.agent ? { message: "Tap what exerts this force.", style: { left: size.width / 2 + 44, bottom: 34 } }
     : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: { left: size.width / 2 + 44, bottom: 34 } }
     : findings.length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: { left: size.width / 2 + 44, bottom: 34 } }
     : null;

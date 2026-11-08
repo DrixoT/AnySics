@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { agentChoicePoints, layoutFlags, magnitudeChipPlacement } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows } from "./flagLayout";
+import { presets } from "../scene/presets";
+import type { Analysis, StudentForce } from "../analyze/api";
 import type { FlagArrow, FlagBody } from "./flagLayout";
 
 const bodies: FlagBody[] = [
@@ -94,5 +96,32 @@ describe("magnitude chip", () => {
       expect(box.x + box.width).toBeLessThanOrEqual(size.width - 8);
       expect(box.y + box.height).toBeLessThanOrEqual(size.height - 8);
     }
+  });
+});
+
+describe("overlay step symbols", () => {
+  const incline: Analysis = {
+    supported: true, drive: 19.6, maxStaticFriction: 6.8, regime: "moving", acceleration: 2.9, tension: 20.7, motion: [], hint: "",
+    forces: [
+      { bodyId: "b1", type: "gravity", magnitude: 19.6, angleDeg: 270, exertedBy: "Earth", regime: null },
+      { bodyId: "b1", type: "tension", magnitude: 20.7, angleDeg: 30, exertedBy: "rope", regime: null },
+    ],
+  };
+  const scene = presets[2];
+
+  it("hides a student symbol within 12px of the reference symbol, and only that one", () => {
+    const students: StudentForce[] = [
+      { id: "mg", bodyId: "b1", type: "gravity", angleDeg: 270, exertedBy: "earth" },
+      { id: "N", bodyId: "b1", type: "normal", angleDeg: 120, exertedBy: "surface" },
+    ];
+    expect([...crowdedStudentSymbols(scene, students, incline, "b1", 1)]).toEqual(["mg"]);
+  });
+
+  it("moves the reference T label off its rope, upward", () => {
+    const tension = referenceArrows(scene, incline, "b1", 1).find(({ force }) => force.type === "tension")!;
+    expect(tension.labelOffset!.y).toBeLessThan(0);
+    expect(Math.hypot(tension.labelOffset!.x, tension.labelOffset!.y)).toBeCloseTo(14);
+    // Perpendicular to the 30° arrow, so it leaves the rope line.
+    expect(tension.labelOffset!.x * Math.cos(Math.PI / 6) - tension.labelOffset!.y * Math.sin(Math.PI / 6)).toBeCloseTo(0);
   });
 });

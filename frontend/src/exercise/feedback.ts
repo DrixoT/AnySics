@@ -17,9 +17,13 @@ export function feedbackFlags(findings: Finding[]): FeedbackFlag[] {
   return flags.map((flag) => ({ ...flag, steps: flag.findings[0].kind === "missing" ? flag.findings.length + 2 : 3 }));
 }
 
+/** The line under the overlay step, where the dashed reference arrows appear. */
+export const OVERLAY_LINE = "Dashed arrows show the expected forces.";
+
 export function feedbackMessage(flag: FeedbackFlag, step: number) {
   if (step === 1) return flag.findings[0].question;
-  if (step <= 1 || step >= flag.steps) return null;
+  if (step === flag.steps) return OVERLAY_LINE;
+  if (step <= 1 || step > flag.steps) return null;
   return flag.findings[flag.findings[0].kind === "missing" ? step - 2 : 0].explanation;
 }
 

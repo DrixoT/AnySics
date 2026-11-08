@@ -19,3 +19,9 @@ export function flagOffset(angleDeg: number, distance = 46) {
   const radians = -angleDeg * Math.PI / 180 - Math.PI / 4;
   return { x: Math.cos(radians) * distance, y: Math.sin(radians) * distance };
 }
+
+/** The box ForceArrow paints its symbol in (world units): 15 past the tip, a 13-unit mono line, moved by `offset`. */
+export function forceLabelBox(x: number, y: number, angleDeg: number, length: number, symbol: string, offset = { x: 0, y: 0 }) {
+  const { radians, tipX, tipY } = forceArrowGeometry(x, y, angleDeg, length);
+  return { x: tipX + Math.cos(radians) * 15 + offset.x, y: tipY + Math.sin(radians) * 15 - 8 + offset.y, width: symbol.length * 8, height: 16 };
+}
