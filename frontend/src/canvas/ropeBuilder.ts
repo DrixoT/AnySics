@@ -30,3 +30,9 @@ export function repositionHangingBodies(scene: Scene, rope: Rope) {
   const radius = pulleyRadius(candidate, pulley);
   return hanging.map((body) => ({ id: body!.id, x: pulley.x + (body!.x <= (bodies.find((item) => item?.id !== body!.id)?.x ?? body!.x) ? -radius : radius) }));
 }
+
+export function validRopePick(scene: Scene, picks: RopePick[], pick: RopePick) {
+  if (scene.ropes.length) return false;
+  const result = nextRopePicks(picks, pick);
+  return !result.issue && (!result.rope || !buildRope(scene, result.rope).issue);
+}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DragEvent, RefObject } from "react";
+import type { RefObject } from "react";
 import Konva from "konva";
 import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
-import { bodyPose, pulleyRadius, sceneBounds } from "../scene/geometry";
+import { beginGesture, cancelGesture, endGesture } from "../scene/history";
+import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget } from "../scene/geometry";
 import { validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
@@ -36,7 +37,9 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   onBodyClick?: (body: Body) => void; onElementDown?: () => void;
 }) {
   const tool = useSceneStore((state) => state.tool), selectionId = useSceneStore((state) => state.selectionId);
-  const [preview, setPreview] = useState<{ x: number; y: number } | null>(null);
+  const [pointerPreview, setPreview] = useState<{ x: number; y: number } | null>(null);
+  const railDrag = useSceneStore((state) => state.railDrag);
+  const [draggedBodyId, setDraggedBodyId] = useState<string | null>(null);
   const [ropePicks, setRopePicks] = useState<RopePick[]>([]);
   const [forceStart, setForceStart] = useState<{ bodyId: string; x: number; y: number; rotationDeg: number } | null>(null);
   const [liveIssue, setLiveIssue] = useState<Issue | null>(null);
@@ -53,8 +56,8 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     if (enteringTimer.current) clearTimeout(enteringTimer.current);
     setEnteringId(added);
     enteringTimer.current = setTimeout(() => setEnteringId(null), 180);
-    return () => { if (enteringTimer.current) clearTimeout(enteringTimer.current); };
   }, [scene]);
+  useEffect(() => () => { if (enteringTimer.current) clearTimeout(enteringTimer.current); endGesture(); }, []);
 
   const worldPointer = useCallback(() => { const pos = stageRef.current?.getPointerPosition(); return pos ? transform.screenToWorld(pos.x, pos.y) : { x: 0, y: 0 }; }, [transform, stageRef]);
   const acceptRopePick = (picked: RopePick) => {
@@ -64,8 +67,10 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     if (result.rope) {
       const checked = buildRope(scene, result.rope);
       if (checked.issue) { setLiveIssue(checked.issue); return; }
+      beginGesture();
       useSceneStore.getState().add("rope", result.rope);
       for (const body of repositionHangingBodies(scene, result.rope)) useSceneStore.getState().update(body.id, { x: body.x });
+      endGesture();
       setLiveIssue(null);
     }
   };
@@ -77,12 +82,13 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   };
   const clickPulley = (pulley: Pulley) => {
     if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
+    if (tool) return;
     useSceneStore.getState().select(pulley.id);
   };
   const place = (point: { x: number; y: number }) => {
     const store = useSceneStore.getState(), activeTool = store.tool;
     if (!activeTool) { store.select(null); return; }
-    const result = createPlacement(scene, activeTool, point);
+    const result = createPlacement(store.scene, activeTool, point);
     if (!result) { if (activeTool === "block") setLiveIssue(validate({ ...scene, bodies: [...scene.bodies, {} as Body] })[0]); return; }
     store.add(result.kind, result.element);
   };
@@ -111,28 +117,49 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const onMove = () => { const point = worldPointer(); if (tool) setPreview(point); };
   const clearPreview = () => setPreview(null);
 
-  // Tools dragged in from the glyph rail.
-  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (mode !== "build") return;
-    event.preventDefault();
-    const rect = hostRef.current!.getBoundingClientRect();
-    setPreview(transform.screenToWorld(event.clientX - rect.left, event.clientY - rect.top));
+  const clientPoint = (x: number, y: number) => {
+    const rect = hostRef.current?.getBoundingClientRect();
+    return rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom ? transform.screenToWorld(x - rect.left, y - rect.top) : null;
   };
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (mode !== "build") return;
-    event.preventDefault();
-    const kind = event.dataTransfer.getData("application/anysics-tool");
-    if (kind) {
-      useSceneStore.getState().setTool(kind as "block" | "surface" | "pulley" | "rope" | "applied");
-      const rect = hostRef.current!.getBoundingClientRect();
-      place(transform.screenToWorld(event.clientX - rect.left, event.clientY - rect.top));
-      setPreview(null);
-    }
-    useSceneStore.getState().setTool(null);
+  const preview = railDrag ? clientPoint(railDrag.x, railDrag.y) : pointerPreview;
+  // Kept for Stage's existing props; pointer events handle placement.
+  const onDragOver = () => {};
+  const onDrop = () => {};
+  const stopDragging = () => { stageRef.current?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag()); };
+  const escape = () => {
+    cancelGesture(); stopDragging();
+    useSceneStore.getState().setRailDrag(null);
+    setDraggedBodyId(null); setPreview(null); setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null);
   };
-
-  /** Escape: drop every half-finished build gesture. */
-  const escape = () => { setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null); };
+  useEffect(() => {
+    const up = (event: PointerEvent) => {
+      const store = useSceneStore.getState(), drag = store.railDrag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const point = clientPoint(event.clientX, event.clientY);
+      if (point && store.mode === "build") place(point);
+      store.setRailDrag(null); store.setTool(null); setPreview(null); endGesture();
+    };
+    const cancel = () => { endGesture(); stopDragging(); useSceneStore.getState().setRailDrag(null); useSceneStore.getState().setTool(null); setDraggedBodyId(null); setForceStart(null); setPreview(null); };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); };
+  }, [transform, mode]);
+  useEffect(() => {
+    if (mode !== "build") { endGesture(); stopDragging(); setDraggedBodyId(null); setForceStart(null); setPreview(null); }
+    setRopePicks([]);
+  }, [mode, tool]);
+  const moveBody = (body: Body, x: number, y: number) => {
+    const store = useSceneStore.getState();
+    const surface = store.scene.surfaces.find((surface) => surface.id === body.surfaceId);
+    const snap = surface && nearestSurface({ ...store.scene, surfaces: [surface] }, { x, y });
+    store.update(body.id, snap ? { s: snap.s } : { x, y });
+  };
+  const finishBodyDrag = (body: Body, x: number, y: number) => {
+    moveBody(body, x, y);
+    const store = useSceneStore.getState(), snap = !body.surfaceId && snapTarget(store.scene, { x, y });
+    if (snap) store.update(body.id, { surfaceId: snap.surfaceId, s: snap.s });
+    setDraggedBodyId(null);
+  };
   const onKey = (event: KeyboardEvent, key: string, canvasFocused: boolean) => {
     if (canvasFocused && (key === "Delete" || key === "Backspace") && selectionId) { event.preventDefault(); useSceneStore.getState().remove(selectionId); }
     else if (canvasFocused && selectionId && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) { event.preventDefault(); nudgeSelection(scene, selectionId, key); }
@@ -147,7 +174,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   }, [scene, liveIssue]);
 
   return {
-    tool, selectionId, preview, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
+    tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
     issue, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
   };
 }
