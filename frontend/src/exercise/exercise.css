@@ -1,0 +1,21 @@
+.exercise-ring-disc { background: color-mix(in srgb, var(--panel) 90%, transparent); }
+@keyframes exercise-ring-in {
+  from { opacity: 0; transform: translate(var(--ring-x), var(--ring-y)) scale(.6); }
+  to { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+.exercise-ring-button { animation: exercise-ring-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes exercise-scale-in { from { opacity: 0; scale: .8; } to { opacity: 1; scale: 1; } }
+@keyframes exercise-scale-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: .8; } }
+.exercise-flag, .exercise-correct { animation: exercise-scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.exercise-flag { transition: color 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+.exercise-flag-exit { pointer-events: none; animation: exercise-scale-out 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.exercise-feedback { pointer-events: none; animation: exercise-scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.exercise-feedback[data-pointer="up"]::before { left: var(--flag-pointer-x); top: -5px; border: 0; border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); }
+.exercise-feedback[data-pointer="down"]::before { left: var(--flag-pointer-x); top: auto; bottom: -5px; border: 0; border-bottom: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }
+.exercise-feedback[data-pointer="left"]::before { top: var(--flag-pointer-y); }
+.exercise-feedback[data-pointer="right"]::before { left: auto; right: -5px; top: var(--flag-pointer-y); border: 0; border-top: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }
+@media (prefers-reduced-motion: reduce) {
+  .exercise-ring-button, .exercise-flag, .exercise-correct, .exercise-feedback { animation: none !important; opacity: 1; transform: none; }
+  .exercise-flag { transition: none; }
+  .exercise-flag-exit { visibility: hidden; }
+}

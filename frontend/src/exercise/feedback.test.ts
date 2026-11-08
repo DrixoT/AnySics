@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { nextFeedbackStep } from "./feedback";
+import type { Finding, StudentForce } from "../analyze/api";
+import { correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -8,4 +9,39 @@ describe("feedback flag steps", () => {
     expect(nextFeedbackStep(2, true)).toEqual({ active: true, step: 3 });
     expect(nextFeedbackStep(3, true)).toEqual({ active: false, step: 0 });
   });
+});
+
+
+const missing = (forceType: Finding["forceType"], bodyId = "A"): Finding => ({ kind: "missing", bodyId, forceType, studentForceId: null, expectedAngleDeg: null, expectedMagnitude: null, question: "Is anything else pushing or pulling on this block?", explanation: `Add ${forceType}.` });
+
+it("collapses missing forces per body into one question, each explanation, and an overlay", () => {
+  const findings = [missing("gravity"), missing("normal"), missing("tension"), missing("gravity", "B")];
+  const flags = feedbackFlags(findings);
+  expect(flags).toHaveLength(2);
+  const flag = flags[0];
+  expect(flag.steps).toBe(5);
+  expect([1, 2, 3, 4, 5].map((step) => feedbackMessage(flag, step))).toEqual([findings[0].question, "Add gravity.", "Add normal.", "Add tension.", null]);
+  expect(nextFeedbackStep(3, true, flag.steps)).toEqual({ active: true, step: 4 });
+  expect(nextFeedbackStep(4, true, flag.steps)).toEqual({ active: true, step: 5 });
+  expect(nextFeedbackStep(5, true, flag.steps)).toEqual({ active: false, step: 0 });
+  expect(nextFeedbackStep(4, false, flag.steps)).toEqual({ active: true, step: 1 });
+  expect(feedbackFlags(findings.slice().reverse()).find(({ key }) => key === flag.key)?.key).toBe(flag.key);
+});
+
+it("keeps arrow flags distinct and stable when check results reorder", () => {
+  const finding = { ...missing("gravity"), kind: "wrong_agent" as const, studentForceId: "one" };
+  const flags = feedbackFlags([finding, { ...finding, studentForceId: "two" }]);
+  expect(flags).toHaveLength(2);
+  expect(flags[0].key).toBe(exerciseFindingKey(finding));
+  expect(flags[0].steps).toBe(3);
+  expect(feedbackMessage(flags[0], 2)).toBe(finding.explanation);
+});
+
+it("only rewards arrows without a finding, including unlinked findings of the same body and type", () => {
+  const forces: StudentForce[] = [
+    { id: "gravity", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" },
+    { id: "normal", bodyId: "A", type: "normal", angleDeg: 90, exertedBy: "surface" },
+    { id: "gravity-B", bodyId: "B", type: "gravity", angleDeg: 270, exertedBy: "earth" },
+  ];
+  expect(correctForces(forces, [missing("normal"), { ...missing("gravity"), kind: "wrong_agent", studentForceId: "gravity" }])).toEqual([forces[2]]);
 });

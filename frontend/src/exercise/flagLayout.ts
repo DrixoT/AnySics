@@ -1,0 +1,61 @@
+import { flagOffset } from "../canvas/forces";
+
+export type Point = { x: number; y: number };
+export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: number };
+export type FlagArrow = { id: string; start: Point; tip: Point; angleDeg: number };
+export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null };
+export type FlagPosition = Point & { key: string };
+
+export function agentChoicePoints(tip: Point, body: Point, count: number, size: { width: number; height: number }) {
+  const outward = Math.atan2(tip.y - body.y, tip.x - body.x);
+  const points = Array.from({ length: count }, (_, index) => {
+    const angle = outward + (index - (count - 1) / 2) * .6;
+    return { x: tip.x + Math.cos(angle) * 96, y: tip.y + Math.sin(angle) * 96 };
+  });
+  const dx = Math.max(0, 26 - Math.min(...points.map(({ x }) => x))) - Math.max(0, Math.max(...points.map(({ x }) => x)) - size.width + 26);
+  const dy = Math.max(0, 26 - Math.min(...points.map(({ y }) => y))) - Math.max(0, Math.max(...points.map(({ y }) => y)) - size.height + 110);
+  return points.map(({ x, y }) => ({ x: x + dx, y: y + dy }));
+}
+
+function distanceToArrow(point: Point, arrow: FlagArrow) {
+  const dx = arrow.tip.x - arrow.start.x, dy = arrow.tip.y - arrow.start.y;
+  const t = Math.max(0, Math.min(1, ((point.x - arrow.start.x) * dx + (point.y - arrow.start.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(point.x - arrow.start.x - t * dx, point.y - arrow.start.y - t * dy);
+}
+
+/** Screen-space layout: reserve the whole 44px target, including around rotated bodies. */
+export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = []): FlagPosition[] {
+  const placed: FlagPosition[] = [];
+  const clear = (point: Point) => point.x >= 22 && point.y >= 22 && point.x <= size.width - 22 && point.y <= size.height - 22
+    && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= 44)
+    && arrows.every((arrow) => distanceToArrow(point, arrow) >= 28)
+    && bodies.every((body) => {
+      const rotation = body.rotationDeg * Math.PI / 180, dx = point.x - body.x, dy = point.y - body.y;
+      const x = Math.abs(dx * Math.cos(rotation) + dy * Math.sin(rotation)), y = Math.abs(-dx * Math.sin(rotation) + dy * Math.cos(rotation));
+      return Math.hypot(Math.max(0, x - body.halfSize), Math.max(0, y - body.halfSize)) >= 24;
+    });
+  // Keep surviving flags in place before searching for spaces for new ones.
+  for (const flag of flags) {
+    const old = previous.find(({ key }) => key === flag.key);
+    if (old && clear(old)) placed.push({ key: old.key, x: old.x, y: old.y });
+  }
+  for (const flag of flags) {
+    if (placed.some(({ key }) => key === flag.key)) continue;
+    const body = bodies.find(({ id }) => id === flag.bodyId), arrow = arrows.find(({ id }) => id === flag.studentForceId);
+    if (!body) continue;
+    const rotation = body.rotationDeg * Math.PI / 180, offset = arrow && flagOffset(arrow.angleDeg);
+    const anchor = arrow && offset ? { x: arrow.tip.x + offset.x, y: arrow.tip.y + offset.y }
+      : { x: body.x + Math.sin(rotation) * (body.halfSize + 48), y: body.y - Math.cos(rotation) * (body.halfSize + 48) };
+    const origin = { x: Math.max(22, Math.min(size.width - 22, anchor.x)), y: Math.max(22, Math.min(size.height - 22, anchor.y)) };
+    let point: Point | undefined = clear(origin) ? origin : undefined;
+    for (let radius = 8; !point && radius <= Math.hypot(size.width, size.height); radius += 8) {
+      for (let angle = 0; angle < 360; angle += 15) {
+        const candidate = { x: origin.x + Math.sin(angle * Math.PI / 180) * radius, y: origin.y - Math.cos(angle * Math.PI / 180) * radius };
+        if (clear(candidate)) { point = candidate; break; }
+      }
+    }
+    // shortcut: an occupied canvas omits unsafe targets, add overflow UI if dense scenes become supported.
+    if (point) placed.push({ key: flag.key, ...point });
+  }
+  return placed;
+}
