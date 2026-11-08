@@ -1,0 +1,78 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { CaretRight, FlagPennant } from "@phosphor-icons/react";
+import { forceNames } from "../glyphs/forces";
+import { exerciseFindingKey, feedbackMessage, nextFeedbackStep } from "./feedback";
+import type { FeedbackFlag } from "./feedback";
+import { layoutFlags } from "./flagLayout";
+import type { FlagArrow, FlagBody, FlagPosition } from "./flagLayout";
+
+type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
+
+function FlagPopover({ flag, flags, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; step: number; size: { width: number; height: number } }) {
+  const ref = useRef<HTMLDivElement>(null), [height, setHeight] = useState(80);
+  const width = Math.min(416, size.width - 32), message = feedbackMessage(flag, step);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(([entry]) => setHeight(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  const clampX = (x: number) => Math.max(16, Math.min(size.width - width - 16, x));
+  const candidates = [
+    { x: clampX(flag.x - width / 2), y: flag.y - height - 32 },
+    { x: clampX(flag.x - width / 2), y: flag.y + 32 },
+    { x: flag.x + 32, y: flag.y - height / 2 },
+    { x: flag.x - width - 32, y: flag.y - height / 2 },
+  ];
+  for (let y = 16; y + height <= size.height - 16; y += 24) candidates.push({ x: clampX(flag.x - width / 2), y });
+  const point = candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
+    && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
+  if (!point) return null;
+  const pointer = point.y + height <= flag.y ? "down" : point.y >= flag.y ? "up" : point.x > flag.x ? "left" : "right";
+  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 16, flag.y - point.y))}px` } as CSSProperties}>
+    {message && <div>{message}</div>}
+    <div role="img" aria-label={`Step ${step} of ${flag.steps}`} className="mt-2 flex justify-center gap-2">
+      {Array.from({ length: flag.steps }, (_, index) => <span key={index} aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />)}
+    </div>
+  </div>;
+}
+
+export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, onStep }: {
+  flags: FeedbackFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; size: { width: number; height: number };
+  activeKey: string | null; step: number; onStep: (key: string | null, step: number) => void;
+}) {
+  const [placed, setPlaced] = useState<PlacedFlag[]>([]), [visited, setVisited] = useState<Set<string>>(() => new Set());
+  const geometry = useRef({ bodies, arrows, size });
+  useEffect(() => {
+    const unchanged = geometry.current.bodies === bodies && geometry.current.arrows === arrows && geometry.current.size === size;
+    geometry.current = { bodies, arrows, size };
+    setPlaced((previous) => {
+      const positions = layoutFlags(flags.map((flag) => ({ key: flag.key, bodyId: flag.findings[0].bodyId, studentForceId: flag.findings[0].studentForceId })), bodies, arrows, size, unchanged ? previous : []);
+      return [...positions.map((position) => ({ ...flags.find(({ key }) => key === position.key)!, ...position })), ...previous.filter((old) => !flags.some(({ key }) => key === old.key)).map((old) => ({ ...old, exiting: true }))];
+    });
+  }, [flags, bodies, arrows, size]);
+  useEffect(() => {
+    if (!placed.some((flag) => flag.exiting)) return;
+    const timer = setTimeout(() => setPlaced((current) => current.filter((flag) => !flag.exiting)), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
+    return () => clearTimeout(timer);
+  }, [placed]);
+  const active = placed.find((flag) => flag.key === activeKey && !flag.exiting), overlay = active && step === active.steps;
+  return <>
+    {placed.map((flag) => {
+      const missing = flag.findings[0].kind === "missing", count = flag.findings.length;
+      return <div key={flag.key} className="absolute z-40 h-11 w-11 -translate-x-1/2 -translate-y-1/2" hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
+        <button type="button" aria-label={missing ? `Flag: ${count} missing ${count === 1 ? "force" : "forces"}` : `Flag: ${forceNames[flag.findings[0].forceType]}`} title="Flag" aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} onClick={() => {
+          const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
+          if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
+          onStep(next.active ? flag.key : null, next.step);
+        }}>
+          <FlagPennant size={26} weight={missing ? "regular" : "fill"} />
+          {missing && count >= 2 && <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-panel font-mono text-[12px]">{count}</span>}
+          <CaretRight className="absolute right-0 top-1" size={12} weight="bold" />
+        </button>
+      </div>;
+    })}
+    {active && <FlagPopover flag={active} flags={placed.filter((flag) => !overlay || flag.key === activeKey)} step={step} size={size} />}
+  </>;
+}
