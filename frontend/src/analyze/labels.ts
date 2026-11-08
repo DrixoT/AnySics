@@ -215,6 +215,33 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   return labels;
 }
 
+/** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
+export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
+  const endScene = endSceneForAnswer(origin, answer, scale);
+  return layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
+    const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
+    if (!now || !end) return label;
+    const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
+    return { ...label, x: label.x + dx, y: label.y + dy, marker: label.marker && { x1: label.marker.x1 + dx, y1: label.marker.y1 + dy, x2: label.marker.x2 + dx, y2: label.marker.y2 + dy } };
+  });
+}
+
+/**
+ * Where AI force `index`'s value chip (`chip` in world units) sits: the label candidates around its head,
+ * kept clear of every label, `a` marker, body and arrow, and inside `canvas` when one fits.
+ */
+export function forceChipRect(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[], index: number, chip: { width: number; height: number }, canvas?: LabelRect) {
+  const active = aiForceSegments(scene, answer, scale).find((item) => item.index === index);
+  if (!active) return null;
+  const labels = labelsNow(scene, origin, answer, scale, overlay), obstacles = sceneObstacles(scene, answer, scale, overlay);
+  obstacles.rects.push(...labels, ...scene.bodies.map((body) => bodyBox(scene, body)));
+  obstacles.segments.push(...labels.flatMap(({ marker }) => marker ? [marker] : []));
+  const need = 6 / scale, across = { x: -active.direction.y, y: active.direction.x };
+  const candidates = candidatesAround(active.end, chip.width, chip.height, active.direction, across, [need, need + 10 / scale, need + 24 / scale]);
+  const inside = canvas ? candidates.filter((rect) => rect.x >= canvas.x && rect.y >= canvas.y && rect.x + rect.width <= canvas.x + canvas.width && rect.y + rect.height <= canvas.y + canvas.height) : candidates;
+  return placeLabel(inside.length ? inside : candidates, obstacles, need);
+}
+
 export const GAUGE_SIZE = { width: 248, height: 44 };
 
 /**

@@ -10,7 +10,7 @@ import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
 import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
-import { aiForceSegments, endSceneForAnswer, layoutAnalyzeLabels, type LabelRect } from "./labels";
+import { aiForceSegments, endSceneForAnswer, labelsNow, type LabelRect } from "./labels";
 import { motionDiagram, visibleDots } from "./motionDiagram";
 
 export function analyzeLiveText(answer: Analysis) {
@@ -39,12 +39,7 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
   const endScene = endSceneForAnswer(origin, answer, scale);
   const dots = useMemo(() => motionDiagram(origin, answer, scale), [origin, answer, scale]);
   // Labels and `a` markers are laid out on the final frame, then ride along with their body.
-  const labels = layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
-    const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
-    if (!now || !end) return label;
-    const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
-    return { ...label, x: label.x + dx, y: label.y + dy, marker: label.marker && { x1: label.marker.x1 + dx, y1: label.marker.y1 + dy, x2: label.marker.x2 + dx, y2: label.marker.y2 + dy } };
-  });
+  const labels = labelsNow(scene, origin, answer, scale, overlay);
   const ghosts = (reduced || elapsed >= timing.motionStart + timing.motion) ? answer.motion.flatMap((motion) => {
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
     const start = bodyPose(origin, body), endBody = endScene.bodies.find(({ id }) => id === body.id)!;

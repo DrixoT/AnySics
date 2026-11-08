@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChoicePoints, layoutFlags } from "./flagLayout";
+import { agentChoicePoints, layoutFlags, magnitudeChipPlacement } from "./flagLayout";
 import type { FlagArrow, FlagBody } from "./flagLayout";
 
 const bodies: FlagBody[] = [
@@ -71,4 +71,28 @@ it("keeps the agent arc's targets separate at canvas edges", () => {
       for (const other of points.slice(index + 1)) expect(Math.hypot(point.x - other.x, point.y - other.y)).toBeGreaterThanOrEqual(44);
     }
   }
+});
+
+describe("magnitude chip", () => {
+  const size = { width: 1280, height: 744 }, chip = (left: number, top: number, symbol: string) => ({ x: left, y: top, width: (symbol.length + 6) * 8 + 40, height: 44 });
+  const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+  it.each([[270, "mg"], [0, "F"], [90, "N"], [180, "f"], [30, "T"], [120, "N"]])("sits past the %i° arrow's %s label, along the arrow", (angleDeg, symbol) => {
+    const tip = { x: 640, y: 360 }, scale = 1.2, { left, top } = magnitudeChipPlacement(tip, angleDeg, scale, symbol, size);
+    const radians = -angleDeg * Math.PI / 180, dx = Math.cos(radians), dy = Math.sin(radians);
+    const label = { x: tip.x + dx * 15 * scale, y: tip.y + (dy * 15 - 8) * scale, width: symbol.length * 8 * scale, height: 16 * scale };
+    const box = chip(left, top, symbol);
+    expect(apart(box, label)).toBe(true);
+    expect((box.x + box.width / 2 - tip.x) * dx + (box.y + box.height / 2 - tip.y) * dy).toBeGreaterThan(0);
+  });
+
+  it("stays inside the canvas at its edges", () => {
+    for (const [tip, angleDeg] of [[{ x: 1270, y: 360 }, 0], [{ x: 640, y: 740 }, 270], [{ x: 4, y: 4 }, 135]] as const) {
+      const box = chip(...Object.values(magnitudeChipPlacement(tip, angleDeg, 1, "mg", size)) as [number, number], "mg");
+      expect(box.x).toBeGreaterThanOrEqual(8);
+      expect(box.y).toBeGreaterThanOrEqual(8);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width - 8);
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height - 8);
+    }
+  });
 });

@@ -3,7 +3,7 @@ import { presets } from "../scene/presets";
 import { bodyPose, ropePath } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, layoutAnalyzeLabels, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, forceChipRect, gaugePlacement, labelsNow, layoutAnalyzeLabels, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
 
 const answer = (bodyIds: string[]): Analysis => ({
   supported: true,
@@ -101,5 +101,26 @@ describe("gauge and hint placement", () => {
   it("keeps the hint under the gauge when there is room", () => {
     const { hint } = gaugePlacement({ anchor: { x: 300, y: 400 }, canvas: { width: 768, height: 968 }, hint: { width: 320, height: 60 } });
     expect(hint.pointer).toBe("up");
+  });
+});
+
+describe("force value chip", () => {
+  it.each([1, 0.8])("never covers a preset 3 label, body or arrow head at scale %f", (scale) => {
+    const origin = presets[2], scene = endSceneForAnswer(origin, incline, scale), labels = labelsNow(scene, origin, incline, scale);
+    for (const { index, end } of aiForceSegments(scene, incline, scale)) {
+      const rect = forceChipRect(scene, origin, incline, scale, [], index, { width: 90 / scale, height: 28 / scale })!;
+      for (const label of labels) expect(overlaps(rect, label), `chip ${index} covers ${label.text}`).toBe(false);
+      for (const body of scene.bodies) expect(overlaps(rect, bodyBox(scene, body)), `chip ${index} covers a body`).toBe(false);
+      for (const head of aiForceSegments(scene, incline, scale)) expect(rectDistance(rect, { ...head.end, width: 0, height: 0 }), `chip ${index} covers a head`).toBeGreaterThan(0);
+      expect(rectDistance(rect, { ...end, width: 0, height: 0 })).toBeLessThan(60 / scale);
+    }
+  });
+
+  it("keeps the chip inside the canvas when a candidate fits", () => {
+    const origin = presets[2], scene = endSceneForAnswer(origin, incline), [first] = aiForceSegments(scene, incline);
+    const canvas = { x: first.end.x - 20, y: first.end.y - 200, width: 400, height: 400 };
+    const rect = forceChipRect(scene, origin, incline, 1, [], first.index, { width: 90, height: 28 }, canvas)!;
+    expect(rect.x).toBeGreaterThanOrEqual(canvas.x);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(canvas.x + canvas.width);
   });
 });
