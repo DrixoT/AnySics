@@ -2,7 +2,8 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { elementBounds, pulleyRadius, ropePath } from "../scene/geometry";
+import { elementBounds, pulleyRadius, ropePath, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
@@ -15,7 +16,39 @@ import type { BuildState } from "./useBuildState";
 
 const idealizationChip = "pointer-events-auto absolute z-20 rounded-[6px] border border-hairline bg-panel px-1.5 font-mono text-[12px] tabular-nums text-muted";
 
-export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number) {
+type Point = { x: number; y: number };
+export type ClusterAvoid = { normal: Point; segments: Segment[]; rects: LabelRect[] };
+
+/** For a block on a surface (screen px): the surface's outward normal, plus the ropes, slopes, pulleys and blocks the cluster must clear. */
+export function clusterAvoid(scene: Scene, bodyId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+  const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!body || !surface) return undefined;
+  const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
+  const box = (id: string) => { const b = elementBounds(scene, id)!, min = toScreen(b.minX, b.minY), max = toScreen(b.maxX, b.maxY); return { x: min.x, y: min.y, width: max.x - min.x, height: max.y - min.y }; };
+  return {
+    normal: surfaceNormal(surface),
+    segments: [
+      ...scene.ropes.flatMap((rope) => { const path = ropePath(scene, rope); return Array.from({ length: Math.max(0, path.length / 2 - 1) }, (_, i) => segment({ x: path[i * 2], y: path[i * 2 + 1] }, { x: path[i * 2 + 2], y: path[i * 2 + 3] })); }),
+      ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
+    ],
+    rects: [...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)),
+  };
+}
+
+/**
+ * Where the selected element's scrubbers and delete sit. With `avoid` (a block on a surface) they go out along the
+ * surface normal, sliding along the surface to clear ropes and pulleys, inside the canvas; otherwise beside, above or below.
+ */
+export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number, avoid?: ClusterAvoid) {
+  if (avoid) {
+    const width = rows === 1 ? 44 : 144, height = rows * 48 - 4, { normal } = avoid, along = { x: -normal.y, y: normal.x };
+    const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+    const out = Math.abs(normal.x) * ((bounds.maxX - bounds.minX + width) / 2) + Math.abs(normal.y) * ((bounds.maxY - bounds.minY + height) / 2);
+    const candidates = [16, 40].flatMap((gap) => [0, 1, -1, 2, -2].map((slide) => ({
+      x: center.x + normal.x * (out + gap) + along.x * slide * 56 - width / 2, y: center.y + normal.y * (out + gap) + along.y * slide * 56 - height / 2, width, height,
+    }))).filter((rect) => rect.x >= 8 && rect.y >= 8 && rect.x + rect.width <= size.width - 8 && rect.y + rect.height <= size.height - 8);
+    if (candidates.length) { const rect = placeLabel(candidates, avoid, 8); return { left: rect.x, top: rect.y, width, flexDirection: "column" as const }; }
+  }
   let width = rows === 1 ? 44 : 144, height = rows * 48 - 4;
   const right = bounds.maxX + 16, left = bounds.minX - 16 - width;
   const beside = right + width <= size.width - 8 ? right : left >= 8 ? left : null;
@@ -30,7 +63,7 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   const { selectionId, hoverId, editorFor, setEditorFor, chips } = build;
   const bounds = selectionId && elementBounds(scene, selectionId);
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
-  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1);
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
