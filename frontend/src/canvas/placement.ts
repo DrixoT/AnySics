@@ -1,4 +1,4 @@
-import { nearestSurface, surfaceEnd } from "../scene/geometry";
+import { snapTarget, surfaceEnd } from "../scene/geometry";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Tool } from "../scene/store";
 
@@ -6,7 +6,7 @@ export function createPlacement(scene: Scene, tool: Tool, point: { x: number; y:
   const makeId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   if (tool === "block") {
     if (scene.bodies.length >= 2) return null;
-    const snap = nearestSurface(scene, point), surface = snap && snap.distance <= 60 ? snap : null;
+    const surface = snapTarget(scene, point);
     const body: Body = { id: makeId("b"), label: scene.bodies.some((item) => item.label === "A") ? "B" : "A", mass: 2, surfaceId: surface?.surfaceId ?? null, s: surface?.s ?? 0, x: point.x, y: point.y };
     return { kind: "body" as const, element: body };
   }

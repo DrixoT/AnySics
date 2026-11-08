@@ -2,7 +2,11 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { pulleyRadius, ropePath } from "../scene/geometry";
+import { elementBounds, pulleyRadius, ropePath } from "../scene/geometry";
+import { Trash } from "@phosphor-icons/react";
+import { Button } from "../components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import "./build.css";
 import { forceNames } from "../glyphs/forces";
 import { Feedback } from "./Feedback";
 import { Scrubber } from "./Scrubber";
@@ -11,12 +15,28 @@ import type { BuildState } from "./useBuildState";
 
 const idealizationChip = "pointer-events-auto absolute z-20 rounded-[6px] border border-hairline bg-panel px-1.5 font-mono text-[12px] tabular-nums text-muted";
 
+export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number) {
+  let width = rows === 1 ? 44 : 144, height = rows * 48 - 4;
+  const right = bounds.maxX + 16, left = bounds.minX - 16 - width;
+  const beside = right + width <= size.width - 8 ? right : left >= 8 ? left : null;
+  const horizontal = beside === null && bounds.minY - height - 16 < 8 && bounds.maxY + height + 16 > size.height - 8;
+  if (horizontal) { width = (rows - 1) * 148 + 44; height = 44; }
+  const top = beside === null ? bounds.minY - height - 16 >= 8 ? bounds.minY - height - 16 : bounds.maxY + 16 : (bounds.minY + bounds.maxY - height) / 2;
+  return { left: beside ?? Math.max(8, Math.min(size.width - width - 8, bounds.minX)), top: Math.max(8, Math.min(size.height - height - 8, top)), width, flexDirection: horizontal ? "row" as const : "column" as const };
+}
+
 /** The g scrubber, the selected element's scrubber chips and the pulley/rope idealization chips. */
 export function BuildScrubbers({ build, scene, mode, transform, size }: { build: BuildState; scene: Scene; mode: Mode; transform: StageTransform; size: { width: number; height: number } }) {
-  const { selectionId, hoverId, editorFor, setEditorFor, chips, screenSelected } = build;
+  const { selectionId, hoverId, editorFor, setEditorFor, chips } = build;
+  const bounds = selectionId && elementBounds(scene, selectionId);
+  const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1);
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
-    {mode === "build" && chips.map((chip, index) => <Scrubber key={chip.kind} kind={chip.kind} id={chip.id ?? undefined} value={chip.value} editable={mode === "build"} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ left: Math.min(Math.max(8, screenSelected.x + 38), Math.max(8, size.width - 128)), top: screenSelected.y - 22 + index * 48 }} />)}
+    {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
+      {chips.map((chip, index) => <Scrubber key={chip.kind} kind={chip.kind} id={chip.id ?? undefined} value={chip.value} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ position: "relative", width: 144, minWidth: 144 }} />)}
+      <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Delete" className="build-delete shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" onClick={(event) => { const canvas = event.currentTarget.closest<HTMLElement>('[aria-label="Canvas"]'); if (selectionId) useSceneStore.getState().remove(selectionId); canvas?.focus({ preventScroll: true }); }}><Trash size={20} /></Button></TooltipTrigger><TooltipContent>Delete</TooltipContent></Tooltip>
+    </div>}
     {scene.pulleys.filter((item) => item.id === selectionId || item.id === hoverId).map((pulley) => {
       const point = transform.worldToScreen(pulley.x + pulleyRadius(scene, pulley) + 5, pulley.y - pulleyRadius(scene, pulley));
       return <span key={`ideal-${pulley.id}`} title="Frictionless" aria-label="Frictionless" className={idealizationChip} style={{ left: point.x, top: point.y }}>μ 0</span>;
