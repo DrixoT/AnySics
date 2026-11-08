@@ -10,14 +10,13 @@ import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
 import { aiForceSegments, forceChipRect } from "./labels";
 import type { AnalyzeScene } from "./useAnalyzeScene";
 import { bodyPose } from "../scene/geometry";
-import { PushHands } from "../exercise/ExerciseLayer";
 import "./analyze.css";
 
 /** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
 export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScene; mode: Mode; tokens: ThemeTokens }) {
   const { playback, timing, barStart, analyzeLayout, onHintMeasured } = analyze;
   if (!(mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart)) return null;
-  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], applied: tokens["force-applied"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", motion: "Motion", air: "Air resistance" } as const;
@@ -51,11 +50,10 @@ function ForceValues({ analyze, size }: { analyze: AnalyzeScene; size: { width: 
   </>;
 }
 
-/** The push hand until the AI arrows draw, the "Switch to build" hint after pressing the scene, the error or unsupported line, and the force values. */
+/** The "Switch to build" hint after pressing the scene, the error or unsupported line, and the force values. */
 export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene; mode: Mode; size: { width: number; height: number } }) {
   const { playback, editHint, scene, transform } = analyze;
   return <>
-    {mode === "analyze" && !(playback.answer?.supported && playback.elapsed > 0) && <PushHands scene={scene} transform={transform} />}
     {mode === "analyze" && playback.status === "loading" && scene.bodies.map((body) => { const pose = bodyPose(scene, body), point = transform.worldToScreen(pose.x, pose.y); return <span key={body.id} aria-hidden="true" className="analyze-pending-diamond" style={{ left: point.x - 4, top: point.y - 4, background: "var(--accent)" }} />; })}
     {mode === "analyze" && editHint && <Feedback issue={{ code: "locked", message: "Switch to build to change the scene." }} style={{ left: Math.min(size.width - 300, editHint.x + 16), top: editHint.y - 18 }} />}
     {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <ActionFeedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "This setup is outside what AnySics solves." }} />}

@@ -4,8 +4,8 @@ import { ForceArrow } from "../canvas/ForceArrow";
 import { forceSymbol } from "../canvas/forces";
 import type { StudentForce } from "../analyze/api";
 
-export function StudentArrow({ force, x, y, color, length, selected, opacity = 1, onAngleChange }: { force: StudentForce; x: number; y: number; color: string; length: number; selected: boolean; opacity?: number; onAngleChange: (angleDeg: number) => void }) {
-  return <ForceArrow x={x} y={y} angleDeg={force.angleDeg} length={length} color={color} symbol={forceSymbol(force.type)} interactive={selected} highlight={selected} opacity={opacity} onAngleChange={onAngleChange} />;
+export function StudentArrow({ force, x, y, color, length, selected, opacity = 1, hideSymbol = false, onAngleChange }: { force: StudentForce; x: number; y: number; color: string; length: number; selected: boolean; opacity?: number; hideSymbol?: boolean; onAngleChange: (angleDeg: number) => void }) {
+  return <ForceArrow x={x} y={y} angleDeg={force.angleDeg} length={length} color={color} symbol={hideSymbol ? undefined : forceSymbol(force.type)} interactive={selected} highlight={selected} opacity={opacity} onAngleChange={onAngleChange} />;
 }
 
 export function MagnitudeScrubber({ symbol, value, onChange, style }: { symbol: string; value?: number; onChange: (value: number | undefined) => void; style: React.CSSProperties }) {

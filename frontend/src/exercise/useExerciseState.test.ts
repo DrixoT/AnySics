@@ -86,7 +86,7 @@ describe("check request lifecycle", () => {
   it("uses friendly failure text and switches to retry", async () => {
     vi.mocked(check).mockRejectedValue(new ApiError(500, "internal server detail"));
     await mountExercise().runCheck();
-    expect(setters[4]).toHaveBeenLastCalledWith("AnySics could not reach its server, so try again.");
+    expect(setters[4]).toHaveBeenLastCalledWith("Couldn't reach the checker. Try again.");
     expect(useSceneStore.getState().checkState).toBe("error");
   });
 

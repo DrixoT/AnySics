@@ -7,6 +7,9 @@ import type { FeedbackFlag } from "./feedback";
 import { layoutFlags } from "./flagLayout";
 import type { FlagArrow, FlagBody, FlagPosition } from "./flagLayout";
 
+/** The missing-forces flag's name: "3 forces missing on this block", singular for one. */
+export const missingLabel = (count: number) => `${count} ${count === 1 ? "force" : "forces"} missing on this block`;
+
 type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
 
 function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; step: number; size: { width: number; height: number } }) {
@@ -70,13 +73,13 @@ export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, on
     {placed.map((flag) => {
       const missing = flag.findings[0].kind === "missing", count = flag.findings.length;
       return <div key={flag.key} className="absolute z-40 h-11 w-11 -translate-x-1/2 -translate-y-1/2" hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
-        <button type="button" aria-label={missing ? `Flag: ${count} missing ${count === 1 ? "force" : "forces"}` : `Flag: ${forceNames[flag.findings[0].forceType]}`} title="Flag" aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} onClick={() => {
+        <button type="button" aria-label={missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title="Flag" aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
           onStep(next.active ? flag.key : null, next.step);
         }}>
           <FlagPennant size={26} weight={missing ? "regular" : "fill"} />
-          {missing && count >= 2 && <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-panel font-mono text-[12px]">{count}</span>}
+          {missing && count >= 2 && <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums">+{count}</span>}
           <CaretRight className="absolute right-0 top-1" size={12} weight="bold" />
         </button>
       </div>;

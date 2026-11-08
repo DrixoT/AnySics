@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep } from "./feedback";
+import { correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -20,7 +20,7 @@ it("collapses missing forces per body into one question, each explanation, and a
   expect(flags).toHaveLength(2);
   const flag = flags[0];
   expect(flag.steps).toBe(5);
-  expect([1, 2, 3, 4, 5].map((step) => feedbackMessage(flag, step))).toEqual([findings[0].question, "Add gravity.", "Add normal.", "Add tension.", null]);
+  expect([1, 2, 3, 4, 5].map((step) => feedbackMessage(flag, step))).toEqual([findings[0].question, "Add gravity.", "Add normal.", "Add tension.", OVERLAY_LINE]);
   expect(nextFeedbackStep(3, true, flag.steps)).toEqual({ active: true, step: 4 });
   expect(nextFeedbackStep(4, true, flag.steps)).toEqual({ active: true, step: 5 });
   expect(nextFeedbackStep(5, true, flag.steps)).toEqual({ active: false, step: 0 });

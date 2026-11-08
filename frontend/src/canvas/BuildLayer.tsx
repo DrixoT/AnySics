@@ -33,14 +33,28 @@ function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default"
   return <Group ref={ref} x={x} y={y} offsetX={x} offsetY={y} onMouseEnter={(event) => { if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = cursor; }} onMouseLeave={(event) => { if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = idleCursor; }}>{children}</Group>;
 }
 
+/** Grows its children 12% and back once whenever `pulse` turns on (static under reduced motion). */
+function PulseGroup({ x, y, pulse, children }: { x: number; y: number; pulse: boolean; children: React.ReactNode }) {
+  const ref = useRef<Konva.Group>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!pulse || !node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const tween = new Konva.Tween({ node, scaleX: 1.12, scaleY: 1.12, duration: .18, easing: (time: number, begin: number, change: number, duration: number) => begin + change * easeOutExpo(time / duration), onFinish: () => tween.reverse() });
+    tween.play();
+    return () => { tween.destroy(); node.scale({ x: 1, y: 1 }); };
+  }, [pulse]);
+  return <Group ref={ref} x={x} y={y} offsetX={x} offsetY={y} listening={false}>{children}</Group>;
+}
+
 /**
  * The scene's Konva elements and their build interactions, in draw order.
  * `motionScene` is the scene bodies and ropes are drawn from (analyze's moving copy);
  * `analyzeLayer` draws above the ropes, `exerciseLayer` just under the g label.
+ * `analyzePush` shows the scene's push F in analyze before the AI arrows ("pulse" draws attention to it once).
  */
-export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer }: {
+export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer, analyzePush = false }: {
   build: BuildState; scene: Scene; motionScene: Scene; mode: Mode; tokens: ThemeTokens; transform: StageTransform; size: { width: number; height: number };
-  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode;
+  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse";
 }) {
   const { tool, selectionId, issue, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
   const gravityAt = transform.screenToWorld(24, size.height - 37);
@@ -61,6 +75,10 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : canPush(body);
       return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
+    })}
+    {mode === "analyze" && analyzePush && scene.appliedForces.map((force) => {
+      const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
+      return <PulseGroup key={force.id} x={pose.x} y={pose.y} pulse={analyzePush === "pulse"}><AppliedForceElement force={force} scene={scene} tokens={tokens} draggable={false} /></PulseGroup>;
     })}
     {mode === "build" && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };

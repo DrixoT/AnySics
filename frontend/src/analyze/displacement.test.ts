@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "../scene/presets";
 import { bodyPose, pulleyRadius } from "../scene/geometry";
-import { displacement, ropeDisplacements } from "./displacement";
+import { displacement, PULLEY_GAP, ropeDisplacements } from "./displacement";
 
 describe("analyze displacement", () => {
   it("uses s = 1/2 a t squared and the 220 px travel cap", () => {
@@ -12,8 +12,9 @@ describe("analyze displacement", () => {
 
   it("reserves the body edge and pulley clearance on a surface", () => {
     const scene = structuredClone(presets[2]), body = scene.bodies[0], surface = scene.surfaces[0];
-    body.s = 0.8;
-    const move = displacement(scene, body, 0, 100, 2), expected = (1 - body.s) * surface.length - 28 - pulleyRadius(scene, scene.pulleys[0]) - 4;
+    body.s = 0.5;
+    const move = displacement(scene, body, 0, 100, 2), expected = (1 - body.s) * surface.length - 28 - pulleyRadius(scene, scene.pulleys[0]) - PULLEY_GAP;
+    expect(expected).toBeGreaterThan(0);
     expect(move.x).toBeCloseTo(expected);
     expect(bodyPose(scene, body).x + move.x).toBeLessThan(surface.x + surface.length - 28);
   });
@@ -29,17 +30,18 @@ describe("analyze displacement", () => {
     const scene = structuredClone(presets[3]);
     scene.bodies[0].y = 488; scene.bodies[1].y = 340;
     const shifts = ropeDisplacements(scene, [{ body: scene.bodies[0], directionDeg: 270 }, { body: scene.bodies[1], directionDeg: 90 }], 100, 2);
-    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(112);
-    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(112);
+    // The rising body stops a block length (PULLEY_GAP) under the pulley.
+    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(64);
+    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(64);
   });
 
   it("couples preset 3 incline and hanging bodies to the same clamped travel", () => {
     const scene = structuredClone(presets[2]);
-    scene.bodies[0].s = 0.8;
+    scene.bodies[0].s = 0.6;
     scene.bodies[1].y = 340;
     const shifts = ropeDisplacements(scene, [{ body: scene.bodies[0], directionDeg: 0 }, { body: scene.bodies[1], directionDeg: 270 }], 100, 2);
-    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(48);
-    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(48);
+    expect(Math.hypot(shifts[0].x, shifts[0].y)).toBeCloseTo(96);
+    expect(Math.hypot(shifts[1].x, shifts[1].y)).toBeCloseTo(96);
   });
 });
 
