@@ -1,5 +1,6 @@
 import { Circle, Group, Line, Rect, Text } from "react-konva";
 import { forceArrowGeometry, forceLabelBox } from "./forces";
+import { beginGesture, endGesture } from "../scene/history";
 
 export type ForceArrowProps = { x: number; y: number; angleDeg: number; length: number; color: string; symbol?: string; dashed?: boolean; opacity?: number; aiMarker?: boolean; aiMarkerColor?: string; progress?: number; head?: boolean; knockout?: string; labelOffset?: { x: number; y: number }; onAngleChange?: (angleDeg: number) => void; interactive?: boolean; selectable?: boolean; highlight?: boolean };
 
@@ -19,6 +20,6 @@ export function ForceArrow({ x, y, angleDeg, length, color, symbol, dashed, opac
       {label && <Text x={label.x} y={label.y} text={symbol} fontFamily="Geist Mono Variable" fontSize={13} fill={color} listening={false} />}
     </>}
     {interactive && shownLength > 0 && <Circle x={tipX} y={tipY} radius={6} fill={color} stroke="white" strokeWidth={2} listening={false} />}
-    {selectable && shownLength > 0 && <Circle x={tipX} y={tipY} radius={22} fill="transparent" hitStrokeWidth={4} draggable={interactive} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => onDrag(event, true)} />}
+    {selectable && shownLength > 0 && <Circle x={tipX} y={tipY} radius={22} fill="transparent" hitStrokeWidth={4} draggable={interactive} onDragStart={beginGesture} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => { onDrag(event, true); endGesture(); }} />}
   </Group>;
 }

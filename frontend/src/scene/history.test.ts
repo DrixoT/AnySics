@@ -84,3 +84,17 @@ describe("gesture history", () => {
     expect(useSceneStore.getState().studentForces).toHaveLength(1);
   });
 });
+
+describe("exercise arrow aiming", () => {
+  it("records one undo step for a whole aiming drag", () => {
+    useSceneStore.getState().loadScene(structuredClone(presets[2]));
+    useSceneStore.getState().addStudentForce({ id: "aim", bodyId: "b1", type: "gravity", exertedBy: "", angleDeg: 45 });
+    const before = useHistory.getState().exercise.length;
+    beginGesture();
+    for (const angleDeg of [30, 0, -45, -90]) useSceneStore.getState().updateStudentForce("aim", { angleDeg });
+    endGesture();
+    expect(useHistory.getState().exercise.length).toBe(before + 1);
+    undo("exercise");
+    expect(useSceneStore.getState().studentForces.find(({ id }) => id === "aim")?.angleDeg).toBe(45);
+  });
+});
