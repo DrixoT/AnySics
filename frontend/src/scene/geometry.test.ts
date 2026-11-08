@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "./presets";
-import { bodyPose, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceNormal, BODY_SIZE } from "./geometry";
+import { constrainBodyDrag, snapTarget, ropeDrawingPath, bodyPose, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceNormal, BODY_SIZE } from "./geometry";
 import type { Surface } from "./types";
 
 describe("scene geometry", () => {
@@ -45,5 +45,45 @@ describe("scene geometry", () => {
     expect(bounds.maxY).toBeGreaterThan(presets[3].bodies[1].y);
     expect(bounds.maxX - bounds.minX).toBeGreaterThan(0);
     expect(bounds.maxY - bounds.minY).toBeGreaterThan(0);
+  });
+});
+
+describe("build drag geometry", () => {
+  it("constrains a body to its own surface and clamps at both ends", () => {
+    for (const angleDeg of [0, 30, 75]) {
+      const scene = structuredClone(presets[0]);
+      scene.surfaces[0].angleDeg = angleDeg;
+      const body = scene.bodies[0], surface = scene.surfaces[0];
+      for (const s of [-.5, .4, 1.5]) {
+        const point = pointOnSurface(surface, s), normal = surfaceNormal(surface);
+        const constrained = constrainBodyDrag(scene, body, { x: point.x + normal.x * 100, y: point.y + normal.y * 100 });
+        const expected = bodyPose(scene, { ...body, s: Math.max(0, Math.min(1, s)) });
+        expect(constrained.x).toBeCloseTo(expected.x);
+        expect(constrained.y).toBeCloseTo(expected.y);
+        expect(constrained.rotationDeg).toBe(-angleDeg);
+      }
+    }
+  });
+
+  it("previews the nearest surface within the inclusive 60 unit snap radius", () => {
+    const surface = { ...presets[0].surfaces[0], x: 0, y: 100, length: 200 };
+    const scene = { ...presets[0], surfaces: [surface, { ...surface, id: "other", y: 300 }] };
+    expect(snapTarget(scene, { x: 100, y: 40 })).toMatchObject({ surfaceId: surface.id, s: .5 });
+    expect(snapTarget(scene, { x: 100, y: 39 })).toBeNull();
+    expect(snapTarget(scene, { x: 100, y: 250 })?.surfaceId).toBe("other");
+  });
+
+  it("uses tangent segments at the pulley and keeps the shared ropePath unchanged", () => {
+    for (const preset of [2, 3]) {
+      const scene = presets[preset], rope = scene.ropes[0], shared = ropePath(scene, rope);
+      const path = ropeDrawingPath(scene, rope)!;
+      for (const [point, tangent] of [[path.start, path.entry], [path.end, path.exit]]) {
+        const radius = { x: tangent.x - path.center.x, y: tangent.y - path.center.y };
+        const segment = { x: point.x - tangent.x, y: point.y - tangent.y };
+        expect(Math.hypot(radius.x, radius.y)).toBeCloseTo(path.radius);
+        expect(radius.x * segment.x + radius.y * segment.y).toBeCloseTo(0);
+      }
+      expect(ropePath(scene, rope)).toEqual(shared);
+    }
   });
 });

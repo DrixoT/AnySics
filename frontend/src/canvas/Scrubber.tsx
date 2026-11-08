@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useSceneStore } from "../scene/store";
+import { beginGesture, cancelGesture, endGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
 type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "g";
 const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
@@ -10,13 +11,36 @@ const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: str
 };
 export function Scrubber({ kind, id, value, style, onCommit, open = false, editable = true }: { kind: Kind; id?: string; value: number; style: CSSProperties; onCommit?: (value: number) => void; open?: boolean; editable?: boolean }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value.toFixed(spec[kind].digits));
-  const start = useRef<{ x: number; value: number } | null>(null), input = useRef<HTMLInputElement>(null), cfg = spec[kind];
+  const start = useRef<{ x: number; value: number; moved: boolean } | null>(null), input = useRef<HTMLInputElement>(null), cfg = spec[kind];
   const update = (next: number) => { let clamped = Number(Math.min(cfg.max, Math.max(cfg.min, Math.round(next / cfg.step) * cfg.step)).toFixed(cfg.digits)); if (id && kind === "muS") clamped = Math.max(clamped, useSceneStore.getState().scene.surfaces.find((item) => item.id === id)?.muK ?? 0); if (id && kind === "muK") clamped = Math.min(clamped, useSceneStore.getState().scene.surfaces.find((item) => item.id === id)?.muS ?? 1.5); if (id) useSceneStore.getState().update(id, kind === "mass" ? { mass: clamped } : kind === "angle" ? { angleDeg: clamped } : kind === "force" ? { magnitude: clamped } : { [kind]: clamped }); else if (kind === "g") useSceneStore.getState().setGravity(clamped); onCommit?.(clamped); };
+  useEffect(() => () => { if (start.current) endGesture(); }, []);
   useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
   useEffect(() => { if (open && editable) { setDraft(value.toFixed(cfg.digits)); setEditing(true); } }, [open, editable]);
   const commit = () => { const parsed = Number(draft); if (!Number.isFinite(parsed) || parsed < cfg.min || parsed > cfg.max) return; update(parsed); setEditing(false); };
   const outOfRange = editing && (!Number.isFinite(Number(draft)) || Number(draft) < cfg.min || Number(draft) > cfg.max);
-  return <div role="button" tabIndex={editable ? 0 : -1} title={cfg.tip} aria-label={cfg.label} aria-disabled={!editable} className={`absolute z-20 flex h-11 min-w-[120px] items-center gap-2 rounded-[8px] border bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px ${outOfRange ? "border-signal" : editing ? "border-accent" : "border-hairline"} ${start.current ? "cursor-ew-resize" : "cursor-ew-resize hover:border-accent"}`} style={style} onKeyDown={(event) => { if (!editable) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setDraft(value.toFixed(cfg.digits)); setEditing(true); } else if (event.key.startsWith("Arrow") && !editing) { event.preventDefault(); update(value + (event.key === "ArrowUp" || event.key === "ArrowRight" ? cfg.step : -cfg.step)); } }} onPointerDown={(event) => { if (!editable || editing) return; start.current = { x: event.clientX, value }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { if (editable && start.current && event.buttons) { const delta = event.clientX - start.current.x; update(start.current.value + delta * cfg.step); } }} onPointerUp={(event) => { if (start.current && Math.abs(event.clientX - start.current.x) < 4) { setDraft(value.toFixed(cfg.digits)); setEditing(true); } start.current = null; }}>
+  const finish = () => { start.current = null; endGesture(); };
+  return <div role="button" tabIndex={editable ? 0 : -1} title={cfg.tip} aria-label={cfg.label} aria-disabled={!editable}
+    className={`build-scrubber absolute z-20 flex h-11 min-w-[120px] items-center gap-2 rounded-[8px] border bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px ${outOfRange ? "border-signal" : editing ? "border-accent" : "border-hairline"} cursor-ew-resize hover:border-accent`} style={style}
+    onKeyDown={(event) => {
+      if (!editable) return;
+      if (event.key === "Escape" && start.current) { event.preventDefault(); event.stopPropagation(); start.current = null; cancelGesture(); return; }
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setDraft(value.toFixed(cfg.digits)); setEditing(true); }
+      else if (event.key.startsWith("Arrow") && !editing) { event.preventDefault(); update(value + (event.key === "ArrowUp" || event.key === "ArrowRight" ? cfg.step : -cfg.step)); }
+    }}
+    onPointerDown={(event) => {
+      if (!editable || editing || event.button !== 0) return;
+      beginGesture(); start.current = { x: event.clientX, value, moved: false }; event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+    onPointerMove={(event) => {
+      if (!editable || !start.current || !useHistory.getState().gesture) return;
+      const delta = event.clientX - start.current.x;
+      if (Math.abs(delta) >= 4) start.current.moved = true;
+      if (start.current.moved) update(start.current.value + delta * cfg.step);
+    }}
+    onPointerUp={() => {
+      if (start.current && !start.current.moved && useHistory.getState().gesture) { setDraft(value.toFixed(cfg.digits)); setEditing(true); }
+      finish();
+    }} onPointerCancel={finish} onLostPointerCapture={finish}>
     <span>{cfg.symbol}</span>{editing ? <input ref={input} aria-label={cfg.label} className="w-16 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") { setDraft(value.toFixed(cfg.digits)); setEditing(false); onCommit?.(value); } }} /> : <span>{kind === "force" ? String(Number(value.toFixed(1))) : value.toFixed(cfg.digits)}</span>}{cfg.unit && <span className="text-muted">{cfg.unit}</span>}
   </div>;
 }

@@ -1,12 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg"]);
+const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "="]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
-    const text = document.body.innerText;
-    const feedback = [...document.querySelectorAll<HTMLElement>('[role="status"]:not([aria-label="Analysis result"]), [data-feedback]')]
+    // Screen-reader-only summaries are not painted text.
+    const hidden = ['[aria-label="Analysis result"]', '[aria-label="Check result"]'].map((selector) => document.querySelector<HTMLElement>(selector)?.innerText ?? "");
+    const text = hidden.reduce((all, part) => part ? all.replace(part, " ") : all, document.body.innerText);
+    const feedback = [...document.querySelectorAll<HTMLElement>('[role="status"]:not([aria-label="Analysis result"]):not([aria-label="Check result"]), [data-feedback]')]
       .filter((element) => element.innerText.trim())
       .map((element) => element.innerText.trim());
     return { text, feedback };
@@ -47,7 +49,7 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await page.getByRole("button", { name: "Force of motion" }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Check" }).click();
-  await expect(page.getByRole("button", { name: "Flag: Force of motion" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Flag: Force of motion/ })).toHaveCount(1);
   await assertTextCensus(page);
 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);

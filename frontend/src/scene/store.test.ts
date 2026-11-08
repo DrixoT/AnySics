@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bodyPose } from "./geometry";
 import { presets } from "./presets";
 import { restoreScene, useSceneStore, validScene } from "./store";
 
@@ -55,4 +56,57 @@ describe("scene store", () => {
     expect(useSceneStore.getState().studentForces).toEqual([]);
     expect(useSceneStore.getState().findings).toEqual([]);
   });
+});
+
+describe("scene edit/result contract", () => {
+  const changes = [
+    ["add", () => useSceneStore.getState().add("pulley", { id: "new-pulley", x: 10, y: 20 })],
+    ["body update", () => useSceneStore.getState().update(presets[2].bodies[0].id, { mass: 7 })],
+    ["surface update", () => useSceneStore.getState().update(presets[2].surfaces[0].id, { muS: .9 })],
+    ["gravity", () => useSceneStore.getState().setGravity(12)],
+    ["remove surface", () => useSceneStore.getState().remove(presets[2].surfaces[0].id)],
+    ["snapshot", () => useSceneStore.getState().applySceneSnapshot({ ...presets[2], g: 14 })],
+  ] as const;
+  it.each(changes)("%s clears results and keeps student arrows", (_, change) => {
+    const store = useSceneStore.getState();
+    store.loadScene(presets[2]);
+    store.addStudentForce({ id: "student-a", bodyId: presets[2].bodies[0].id, type: "gravity", exertedBy: "earth", angleDeg: 270 });
+    store.setFindings([{ kind: "extra", bodyId: presets[2].bodies[0].id, forceType: "gravity", studentForceId: "student-a", expectedAngleDeg: null, expectedMagnitude: null, question: "q", explanation: "e" }]);
+    store.setFeedbackStep(2);
+    const before = useSceneStore.getState();
+    change();
+    const after = useSceneStore.getState();
+    expect(after.studentForces).toBe(before.studentForces);
+    expect(after.studentForcesRevision).toBeGreaterThan(before.studentForcesRevision);
+    expect(after.findings).toEqual([]);
+    expect(after.checkState).toBe("idle");
+    expect(after.feedbackStep).toBe(0);
+  });
+
+  it.each(["remove", "snapshot"] as const)("%s prunes only arrows on removed bodies", (action) => {
+    const store = useSceneStore.getState(), scene = presets[2];
+    store.loadScene(scene);
+    for (const body of scene.bodies) store.addStudentForce({ id: `f-${body.id}`, bodyId: body.id, type: "gravity", exertedBy: "earth", angleDeg: 270 });
+    if (action === "remove") store.remove(scene.bodies[0].id);
+    else store.applySceneSnapshot({ ...scene, bodies: [scene.bodies[1]], ropes: [] });
+    expect(useSceneStore.getState().studentForces.map((force) => force.bodyId)).toEqual([scene.bodies[1].id]);
+  });
+
+  it("keeps hanging blocks on the same side while a pulley moves past their old x", () => {
+    const scene = presets[3];
+    useSceneStore.getState().loadScene(scene);
+    const before = scene.bodies.map((body) => bodyPose(scene, body));
+    useSceneStore.getState().update(scene.pulleys[0].id, { x: scene.pulleys[0].x + 150 });
+    const current = useSceneStore.getState().scene;
+    current.bodies.forEach((body, index) => expect(bodyPose(current, body).x).toBeCloseTo(before[index].x + 150));
+  });
+});
+
+
+it("does not resurrect arrows on a removed body from exercise history", () => {
+  const store = useSceneStore.getState(), scene = presets[0];
+  store.loadScene(scene);
+  store.remove(scene.bodies[0].id);
+  store.applyForcesSnapshot([{ id: "removed", bodyId: scene.bodies[0].id, type: "gravity", exertedBy: "earth", angleDeg: 270 }]);
+  expect(useSceneStore.getState().studentForces).toEqual([]);
 });

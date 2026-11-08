@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 export type Theme = "light" | "dark";
 export const THEME_STORAGE_KEY = "anysics.theme";
@@ -9,8 +10,13 @@ function systemTheme(): Theme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function applyTheme(theme: Theme) {
-  document.documentElement.classList.toggle("dark", theme === "dark");
+export function applyTheme(theme: Theme, onApplied: () => void) {
+  const update = () => flushSync(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    onApplied();
+  });
+  if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(update);
+  else update();
 }
 
 export function useTheme() {
@@ -24,15 +30,13 @@ export function useTheme() {
     const updateSystem = () => {
       if (localStorage.getItem(THEME_STORAGE_KEY) === null) {
         const next = systemTheme();
-        applyTheme(next);
-        setTheme(next);
+        applyTheme(next, () => setTheme(next));
       }
     };
     const updateStored = (event: StorageEvent) => {
       if (event.key === THEME_STORAGE_KEY) {
         const next = event.newValue === "light" || event.newValue === "dark" ? event.newValue : systemTheme();
-        applyTheme(next);
-        setTheme(next);
+        applyTheme(next, () => setTheme(next));
       }
     };
     media.addEventListener("change", updateSystem);
@@ -46,23 +50,22 @@ export function useTheme() {
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     localStorage.setItem(THEME_STORAGE_KEY, next);
-    applyTheme(next);
-    setTheme(next);
+    applyTheme(next, () => setTheme(next));
   };
 
   return { theme, toggle };
 }
 
 export function useThemeTokens(): ThemeTokens {
-  const { theme } = useTheme();
   const [tokens, setTokens] = useState<ThemeTokens>(() => readThemeTokens());
   useEffect(() => {
     const read = () => setTokens(readThemeTokens());
     read();
-    const observer = new MutationObserver(read);
+    // Commit Konva's new colours before the browser captures the new page.
+    const observer = new MutationObserver(() => flushSync(read));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => observer.disconnect();
-  }, [theme]);
+  }, []);
   return tokens;
 }
 

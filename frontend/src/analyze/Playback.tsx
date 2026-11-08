@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, Play } from "@phosphor-icons/react";
-import { analyze, ApiError } from "./api";
+import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
@@ -56,7 +56,7 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
       setAnswer(result.answer); play(result.answer);
     } catch (cause) {
       if (id !== runId.current) return;
-      setError(cause instanceof ApiError ? cause.detail : cause instanceof Error ? cause.message : "Request failed"); setStatus("error");
+      setError(friendlyError(cause, "analyze")); setStatus("error");
     }
   }, [mode, play, scene, status]);
   const replay = useCallback(() => { if (answer?.supported) play(answer); }, [answer, play]);
@@ -68,8 +68,15 @@ export function AnalyzeAction({ playback }: { playback: PlaybackState }) {
   const animating = playback.status === "playing";
   const replaying = playback.status === "done";
   const retry = playback.status === "error";
-  return <button type="button" aria-disabled={loading || animating} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className="relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait" onClick={(event) => { if (loading || animating) { event.preventDefault(); return; } (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
+  // Unsupported: the same scene gives the same answer, so the action rests until the scene changes (which resets to idle).
+  const blocked = playback.status === "unsupported";
+  // While the answer plays, a thin Cobalt ring traces its progress around the resting button (none under reduced motion).
+  const timing = animating && playback.answer ? beats(playback.answer) : null, progress = timing ? Math.min(1, playback.elapsed / (timing.motionStart + timing.motion)) : 0;
+  return <span className="relative block">
+  <button type="button" aria-disabled={loading || animating || blocked} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked || animating ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || animating || blocked) { event.preventDefault(); return; } (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
     <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>
     {loading && <span role="status" aria-label="Analyzing" className="absolute inset-0 animate-pulse rounded-[8px] bg-hairline" />}
-  </button>;
+  </button>
+  {timing && !playback.reduced && <svg aria-hidden="true" className="pointer-events-none absolute -inset-1 h-16 w-16" viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="11" fill="none" stroke="var(--accent)" strokeWidth="2" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - progress} /></svg>}
+  </span>;
 }

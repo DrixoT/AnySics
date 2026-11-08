@@ -98,7 +98,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   with hatching; dragging its end handle tilts it into an incline), pulley
   (wheel with axle), rope (curve with two end dots), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
-  canvas draws.
+  canvas draws. The rail exists only in Build: in Exercise and Analyze it
+  slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
+  the diagram into the space; it slides back in Build. Dragging a glyph onto
+  the canvas shows the real element as a dashed ghost with its snap target.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes replay or retry by state.
@@ -109,9 +112,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
   and wind glyphs have no symbol.
-- **Flag:** small pennant in Signal colour pinned at an arrow head. A
-  chevron feed-forward hints it can be clicked. Clicking advances through
-  question, explanation, then dashed reference overlay.
+- **Flag:** small pennant in Signal colour with a chevron feed-forward.
+  A filled pennant at an arrow head marks a drawn arrow that is wrong
+  (extra, misdirected, wrong agent, wrong size). An outlined pennant at the
+  body marks missing forces, one per body with a `+n` count; its flow is the
+  question once, one explanation per missing force, then the overlay.
+  Arrow flags go question, explanation, overlay. A step-dot row sits under
+  the line. Visited flags turn Muted Ink. On re-check, resolved flags scale
+  and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
+  Flags never overlap each other, a body or an arrowhead, and the line never
+  covers the arrow or body it talks about.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
@@ -119,9 +129,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   hover and keyboard focus after 300ms.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
-- **Key gate:** centred card on a blurred canvas: key glyph, masked input,
-  arrow-right submit button, external-link glyph. One feedback line slot
-  under the input appears only on failure.
+- **Key gate:** centred card on a blurred canvas: key glyph, masked input
+  (`sk-ant-…` placeholder), arrow-right submit button, external-link glyph.
+  The one feedback line slot holds a Muted lock-glyph trust line ("The AI
+  uses your key, and it stays in this browser.") until a failure replaces
+  it in Signal.
+- **Selection cluster:** the selected element's scrubbers plus a 44px
+  delete button, placed beside it on the side away from its surface and
+  clear of ropes and the pulley.
+- **Failure lines:** a failed request shows one plain line centred just
+  above the primary action, pointing down at it; the action becomes retry.
 - **Loaders:** skeleton blocks matching the control's footprint. No
   spinners.
 
@@ -138,10 +155,23 @@ AI glow. Shadows are tinted from Ink at low alpha.
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
 - Reference overlay: same arrows, dashed 6 4, 60% opacity.
-- Net-pull bar: a horizontal track under the surface. Friction capacity
-  `f` grows from the left in Friction colour; drive `F` grows in Applied
-  colour. When `F` stays inside `f` a lock glyph appears; when it exceeds,
-  the excess pulses once.
+- Net-pull gauge: a 240px horizontal track fixed below the lowest surface
+  at the driven body's start position (it never chases the body). The
+  maximum static friction `μsN` is a hatched Friction-colour capacity with a
+  threshold tick; the drive `ΣF` fills in Ink, at 45% inside the capacity
+  and solid beyond the tick. Static: a lock glyph sits at the tick. Moving:
+  the excess pulses once and the motion beat starts from it. Values show on
+  hover, focus or tap. The AI's hint is the one feedback line beside or
+  under the gauge, never over the primary action.
+- Motion diagram: during and after motion, 3px Muted Ink dots with a Panel
+  ring mark each body's position at equal time steps (8 over the run), so
+  growing gaps show acceleration. A dashed hairline ghost marks the start
+  pose. Dots never paint over a body.
+- Acceleration: a 44px dashed Cobalt arrow with an open head beside each
+  moving body, parallel to its travel, carries the `a` label (the AI's
+  claim). Every analyze label keeps clear of arrows, ropes and bodies.
+- Values on demand: hovering, focusing or tapping an AI arrow shows one
+  chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
 
 ## 6. Layout Principles
@@ -157,7 +187,18 @@ AI glow. Shadows are tinted from Ink at low alpha.
 ## 7. Motion & Interaction
 
 - Easing: exponential ease-out `cubic-bezier(0.16, 1, 0.3, 1)`, 180ms for
-  UI, 400ms for arrow growth.
+  UI, 400ms for arrow growth. Tokens: `--ease-out-expo`, `--dur-ui`,
+  `--dur-arrow`, `--dur-rail` (280ms).
+- Camera: the diagram eases to a new framing over 320ms (preset load,
+  added element, rail slide, resize) and holds still while a drag or scrub
+  is in progress.
+- Mode switch: the Cobalt indicator slides between segments; mode overlays
+  fade in over 150ms; the diagram itself stays put. Theme changes crossfade
+  the whole page (View Transitions) in 200ms.
+- Direct manipulation: a block on a surface slides along it while dragged;
+  ropes, blocks and the incline stay attached during every drag; a free
+  block shows its snap target in Cobalt before release. One drag or scrub
+  is one undo step. Invalid placements show a Signal ghost and the reason.
 - Tool placement: scale-in from 0.92 with 140ms.
 - Analyze beats: arrows grow from body centres with 80ms stagger, then the
   net-pull bar fills over 500ms, then bodies move with s = ½at² over 2s.

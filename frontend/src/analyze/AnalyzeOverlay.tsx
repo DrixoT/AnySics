@@ -1,0 +1,71 @@
+import { useEffect } from "react";
+import type { Mode } from "../scene/store";
+import type { ThemeTokens } from "../theme";
+import { ActionFeedback, Feedback } from "../canvas/Feedback";
+import { forceSymbol } from "../canvas/forces";
+import { AnalyzeAction } from "./Playback";
+import { NetPullBar } from "./NetPullBar";
+import { easeOutExpo } from "./animate";
+import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
+import { aiForceSegments, forceChipRect } from "./labels";
+import type { AnalyzeScene } from "./useAnalyzeScene";
+import { bodyPose } from "../scene/geometry";
+import "./analyze.css";
+
+/** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
+export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScene; mode: Mode; tokens: ThemeTokens }) {
+  const { playback, timing, barStart, analyzeLayout, onHintMeasured } = analyze;
+  if (!(mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart)) return null;
+  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+}
+
+const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", motion: "Motion", air: "Air resistance" } as const;
+
+/** Details on demand: a value chip by an AI arrow's head, opened by hovering or tapping the arrow, or focusing its hidden button. */
+function ForceValues({ analyze, size }: { analyze: AnalyzeScene; size: { width: number; height: number } }) {
+  const { playback, analysisScene, transform, scene, analyzeLayout } = analyze, answer = playback.answer;
+  const index = useForceChip((state) => state.index);
+  useEffect(() => {
+    const close = () => closeForceChip();
+    window.addEventListener("pointerdown", close, true); // capture: runs before the arrow's own handler reopens it
+    return () => { window.removeEventListener("pointerdown", close, true); close(); };
+  }, [answer]);
+  if (!answer?.supported || playback.elapsed <= 0) return null;
+  const segments = aiForceSegments(analysisScene, answer, transform.scale), several = new Set(answer.forces.map(({ bodyId }) => bodyId)).size > 1;
+  const active = segments.find((item) => item.index === index);
+  let chip = null;
+  if (active) {
+    const symbol = forceSymbol(active.force.type) ?? "", value = active.force.magnitude.toFixed(1), width = (symbol.length + value.length + 5) * 8 + 18, height = 28;
+    const corner = transform.screenToWorld(8, 8), scale = transform.scale, canvas = { ...corner, width: (size.width - 16) / scale, height: (size.height - 16) / scale };
+    const rect = forceChipRect(analysisScene, scene, answer, scale, analyzeLayout.overlayWorld, active.index, { width: width / scale, height: height / scale }, canvas);
+    const at = rect ? transform.worldToScreen(rect.x, rect.y) : transform.worldToScreen(active.end.x, active.end.y);
+    const left = Math.max(8, Math.min(size.width - width - 8, at.x)), top = Math.max(8, Math.min(size.height - height - 8, at.y));
+    chip = <div key={active.index} aria-hidden="true" className="analyze-chip pointer-events-none absolute z-30 flex h-7 items-center gap-1 whitespace-nowrap rounded-[8px] border border-hairline bg-panel px-2 font-mono text-[13px] tabular-nums" style={{ left, top, minWidth: width }}>
+      <span style={{ color: `var(--force-${active.force.type})` }}>{symbol}</span><span className="text-muted">=</span><span className="text-ink">{value}</span><span className="text-muted">N</span>
+    </div>;
+  }
+  return <>
+    {segments.map(({ index: forceIndex, force, body }) => <button key={forceIndex} type="button" className="sr-only" aria-label={`${FORCE_NAMES[force.type]}${several ? ` on ${body.label}` : ""} ${force.magnitude.toFixed(1)} N`} onFocus={() => useForceChip.setState({ index: forceIndex })} onBlur={() => closeForceChip(forceIndex)} />)}
+    {chip}
+  </>;
+}
+
+/** The "Switch to build" hint after pressing the scene, the error or unsupported line, and the force values. */
+export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene; mode: Mode; size: { width: number; height: number } }) {
+  const { playback, editHint, scene, transform } = analyze;
+  return <>
+    {mode === "analyze" && playback.status === "loading" && scene.bodies.map((body) => { const pose = bodyPose(scene, body), point = transform.worldToScreen(pose.x, pose.y); return <span key={body.id} aria-hidden="true" className="analyze-pending-diamond" style={{ left: point.x - 4, top: point.y - 4, background: "var(--accent)" }} />; })}
+    {mode === "analyze" && editHint && <Feedback issue={{ code: "locked", message: "Switch to build to change the scene." }} anchor={{ x: editHint.x + 10, y: editHint.y }} canvas={size} />}
+    {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <ActionFeedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "This setup is outside what AnySics solves." }} />}
+    {mode === "analyze" && <ForceValues analyze={analyze} size={size} />}
+  </>;
+}
+
+/** The Analyze button slot and the screen-reader announcement of the finished answer. */
+export function AnalyzeControls({ analyze, mode }: { analyze: AnalyzeScene; mode: Mode }) {
+  const { playback } = analyze;
+  return <>
+    {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
+    <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && playback.status === "done" ? analyzeLiveText(playback.answer) : ""}</div>
+  </>;
+}

@@ -59,3 +59,22 @@ export function check(scene: Scene, studentForces: StudentForce[]) {
 export function postEvents(events: Event[]) {
   return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
 }
+
+const plainByStatus: Record<number, string> = {
+  422: "This setup cannot be solved yet, so fix it in build mode first.",
+  429: "The AI is busy right now, so wait a moment and try again.",
+};
+/**
+ * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines are
+ * written for students and stay; a failed check or analysis names what it could not reach.
+ */
+export function friendlyError(error: unknown, context: "key" | "check" | "analyze" = "key"): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401 && error.detail) return error.detail;
+    if (plainByStatus[error.status]) return plainByStatus[error.status];
+    if (context === "key" && error.status === 502 && error.detail) return error.detail;
+  }
+  if (context === "check") return "Couldn't reach the checker. Try again.";
+  if (context === "analyze") return "Couldn't reach the AI. Try again in a moment.";
+  return "AnySics could not reach its server, so try again.";
+}

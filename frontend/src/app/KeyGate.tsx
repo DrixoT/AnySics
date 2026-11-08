@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, ArrowSquareOut, Key } from "@phosphor-icons/react";
-import { ApiError, checkKey } from "../analyze/api";
+import { ArrowRight, ArrowSquareOut, Key, LockSimple } from "@phosphor-icons/react";
+import { checkKey, friendlyError } from "../analyze/api";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Skeleton } from "../components/ui/skeleton";
@@ -26,7 +26,7 @@ export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { aut
       if (!active) return;
       setChecking(false);
       setOpen(true);
-      setError(reason instanceof ApiError ? reason.detail : "Key check failed");
+      setError(friendlyError(reason));
       onFailed();
     });
     return () => { active = false; };
@@ -48,7 +48,7 @@ export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { aut
       setOpen(false);
       setKey("");
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.detail : "Key check failed");
+      setError(friendlyError(reason));
       onFailed();
     } finally {
       setChecking(false);
@@ -61,11 +61,11 @@ export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { aut
       <form onSubmit={submit} className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center text-accent"><Key size={24} weight="regular" aria-hidden="true" /></div>
-          {checking ? <Skeleton className="h-11 flex-1 rounded-[8px]" /> : <input autoFocus type="password" aria-label="Anthropic API key" value={key} onChange={(event) => setKey(event.target.value)} className="h-11 min-w-0 flex-1 rounded-[8px] border border-hairline bg-paper px-3 font-mono text-[14px] text-ink focus-visible:border-accent" />}
+          {checking ? <Skeleton className="h-11 flex-1 rounded-[8px]" /> : <input autoFocus type="password" aria-label="Anthropic API key" placeholder="sk-ant-…" value={key} onChange={(event) => setKey(event.target.value)} className="h-11 min-w-0 flex-1 rounded-[8px] border border-hairline bg-paper px-3 font-mono text-[14px] text-ink placeholder:text-muted focus-visible:border-accent" />}
           {checking ? <Skeleton className="h-11 w-11 rounded-[8px]" /> : <Button type="submit" size="icon" disabled={!key} aria-label="Continue"><ArrowRight size={20} /></Button>}
-          <Tooltip><TooltipTrigger asChild><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" aria-label="Get a key" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-ink/5 hover:text-ink active:-translate-y-px"><ArrowSquareOut size={20} /></a></TooltipTrigger><TooltipContent>Get</TooltipContent></Tooltip>
+          <Tooltip><TooltipTrigger asChild><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" aria-label="Get a key" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-ink/5 hover:text-ink active:-translate-y-px"><ArrowSquareOut size={20} /></a></TooltipTrigger><TooltipContent>Console</TooltipContent></Tooltip>
         </div>
-        <div aria-live="polite" className="min-h-[20px] pl-14 font-sans text-[14px] text-signal">{error}</div>
+        <div role="status" className={`flex min-h-[20px] items-center gap-1 pl-14 font-sans text-[14px] ${error ? "text-signal" : "text-muted"}`}>{error || <><LockSimple size={14} aria-hidden="true" />The AI uses your key, and it stays in this browser.</>}</div>
       </form>
     </DialogContent>
   </Dialog>;

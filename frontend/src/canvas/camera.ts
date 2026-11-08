@@ -1,0 +1,71 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSceneStore } from "../scene/store";
+import { useHistory } from "../scene/history";
+import type { Scene } from "../scene/types";
+import { sceneBounds } from "../scene/geometry";
+import { easeOutExpo } from "../analyze/animate";
+
+const WORLD_W = 1100, WORLD_H = 640;
+export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number } };
+type CameraFrame = Pick<StageTransform, "scale" | "offsetX" | "offsetY">;
+type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+export function easeCamera(from: CameraFrame, to: CameraFrame, progress: number, gesture = false): StageTransform {
+  const t = gesture ? 0 : easeOutExpo(progress);
+  const scale = from.scale + (to.scale - from.scale) * t;
+  const offsetX = from.offsetX + (to.offsetX - from.offsetX) * t, offsetY = from.offsetY + (to.offsetY - from.offsetY) * t;
+  return { scale, offsetX, offsetY, worldToScreen: (x, y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x, y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) };
+}
+
+/** The frame grows within a scene epoch, holds during gestures, and eases between fits. */
+export function useStageCamera(scene: Scene, size: { width: number; height: number }): StageTransform {
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch), frameRef = useRef<{ epoch: number; box: Box } | null>(null);
+  const gesture = useHistory((state) => state.gesture);
+  const frame = useMemo(() => {
+    if (gesture && frameRef.current) return frameRef.current.box;
+    const empty = !scene.surfaces.length && !scene.bodies.length && !scene.pulleys.length;
+    const bounds = sceneBounds(scene);
+    const padded = empty ? { minX: 0, minY: 0, maxX: WORLD_W, maxY: WORLD_H } : { minX: bounds.minX - 120, minY: bounds.minY - 140, maxX: bounds.maxX + 120, maxY: bounds.maxY + 140 };
+    const previous = frameRef.current;
+    const box = !previous || previous.epoch !== sceneEpoch ? padded : { minX: Math.min(previous.box.minX, padded.minX), minY: Math.min(previous.box.minY, padded.minY), maxX: Math.max(previous.box.maxX, padded.maxX), maxY: Math.max(previous.box.maxY, padded.maxY) };
+    frameRef.current = { epoch: sceneEpoch, box };
+    return box;
+  }, [scene, sceneEpoch, gesture]);
+  const target = useMemo(() => {
+    const width = frame.maxX - frame.minX, height = frame.maxY - frame.minY;
+    const scale = Math.min(1.6, size.width / width || 1, size.height / height || 1);
+    const offsetX = (size.width - width * scale) / 2 - frame.minX * scale, offsetY = (size.height - height * scale) / 2 - frame.minY * scale;
+    return { scale, offsetX, offsetY };
+  }, [size.width, size.height, frame.minX, frame.minY, frame.maxX, frame.maxY]);
+  const [transform, setTransform] = useState(() => easeCamera(target, target, 1));
+  const displayed = useRef(transform), initialized = useRef(false);
+  useLayoutEffect(() => { displayed.current = transform; window.dispatchEvent(new Event("anysics-stage-transform")); }, [transform]);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let cancel: (() => void) | undefined;
+    const update = () => {
+      cancel?.();
+      if (!size.width || !size.height) return;
+      const from = displayed.current;
+      if (from.scale === target.scale && from.offsetX === target.offsetX && from.offsetY === target.offsetY) return;
+      if (gesture || media.matches || !initialized.current) setTransform(easeCamera(from, target, 1, gesture));
+      else {
+        // Start now so continuous resize targets still advance on their first frame.
+        const started = performance.now();
+        let animation = 0;
+        const tick = (time: number) => {
+          const progress = Math.min(1, (time - started) / 320);
+          setTransform(easeCamera(from, target, progress));
+          if (progress < 1) animation = requestAnimationFrame(tick);
+        };
+        animation = requestAnimationFrame(tick);
+        cancel = () => cancelAnimationFrame(animation);
+      }
+      initialized.current = true;
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => { cancel?.(); media.removeEventListener("change", update); };
+  }, [target, gesture, size.width, size.height]);
+  return transform;
+}

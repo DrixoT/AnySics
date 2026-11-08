@@ -1,4 +1,5 @@
 import { useSceneStore } from "../scene/store";
+import { cancelGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
 
 export function isCanvasKeyEvent(event: KeyboardEvent) {
@@ -11,6 +12,9 @@ export function isCanvasKeyEvent(event: KeyboardEvent) {
 }
 
 export function handleCanvasKey(event: KeyboardEvent, action: (key: string) => void) {
+  if (event.key === "Escape" && useHistory.getState().gesture) {
+    cancelGesture(); event.preventDefault(); action(event.key); return;
+  }
   if (!isCanvasKeyEvent(event)) return;
   action(event.key);
 }

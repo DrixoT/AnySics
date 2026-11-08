@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import Konva from "konva";
+import { useSceneStore } from "../scene/store";
+import type { Mode } from "../scene/store";
+import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
+import { beginGesture, cancelGesture, endGesture } from "../scene/history";
+import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget } from "../scene/geometry";
+import { validate } from "../scene/validate";
+import { scrubberSpecs } from "./Scrubber";
+import { nudgeSelection } from "./keyboard";
+import { createPlacement, toolIssue } from "./placement";
+import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
+import type { StageTransform } from "./camera";
+import { newId } from "../scene/id";
+
+type Issue = { code: string; message: string; elementId?: string };
+
+const id = newId;
+function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces].map(({ id: elementId }) => elementId); }
+function poseCenter(scene: Scene, elementId: string | null) {
+  const body = scene.bodies.find((item) => item.id === elementId); if (body) return bodyPose(scene, body);
+  const surface = scene.surfaces.find((item) => item.id === elementId); if (surface) return { x: surface.x + 80, y: surface.y - 40 };
+  const pulley = scene.pulleys.find((item) => item.id === elementId); if (pulley) return pulley;
+  const force = scene.appliedForces.find((item) => item.id === elementId); if (force) { const body = scene.bodies.find((item) => item.id === force.bodyId); if (body) return bodyPose(scene, body); }
+  const rope = scene.ropes.find((item) => item.id === elementId); if (rope) { const pulley = scene.pulleys.find((item) => item.id === rope.pulleyId); if (pulley) return { x: pulley.x + pulleyRadius(scene, pulley), y: pulley.y }; }
+  const bounds = sceneBounds(scene);
+  return { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY };
+}
+
+/**
+ * Build-mode state and actions shared by BuildLayer (Konva) and BuildOverlay (DOM).
+ * `onBodyClick` replaces the build click on a body (exercise opens the force ring);
+ * `onElementDown` runs when an element, not the empty stage, is pressed (analyze shows its edit hint).
+ */
+export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBodyClick, onElementDown }: {
+  scene: Scene; mode: Mode; transform: StageTransform; hostRef: RefObject<HTMLDivElement | null>; stageRef: RefObject<Konva.Stage | null>;
+  onBodyClick?: (body: Body) => void; onElementDown?: () => void;
+}) {
+  const tool = useSceneStore((state) => state.tool), selectionId = useSceneStore((state) => state.selectionId);
+  const [pointerPreview, setPreview] = useState<{ x: number; y: number } | null>(null);
+  const railDrag = useSceneStore((state) => state.railDrag);
+  const [draggedBodyId, setDraggedBodyId] = useState<string | null>(null);
+  const [ropePicks, setRopePicks] = useState<RopePick[]>([]);
+  const [forceStart, setForceStart] = useState<{ bodyId: string; x: number; y: number; rotationDeg: number } | null>(null);
+  const [liveIssue, setLiveIssue] = useState<Issue | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [editorFor, setEditorFor] = useState<string | null>(null);
+  const [enteringId, setEnteringId] = useState<string | null>(null);
+  const previousScene = useRef(scene), enteringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastValidatedScene = useRef(scene);
+
+  useEffect(() => {
+    const before = new Set(SceneIds(previousScene.current)), added = SceneIds(scene).find((elementId) => !before.has(elementId));
+    previousScene.current = scene;
+    if (!added) return;
+    if (enteringTimer.current) clearTimeout(enteringTimer.current);
+    setEnteringId(added);
+    enteringTimer.current = setTimeout(() => setEnteringId(null), 180);
+  }, [scene]);
+  useEffect(() => () => { if (enteringTimer.current) clearTimeout(enteringTimer.current); endGesture(); }, []);
+
+  const worldPointer = useCallback(() => { const pos = stageRef.current?.getPointerPosition(); return pos ? transform.screenToWorld(pos.x, pos.y) : { x: 0, y: 0 }; }, [transform, stageRef]);
+  const acceptRopePick = (picked: RopePick) => {
+    const result = nextRopePicks(ropePicks, picked);
+    setRopePicks(result.picks);
+    if (result.issue) { setLiveIssue(result.issue); return; }
+    if (result.rope) {
+      const checked = buildRope(scene, result.rope);
+      if (checked.issue) { setLiveIssue(checked.issue); return; }
+      beginGesture();
+      useSceneStore.getState().add("rope", result.rope);
+      for (const body of repositionHangingBodies(scene, result.rope)) useSceneStore.getState().update(body.id, { x: body.x });
+      endGesture();
+      setLiveIssue(null);
+    }
+  };
+  const clickBody = (body: Body) => {
+    if (onBodyClick) { onBodyClick(body); return; }
+    if (tool === "rope") { acceptRopePick({ kind: "body", id: body.id }); return; }
+    if (tool === "applied") return;
+    useSceneStore.getState().select(body.id);
+  };
+  const clickPulley = (pulley: Pulley) => {
+    if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
+    if (tool) return;
+    useSceneStore.getState().select(pulley.id);
+  };
+  const place = (point: { x: number; y: number }) => {
+    const store = useSceneStore.getState(), activeTool = store.tool;
+    if (!activeTool) { store.select(null); return; }
+    const result = createPlacement(store.scene, activeTool, point);
+    if (!result) return; // toolIssue's line already says why.
+    store.add(result.kind, result.element);
+  };
+
+  const clientPoint = (x: number, y: number) => {
+    const rect = hostRef.current?.getBoundingClientRect();
+    return rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom ? transform.screenToWorld(x - rect.left, y - rect.top) : null;
+  };
+  const preview = railDrag ? clientPoint(railDrag.x, railDrag.y) : pointerPreview;
+  // The active tool's "why not" line wins over scene issues: it explains the dimmed targets or the Signal ghost.
+  const blocked = mode === "build" && tool ? toolIssue(scene, tool, ropePicks) : null;
+  const issues = validate(scene), issue = liveIssue ?? blocked ?? issues[0] ?? null;
+  const anchor = issue ? (issue.elementId ? poseCenter(scene, issue.elementId) : preview ?? { x: 550, y: 56 }) : poseCenter(scene, selectionId);
+  const selectedPose = poseCenter(scene, selectionId);
+  const screenAnchor = transform.worldToScreen(anchor.x, anchor.y), screenSelected = transform.worldToScreen(selectedPose.x, selectedPose.y);
+  const chips = scrubberSpecs(scene, selectionId);
+
+  const onStageDown = (event: Konva.KonvaEventObject<MouseEvent>) => {
+    const point = worldPointer();
+    if (mode === "build" && tool && tool !== "rope" && tool !== "applied") { place(point); return; }
+    if (event.target !== event.target.getStage()) { onElementDown?.(); return; }
+    setLiveIssue(null);
+    useSceneStore.getState().select(null);
+    if (mode === "exercise") useSceneStore.getState().selectStudentForce(null);
+  };
+  const onStageUp = () => {
+    if (!forceStart) return;
+    const point = worldPointer(), dx = point.x - forceStart.x, dy = point.y - forceStart.y, dragged = Math.hypot(dx, dy) >= 5;
+    const force: AppliedForce = { id: id("f"), bodyId: forceStart.bodyId, magnitude: dragged ? Math.min(1000, Math.max(1, Math.hypot(dx, dy) / 6)) : 10, angleDeg: dragged ? -Math.atan2(dy, dx) * 180 / Math.PI : 0 };
+    useSceneStore.getState().add("appliedForce", force);
+    setForceStart(null);
+  };
+  const onMove = () => { const point = worldPointer(); if (tool) setPreview(point); };
+  const clearPreview = () => setPreview(null);
+
+  // Kept for Stage's existing props; pointer events handle placement.
+  const onDragOver = () => {};
+  const onDrop = () => {};
+  const stopDragging = () => { stageRef.current?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag()); };
+  const escape = () => {
+    cancelGesture(); stopDragging();
+    useSceneStore.getState().setRailDrag(null);
+    setDraggedBodyId(null); setPreview(null); setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null);
+  };
+  useEffect(() => {
+    const up = (event: PointerEvent) => {
+      const store = useSceneStore.getState(), drag = store.railDrag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const point = clientPoint(event.clientX, event.clientY);
+      // An invalid drop places nothing; the line already said why while dragging.
+      if (point && store.mode === "build" && !toolIssue(store.scene, drag.tool)) place(point);
+      store.setRailDrag(null); store.setTool(null); setPreview(null); endGesture();
+    };
+    const cancel = () => { endGesture(); stopDragging(); useSceneStore.getState().setRailDrag(null); useSceneStore.getState().setTool(null); setDraggedBodyId(null); setForceStart(null); setPreview(null); };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); };
+  }, [transform, mode]);
+  useEffect(() => {
+    if (mode !== "build") { endGesture(); stopDragging(); setDraggedBodyId(null); setForceStart(null); setPreview(null); }
+    setRopePicks([]);
+  }, [mode, tool]);
+  const moveBody = (body: Body, x: number, y: number) => {
+    const store = useSceneStore.getState();
+    const surface = store.scene.surfaces.find((surface) => surface.id === body.surfaceId);
+    const snap = surface && nearestSurface({ ...store.scene, surfaces: [surface] }, { x, y });
+    store.update(body.id, snap ? { s: snap.s } : { x, y });
+  };
+  const finishBodyDrag = (body: Body, x: number, y: number) => {
+    moveBody(body, x, y);
+    const store = useSceneStore.getState(), snap = !body.surfaceId && snapTarget(store.scene, { x, y });
+    if (snap) store.update(body.id, { surfaceId: snap.surfaceId, s: snap.s });
+    setDraggedBodyId(null);
+  };
+  const onKey = (event: KeyboardEvent, key: string, canvasFocused: boolean) => {
+    if (canvasFocused && (key === "Delete" || key === "Backspace") && selectionId) { event.preventDefault(); useSceneStore.getState().remove(selectionId); }
+    else if (canvasFocused && selectionId && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) { event.preventDefault(); nudgeSelection(scene, selectionId, key); }
+    else if (canvasFocused && key === "Enter" && selectionId) setEditorFor(selectionId);
+  };
+
+  useEffect(() => {
+    if (scene !== lastValidatedScene.current) {
+      lastValidatedScene.current = scene;
+      if (liveIssue && !validate(scene).some((item) => item.code === liveIssue.code && item.elementId === liveIssue.elementId)) setLiveIssue(null);
+    }
+  }, [scene, liveIssue]);
+
+  return {
+    tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
+    issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
+  };
+}
+
+export type BuildState = ReturnType<typeof useBuildState>;

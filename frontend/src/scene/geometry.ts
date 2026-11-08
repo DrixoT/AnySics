@@ -38,6 +38,19 @@ export function nearestSurface(scene: Scene, point: { x: number; y: number }) {
   }
   return nearest;
 }
+export function snapTarget(scene: Scene, point: { x: number; y: number }) {
+  const snap = nearestSurface(scene, point);
+  return snap && snap.distance <= 60 ? snap : null;
+}
+export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; y: number }) {
+  const surface = scene.surfaces.find((surface) => surface.id === body.surfaceId);
+  if (surface) {
+    const snap = nearestSurface({ ...scene, surfaces: [surface] }, point)!;
+    return bodyPose(scene, { ...body, s: snap.s });
+  }
+  const tied = scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
+  return tied ? bodyPose(scene, { ...body, y: point.y }) : { ...point, rotationDeg: 0 };
+}
 export function pulleyRadius(scene: Scene, pulley: Pulley) {
   const rope = scene.ropes.find((item) => item.pulleyId === pulley.id);
   return rope && [rope.fromBodyId, rope.toBodyId].every((id) => scene.bodies.find((body) => body.id === id)?.surfaceId === null) ? 32 : 20;
@@ -71,6 +84,31 @@ export function ropePath(scene: Scene, rope: Rope): number[] {
   return [pose.x + unit.x * BODY_SIZE / 2, pose.y + unit.y * BODY_SIZE / 2, pulley.x - radius, pulley.y, ...arc, pulley.x + radius, pulley.y, dropPose.x, pulley.y, dropPose.x, dropPose.y - BODY_SIZE / 2];
 }
 
+/** Drawing geometry only; ropePath remains the shared layout/physics contract. */
+export function ropeDrawingPath(scene: Scene, rope: Rope) {
+  const pulley = scene.pulleys.find((item) => item.id === rope.pulleyId);
+  const bodies = [rope.fromBodyId, rope.toBodyId].map((id) => scene.bodies.find((body) => body.id === id));
+  if (!pulley || !bodies[0] || !bodies[1] || bodies.every((body) => body?.surfaceId !== null)) return null;
+  const radius = pulleyRadius(scene, pulley);
+  const ends = bodies.map((body) => {
+    const pose = bodyPose(scene, body!);
+    if (body!.surfaceId === null) {
+      const angle = pose.x < pulley.x ? Math.PI : 0;
+      return { point: { x: pose.x, y: pose.y - BODY_SIZE / 2 }, angle };
+    }
+    const dx = pose.x - pulley.x, dy = pose.y - pulley.y, distance = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx), offset = Math.acos(Math.min(1, radius / distance));
+    const candidates = [angle - offset, angle + offset];
+    const tangentAngle = candidates.sort((a, b) => Math.sin(a) - Math.sin(b))[0];
+    const tangent = { x: pulley.x + Math.cos(tangentAngle) * radius, y: pulley.y + Math.sin(tangentAngle) * radius };
+    return { point: forceEdgePoint(pose, Math.atan2(pose.y - tangent.y, tangent.x - pose.x) * 180 / Math.PI, pose.rotationDeg), angle: tangentAngle };
+  });
+  const [from, to] = ends;
+  const entry = { x: pulley.x + Math.cos(from.angle) * radius, y: pulley.y + Math.sin(from.angle) * radius };
+  const exit = { x: pulley.x + Math.cos(to.angle) * radius, y: pulley.y + Math.sin(to.angle) * radius };
+  return { start: from.point, end: to.point, entry, exit, center: pulley, radius, startAngle: from.angle, endAngle: to.angle, anticlockwise: entry.x > exit.x };
+}
+
 export function forceEdgePoint(center: { x: number; y: number }, angleDeg: number, rotationDeg = 0, size = BODY_SIZE) {
   const angle = -radians(angleDeg), dx = Math.cos(angle), dy = Math.sin(angle);
   const rotation = radians(rotationDeg), localX = dx * Math.cos(rotation) + dy * Math.sin(rotation), localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
@@ -99,4 +137,26 @@ export function sceneBounds(scene: Scene) {
   }
   if (!points.length) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
   return { minX: Math.min(...points.map(({ x }) => x)), minY: Math.min(...points.map(({ y }) => y)), maxX: Math.max(...points.map(({ x }) => x)), maxY: Math.max(...points.map(({ y }) => y)) };
+}
+
+export function elementBounds(scene: Scene, id: string) {
+  const body = scene.bodies.find((body) => body.id === id);
+  if (body) {
+    const pose = bodyPose(scene, body), angle = radians(pose.rotationDeg), extent = BODY_SIZE / 2 * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+    return { minX: pose.x - extent, maxX: pose.x + extent, minY: pose.y - extent, maxY: pose.y + extent };
+  }
+  const surface = scene.surfaces.find((surface) => surface.id === id);
+  if (surface) { const end = surfaceEnd(surface); return { minX: surface.x, maxX: end.x, minY: end.y, maxY: surface.y + 12 }; }
+  const pulley = scene.pulleys.find((pulley) => pulley.id === id);
+  if (pulley) { const radius = pulleyRadius(scene, pulley); return { minX: pulley.x - radius, maxX: pulley.x + radius, minY: pulley.y - radius - 16, maxY: pulley.y + radius }; }
+  const rope = scene.ropes.find((rope) => rope.id === id);
+  let points = rope ? ropePath(scene, rope) : [];
+  const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
+  if (force && forceBody) {
+    const pose = bodyPose(scene, forceBody), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6));
+    points = [pose.x, pose.y, start.x, start.y, start.x + Math.cos(radians(force.angleDeg)) * length, start.y - Math.sin(radians(force.angleDeg)) * length];
+  }
+  if (!points.length) return null;
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }
