@@ -9,12 +9,12 @@ import type { FlagArrow, FlagBody, FlagPosition } from "./flagLayout";
 
 type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
 
-function FlagPopover({ flag, flags, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; step: number; size: { width: number; height: number } }) {
-  const ref = useRef<HTMLDivElement>(null), [height, setHeight] = useState(80);
-  const width = Math.min(416, size.width - 32), message = feedbackMessage(flag, step);
+function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; step: number; size: { width: number; height: number } }) {
+  const ref = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 240, height: 80 });
+  const maxWidth = Math.min(416, size.width - 32), { width, height } = box, message = feedbackMessage(flag, step);
   useLayoutEffect(() => {
     if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) => setHeight(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height));
+    const observer = new ResizeObserver(([entry]) => setBox({ width: entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width, height: entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height }));
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
@@ -26,11 +26,19 @@ function FlagPopover({ flag, flags, step, size }: { flag: PlacedFlag; flags: Pla
     { x: flag.x - width - 32, y: flag.y - height / 2 },
   ];
   for (let y = 16; y + height <= size.height - 16; y += 24) candidates.push({ x: clampX(flag.x - width / 2), y });
+  // The line must never hide the arrow or body it talks about: sample every arrow and body box as obstacles.
+  const obstacles = [
+    ...arrows.flatMap(({ start, tip }) => Array.from({ length: 7 }, (_, i) => ({ x: start.x + (tip.x - start.x) * i / 6, y: start.y + (tip.y - start.y) * i / 6, r: 10 }))),
+    ...bodies.map(({ x, y, halfSize }) => ({ x, y, r: halfSize * 1.42 })),
+    ...flags.map(({ x, y }) => ({ x, y, r: 24 })),
+  ];
   const point = candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
-    && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
+    && obstacles.every((o) => o.x + o.r <= x || o.x - o.r >= x + width || o.y + o.r <= y || o.y - o.r >= y + height))
+    ?? candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
+      && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
   if (!point) return null;
   const pointer = point.y + height <= flag.y ? "down" : point.y >= flag.y ? "up" : point.x > flag.x ? "left" : "right";
-  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 16, flag.y - point.y))}px` } as CSSProperties}>
+  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 16, flag.y - point.y))}px` } as CSSProperties}>
     {message && <div>{message}</div>}
     <div role="img" aria-label={`Step ${step} of ${flag.steps}`} className="mt-2 flex justify-center gap-2">
       {Array.from({ length: flag.steps }, (_, index) => <span key={index} aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />)}
@@ -73,6 +81,6 @@ export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, on
         </button>
       </div>;
     })}
-    {active && <FlagPopover flag={active} flags={placed.filter((flag) => !overlay || flag.key === activeKey)} step={step} size={size} />}
+    {active && <FlagPopover flag={active} flags={placed.filter((flag) => !overlay || flag.key === activeKey)} bodies={bodies} arrows={arrows} step={step} size={size} />}
   </>;
 }
