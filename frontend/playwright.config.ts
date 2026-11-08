@@ -10,7 +10,7 @@ export default defineConfig({
     baseURL: "http://localhost:5173",
     ...devices["Desktop Chrome"],
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], channel: "chromium" } }],
   webServer: [
     {
       command: "uv run uvicorn app.main:app --port 8000",
