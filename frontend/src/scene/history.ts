@@ -6,8 +6,12 @@ import { useSceneStore } from "./store";
 const LIMIT = 50, GESTURE_MS = 600;
 
 type Snapshot = Scene | StudentForce[];
-type History = { build: Scene[]; exercise: StudentForce[][]; buildFuture: Scene[]; exerciseFuture: StudentForce[][] };
-export const useHistory = create<History>(() => ({ build: [], exercise: [], buildFuture: [], exerciseFuture: [] }));
+type History = { build: Scene[]; exercise: StudentForce[][]; buildFuture: Scene[]; exerciseFuture: StudentForce[][]; gesture: boolean };
+export const useHistory = create<History>(() => ({ build: [], exercise: [], buildFuture: [], exerciseFuture: [], gesture: false }));
+
+/** A pointer gesture (drag, scrub) is in progress. The camera holds its frame until it ends. */
+export function beginGesture() { useHistory.setState({ gesture: true }); }
+export function endGesture() { useHistory.setState({ gesture: false }); }
 
 let restoring = false, lastBuild = 0, lastExercise = 0;
 
