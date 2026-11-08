@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN"]);
+const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "="]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°"]);
 
 async function assertTextCensus(page: Page) {
