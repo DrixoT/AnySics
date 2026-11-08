@@ -4,7 +4,7 @@ import { Check, Globe, HandGrabbing, HandPointing } from "@phosphor-icons/react"
 import type { Analysis, Finding, StudentForce } from "../analyze/api";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { forceArrowGeometry, forceColor, forceSymbol } from "../canvas/forces";
-import { Feedback } from "../canvas/Feedback";
+import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { MagnitudeScrubber, StudentArrow } from "./StudentArrow";
 import { ForceRing } from "./ForceRing";
 import { CheckAction } from "./CheckAction";
@@ -193,7 +193,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     })}
     <ExerciseFlags key={sceneEpoch} flags={unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct</div>}
-    {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <Feedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} style={{ left: 16, bottom: 92 }} />}
+    {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
   </>;
 }
