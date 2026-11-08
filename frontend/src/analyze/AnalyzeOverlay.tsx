@@ -1,28 +1,61 @@
+import { useEffect } from "react";
 import type { Mode } from "../scene/store";
 import type { ThemeTokens } from "../theme";
 import { Feedback } from "../canvas/Feedback";
+import { forceSymbol } from "../canvas/forces";
 import { AnalyzeAction } from "./Playback";
 import { NetPullBar } from "./NetPullBar";
 import { easeOutExpo } from "./animate";
-import { analyzeLiveText } from "./AnalyzeLayer";
+import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
+import { aiForceSegments } from "./labels";
 import type { AnalyzeScene } from "./useAnalyzeScene";
 import { bodyPose } from "../scene/geometry";
 import "./analyze.css";
 
-/** The net-pull bar, placed beside the answer once its beat starts. */
+/** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
 export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScene; mode: Mode; tokens: ThemeTokens }) {
-  const { playback, timing, barStart, gaugeLayout, onOverlayMeasured } = analyze;
+  const { playback, timing, barStart, analyzeLayout, onHintMeasured } = analyze;
   if (!(mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart)) return null;
-  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} style={{ left: gaugeLayout.left, top: gaugeLayout.top }} tokens={{ friction: tokens["force-friction"], applied: tokens["force-applied"], ink: tokens.ink }} onMeasured={onOverlayMeasured} />;
+  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], applied: tokens["force-applied"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
 }
 
-/** The "Switch to build" hint after pressing the scene, and the error or unsupported line. */
+const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", motion: "Motion", air: "Air resistance" } as const;
+
+/** Details on demand: a value chip by an AI arrow's head, opened by hovering or tapping the arrow, or focusing its hidden button. */
+function ForceValues({ analyze, size }: { analyze: AnalyzeScene; size: { width: number; height: number } }) {
+  const { playback, analysisScene, transform } = analyze, answer = playback.answer;
+  const index = useForceChip((state) => state.index);
+  useEffect(() => {
+    const close = () => closeForceChip();
+    window.addEventListener("pointerdown", close, true); // capture: runs before the arrow's own handler reopens it
+    return () => { window.removeEventListener("pointerdown", close, true); close(); };
+  }, [answer]);
+  if (!answer?.supported || playback.elapsed <= 0) return null;
+  const segments = aiForceSegments(analysisScene, answer, transform.scale), several = new Set(answer.forces.map(({ bodyId }) => bodyId)).size > 1;
+  const active = segments.find((item) => item.index === index);
+  let chip = null;
+  if (active) {
+    const symbol = forceSymbol(active.force.type) ?? "", value = active.force.magnitude.toFixed(1), width = (symbol.length + value.length + 3) * 8 + 18, height = 28;
+    const head = transform.worldToScreen(active.end.x, active.end.y), reach = 10 + Math.abs(active.direction.x) * width / 2 + Math.abs(active.direction.y) * height / 2;
+    const left = Math.max(8, Math.min(size.width - width - 8, head.x + active.direction.x * reach - width / 2)), top = Math.max(8, Math.min(size.height - height - 8, head.y + active.direction.y * reach - height / 2));
+    chip = <div key={active.index} aria-hidden="true" className="analyze-chip pointer-events-none absolute z-30 flex h-7 items-center gap-1 whitespace-nowrap rounded-[8px] border border-hairline bg-panel px-2 font-mono text-[13px] tabular-nums" style={{ left, top, minWidth: width }}>
+      <span style={{ color: `var(--force-${active.force.type})` }}>{symbol}</span><span className="text-ink">{value}</span><span className="text-muted">N</span>
+    </div>;
+  }
+  return <>
+    {segments.map(({ index: forceIndex, force, body }) => <button key={forceIndex} type="button" className="sr-only" aria-label={`${FORCE_NAMES[force.type]}${several ? ` on ${body.label}` : ""} ${force.magnitude.toFixed(1)} N`} onFocus={() => useForceChip.setState({ index: forceIndex })} onBlur={() => closeForceChip(forceIndex)} />)}
+    {chip}
+  </>;
+}
+
+/** The "Switch to build" hint after pressing the scene, the error or unsupported line, and the force values. */
 export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene; mode: Mode; size: { width: number; height: number } }) {
   const { playback, editHint, scene, transform } = analyze;
   return <>
     {mode === "analyze" && playback.status === "loading" && scene.bodies.map((body) => { const pose = bodyPose(scene, body), point = transform.worldToScreen(pose.x, pose.y); return <span key={body.id} aria-hidden="true" className="analyze-pending-diamond" style={{ left: point.x - 4, top: point.y - 4, background: "var(--accent)" }} />; })}
     {mode === "analyze" && editHint && <Feedback issue={{ code: "locked", message: "Switch to build to change the scene." }} style={{ left: Math.min(size.width - 300, editHint.x + 16), top: editHint.y - 18 }} />}
     {mode === "analyze" && (playback.status === "error" || playback.status === "unsupported") && <Feedback issue={{ code: playback.status, message: playback.status === "error" ? playback.error : playback.answer?.reason ?? "This setup is outside what AnySics solves." }} pointer="up" style={{ left: "50%", top: size.height - 112, transform: "translateX(-50%)" }} />}
+    {mode === "analyze" && <ForceValues analyze={analyze} size={size} />}
   </>;
 }
 

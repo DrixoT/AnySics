@@ -1,23 +1,29 @@
-import { bodyPose } from "../scene/geometry";
+import { BODY_SIZE, bodyPose } from "../scene/geometry";
 import type { Scene } from "../scene/types";
-import { displacementAt, ropeDisplacements } from "./displacement";
 import type { Analysis } from "./api";
+import { sceneAt } from "./labels";
 
-export function motionDiagram(scene: Scene, answer: Analysis, arrowBelow: Record<string, number> = {}) {
+export type MotionDot = { bodyId: string; x: number; y: number; progress: number; opacity: number };
+
+/** Eight equal-time samples of each moving body, taken from the same clamped scene the animation draws. */
+export function motionDiagram(scene: Scene, answer: Analysis, scale = 1): MotionDot[] {
   if (answer.regime === "static") return [];
-  const members = answer.motion.flatMap((motion) => {
-    const body = scene.bodies.find(({ id }) => id === motion.bodyId);
-    return body ? [{ body, motion }] : [];
-  });
-  const linked = members.length > 1 && scene.ropes.length
-    ? ropeDisplacements(scene, members.map(({ body, motion }) => ({ body, directionDeg: motion.directionDeg })), answer.acceleration, 2, arrowBelow)
-    : [];
-  return members.flatMap(({ body, motion }, index) => {
-    const start = bodyPose(scene, body), hanging = scene.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === body.id || toBodyId === body.id) && !body.surfaceId;
-    return Array.from({ length: 8 }, (_, sample) => {
-      const progress = (sample + 1) / 8;
-      const shift = linked.length ? { x: linked[index].x * progress ** 2, y: linked[index].y * progress ** 2 } : displacementAt(scene, body, motion.directionDeg, answer.acceleration, progress, arrowBelow[body.id] ?? 0);
-      return { bodyId: body.id, x: start.x + shift.x + (hanging ? -10 : 0), y: start.y + shift.y, progress, opacity: 0.35 + sample / 7 * 0.45 };
+  return Array.from({ length: 8 }, (_, sample) => {
+    const progress = (sample + 1) / 8, at = sceneAt(scene, answer, progress, scale);
+    return answer.motion.flatMap(({ bodyId }) => {
+      const body = at.bodies.find(({ id }) => id === bodyId);
+      if (!body) return [];
+      const pose = bodyPose(at, body), hanging = !body.surfaceId && at.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === bodyId || toBodyId === bodyId);
+      return [{ bodyId, x: pose.x + (hanging ? -10 : 0), y: pose.y, progress, opacity: 0.35 + sample / 7 * 0.45 }];
     });
-  });
+  }).flat();
+}
+
+/** Drops dots whose centre lies inside any body's current footprint grown by `pad`. */
+export function visibleDots(dots: MotionDot[], scene: Scene, pad = 6) {
+  const poses = scene.bodies.map((body) => bodyPose(scene, body)), half = BODY_SIZE / 2 + pad;
+  return dots.filter((dot) => !poses.some((pose) => {
+    const angle = pose.rotationDeg * Math.PI / 180, dx = dot.x - pose.x, dy = dot.y - pose.y;
+    return Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) <= half && Math.abs(-dx * Math.sin(angle) + dy * Math.cos(angle)) <= half;
+  }));
 }

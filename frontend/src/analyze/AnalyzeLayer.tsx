@@ -1,36 +1,49 @@
 import { useMemo } from "react";
-import { Arrow, Circle, Group, Line, Rect, Text } from "react-konva";
+import { Circle, Group, Arrow, Line, Rect, Text } from "react-konva";
+import type Konva from "konva";
+import { create } from "zustand";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { forceColor } from "../canvas/forces";
-import { bodyPose, forceEdgePoint } from "../scene/geometry";
+import { bodyPose } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
 import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
-import { endSceneForAnswer, layoutAnalyzeLabels, type LabelRect } from "./labels";
-import { motionDiagram } from "./motionDiagram";
-import { arrowBelowByBody } from "./labels";
+import { aiForceSegments, endSceneForAnswer, layoutAnalyzeLabels, type LabelRect } from "./labels";
+import { motionDiagram, visibleDots } from "./motionDiagram";
 
 export function analyzeLiveText(answer: Analysis) {
   return answer.regime === "static" ? "a 0 m/s²" : `a ${answer.acceleration.toFixed(2)} m/s²${answer.tension == null ? "" : ` T ${answer.tension.toFixed(1)} N`}`;
 }
 
+/** Which AI force's value chip is open (hover, focus or tap); one at a time. */
+export const useForceChip = create<{ index: number | null }>()(() => ({ index: null }));
+export const closeForceChip = (index?: number) => useForceChip.setState((state) => index === undefined || state.index === index ? { index: null } : state);
+
+function setCursor(event: Konva.KonvaEventObject<Event>, cursor: string) {
+  const container = event.target.getStage()?.container();
+  if (container) container.style.cursor = cursor;
+}
+
 export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
   const timing = beats(answer), order = [...new Set(answer.forces.map(({ bodyId }) => bodyId))];
-  const arrows = answer.forces.map((force, index) => {
-    const body = scene.bodies.find(({ id }) => id === force.bodyId); if (!body) return null;
+  const arrows = aiForceSegments(scene, answer, scale).map(({ index, force, start, end, length }) => {
     const bodyIndex = Math.max(0, order.indexOf(force.bodyId)), progress = reduced ? 1 : easeOutExpo((elapsed - bodyIndex * timing.stagger) / timing.arrows);
-    const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    return <ForceArrow key={`ai-${force.bodyId}-${force.type}-${index}`} x={start.x} y={start.y} angleDeg={force.angleDeg} length={Math.max(24, Math.min(160, force.magnitude * 3)) / scale} color={forceColor(force.type, tokens)} aiMarker aiMarkerColor={tokens.accent} progress={progress} selectable={false} />;
+    const open = (event: Konva.KonvaEventObject<Event>) => { event.cancelBubble = true; useForceChip.setState({ index }); };
+    return <Group key={`ai-${force.bodyId}-${force.type}-${index}`}>
+      <ForceArrow x={start.x} y={start.y} angleDeg={force.angleDeg} length={length} color={forceColor(force.type, tokens)} aiMarker aiMarkerColor={tokens.accent} progress={progress} selectable={false} />
+      <Line points={[start.x, start.y, end.x, end.y]} stroke="transparent" strokeWidth={1} hitStrokeWidth={16 / scale} onMouseEnter={(event) => { setCursor(event, "pointer"); useForceChip.setState({ index }); }} onMouseLeave={(event) => { setCursor(event, "default"); closeForceChip(index); }} onMouseDown={open} onTouchStart={open} />
+    </Group>;
   });
   const endScene = endSceneForAnswer(origin, answer, scale);
-  const dots = useMemo(() => motionDiagram(origin, answer, arrowBelowByBody(origin, answer, scale)), [origin, answer, scale]);
+  const dots = useMemo(() => motionDiagram(origin, answer, scale), [origin, answer, scale]);
+  // Labels and `a` markers are laid out on the final frame, then ride along with their body.
   const labels = layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
-    const current = bodyPose(scene, now), final = bodyPose(endScene, end);
-    return { ...label, x: label.x + current.x - final.x, y: label.y + current.y - final.y };
+    const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
+    return { ...label, x: label.x + dx, y: label.y + dy, marker: label.marker && { x1: label.marker.x1 + dx, y1: label.marker.y1 + dy, x2: label.marker.x2 + dx, y2: label.marker.y2 + dy } };
   });
   const ghosts = (reduced || elapsed >= timing.motionStart + timing.motion) ? answer.motion.flatMap((motion) => {
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
@@ -39,12 +52,12 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
     return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={.45} strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} cornerRadius={4} /></Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} cornerRadius={4} /></Group>, <Arrow key={`displacement-${body.id}`} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
   }) : [];
   const color = (key: string) => tokens[key as keyof ThemeTokens] as string;
-  const markers = answer.regime === "static" ? [] : answer.motion.flatMap((motion) => {
-    const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
-    const pose = bodyPose(scene, scene.bodies.find(({ id }) => id === body.id) ?? body), radians = -motion.directionDeg * Math.PI / 180;
-    const x = pose.x - Math.sin(radians) * 38 / scale, y = pose.y + Math.cos(radians) * 38 / scale, length = 30 / scale;
-    const tx = x + Math.cos(radians) * length, ty = y + Math.sin(radians) * length;
-    return [<Line key={`accel-${body.id}`} points={[x, y, tx, ty]} stroke={tokens.accent} strokeWidth={2 / scale} dash={[5 / scale, 3 / scale]} listening={false}/>, <Line key={`accel-head-${body.id}`} points={[tx - Math.cos(radians - .55) * 7 / scale, ty - Math.sin(radians - .55) * 7 / scale, tx, ty, tx - Math.cos(radians + .55) * 7 / scale, ty - Math.sin(radians + .55) * 7 / scale]} stroke={tokens.accent} strokeWidth={2 / scale} listening={false}/>];
+  const markers = labels.flatMap(({ marker, bodyId }) => {
+    if (!marker) return [];
+    const angle = Math.atan2(marker.y2 - marker.y1, marker.x2 - marker.x1), head = 8 / scale;
+    const wing = (side: number) => [marker.x2 - Math.cos(angle + side * .5) * head, marker.y2 - Math.sin(angle + side * .5) * head];
+    return [<Line key={`accel-${bodyId}`} points={[marker.x1, marker.y1, marker.x2, marker.y2]} stroke={tokens.accent} strokeWidth={2 / scale} dash={[5 / scale, 4 / scale]} lineCap="round" listening={false} />, <Line key={`accel-head-${bodyId}`} points={[...wing(-1), marker.x2, marker.y2, ...wing(1)]} stroke={tokens.accent} strokeWidth={2 / scale} lineCap="round" lineJoin="round" listening={false} />];
   });
-  return <>{arrows}{dots.filter((dot) => elapsed >= timing.motionStart + dot.progress * timing.motion || reduced).map((dot, i) => <Circle key={`dot-${dot.bodyId}-${i}`} x={dot.x} y={dot.y} radius={2.5 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false}/>)}{markers}{labels.map((label, index) => <Text key={`label-${label.kind}-${index}`} x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} listening={false} />)}{ghosts}</>;
+  const shownDots = visibleDots(dots.filter((dot) => reduced || elapsed >= timing.motionStart + dot.progress * timing.motion), scene);
+  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{labels.map((label, index) => <Text key={`label-${label.kind}-${index}`} x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} listening={false} />)}{ghosts}</>;
 }
