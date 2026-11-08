@@ -59,3 +59,20 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
   }
   return placed;
 }
+
+/**
+ * The magnitude chip (screen px) beyond a student arrow's symbol label, along the arrow, clamped inside the canvas.
+ * The label sits where ForceArrow draws it: 15 world units past the tip, 13-unit mono text.
+ */
+export function magnitudeChipPlacement(tip: Point, angleDeg: number, scale: number, symbol: string, size: { width: number; height: number }) {
+  const width = (symbol.length + 6) * 8 + 40, height = 44, gap = 8, radians = -angleDeg * Math.PI / 180, dx = Math.cos(radians), dy = Math.sin(radians);
+  const label = { x: tip.x + dx * 15 * scale, y: tip.y + (dy * 15 - 8) * scale, width: symbol.length * 8 * scale, height: 16 * scale };
+  // Distance from the tip to the label's far corner along the arrow, then half the chip's extent along it.
+  const corners = [[label.x, label.y], [label.x + label.width, label.y], [label.x, label.y + label.height], [label.x + label.width, label.y + label.height]];
+  const past = Math.max(0, ...corners.map(([x, y]) => (x - tip.x) * dx + (y - tip.y) * dy));
+  const reach = past + gap + Math.abs(dx) * width / 2 + Math.abs(dy) * height / 2;
+  return {
+    left: Math.max(8, Math.min(size.width - width - 8, tip.x + dx * reach - width / 2)),
+    top: Math.max(8, Math.min(size.height - height - 8, tip.y + dy * reach - height / 2)),
+  };
+}

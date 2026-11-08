@@ -16,7 +16,7 @@ import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
 import { correctForces, feedbackFlags } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
-import { agentChoicePoints } from "./flagLayout";
+import { agentChoicePoints, magnitudeChipPlacement } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 
@@ -96,6 +96,17 @@ function readCoach(): Coach {
   try { return { added: false, aimed: false, agent: false, checked: false, flagged: false, ...JSON.parse(localStorage.getItem(COACH_KEY) ?? "{}") }; } catch { return { added: false, aimed: false, agent: false, checked: false, flagged: false }; }
 }
 
+/** The hand at the push's tail: shows where the scene is pushed without drawing the F arrow (Exercise asks for it; Analyze draws it later). */
+export function PushHands({ scene, transform }: { scene: Scene; transform: StageTransform }) {
+  return <>{scene.appliedForces.map((push) => {
+    const body = scene.bodies.find(({ id }) => id === push.bodyId);
+    if (!body) return null;
+    const pose = bodyPose(scene, body), back = forceEdgePoint(pose, push.angleDeg + 180, pose.rotationDeg), rad = push.angleDeg * Math.PI / 180;
+    const point = transform.worldToScreen(back.x - Math.cos(rad) * 18 / transform.scale, back.y + Math.sin(rad) * 18 / transform.scale);
+    return <span key={push.id} aria-hidden="true" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 text-force-applied" style={{ left: point.x, top: point.y, transform: `translate(-50%, -50%) rotate(${90 - push.angleDeg}deg)` }}><HandPointing size={30} weight="duotone" /></span>;
+  })}</>;
+}
+
 export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck }: Omit<Props, "tokens" | "reference">) {
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId);
@@ -141,13 +152,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return <>
-    {scene.appliedForces.map((push) => {
-      const body = scene.bodies.find(({ id }) => id === push.bodyId);
-      if (!body) return null;
-      const pose = bodyPose(scene, body), back = forceEdgePoint(pose, push.angleDeg + 180, pose.rotationDeg), rad = push.angleDeg * Math.PI / 180;
-      const point = transform.worldToScreen(back.x - Math.cos(rad) * 18 / transform.scale, back.y + Math.sin(rad) * 18 / transform.scale);
-      return <span key={push.id} aria-hidden="true" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 text-force-applied" style={{ left: point.x, top: point.y, transform: `translate(-50%, -50%) rotate(${90 - push.angleDeg}deg)` }}><HandPointing size={30} weight="duotone" /></span>;
-    })}
+    <PushHands scene={scene} transform={transform} />
     {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
       const pose = bodyPose(scene, body), point = transform.worldToScreen(pose.x, pose.y), size = 56 * transform.scale + 18;
       return <span key={`coach-${body.id}`} aria-hidden="true" className={`pointer-events-none absolute z-10 rounded-[12px] border-2 border-accent ${reduceMotion ? "opacity-60" : "coach-pulse"}`} style={{ left: point.x - size / 2, top: point.y - size / 2, width: size, height: size }} />;
@@ -188,7 +193,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {force.exertedBy && !correct.some(({ id }) => id === force.id) && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : null}</span>}
         {correct.some(({ id }) => id === force.id) && <span aria-hidden="true" className="exercise-correct pointer-events-none absolute z-20 flex items-center justify-center rounded-full bg-accent text-on-accent" style={{ left: screenStart.x - 9, top: screenStart.y - 9, width: 18, height: 18, animationDelay: `${correct.findIndex(({ id }) => id === force.id) * 60}ms` }}><Check size={12} weight="bold" /></span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
-        {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={{ left: tip.x + 30, top: tip.y - 22 }} />}
+        {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
