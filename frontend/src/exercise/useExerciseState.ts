@@ -57,7 +57,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     } catch (error) {
       const current = useSceneStore.getState();
       if (requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
-      setErrorLine(friendlyError(error)); current.setCheckState("error");
+      setErrorLine(friendlyError(error, "check")); current.setCheckState("error");
     }
   };
 

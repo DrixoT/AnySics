@@ -65,7 +65,7 @@ export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { aut
           {checking ? <Skeleton className="h-11 w-11 rounded-[8px]" /> : <Button type="submit" size="icon" disabled={!key} aria-label="Continue"><ArrowRight size={20} /></Button>}
           <Tooltip><TooltipTrigger asChild><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" aria-label="Get a key" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-ink/5 hover:text-ink active:-translate-y-px"><ArrowSquareOut size={20} /></a></TooltipTrigger><TooltipContent>Console</TooltipContent></Tooltip>
         </div>
-        <div role="status" className={`flex min-h-[20px] items-center gap-1 pl-14 font-sans text-[14px] ${error ? "text-signal" : "text-muted"}`}>{error || <><LockSimple size={14} aria-hidden="true" />Stays in this browser.</>}</div>
+        <div role="status" className={`flex min-h-[20px] items-center gap-1 pl-14 font-sans text-[14px] ${error ? "text-signal" : "text-muted"}`}>{error || <><LockSimple size={14} aria-hidden="true" />The AI uses your key, and it stays in this browser.</>}</div>
       </form>
     </DialogContent>
   </Dialog>;

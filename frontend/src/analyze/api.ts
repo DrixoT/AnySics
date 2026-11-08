@@ -64,11 +64,17 @@ const plainByStatus: Record<number, string> = {
   422: "This setup cannot be solved yet, so fix it in build mode first.",
   429: "The AI is busy right now, so wait a moment and try again.",
 };
-/** One plain feedback line for a failed request. Our backend's 401 and 502 details are already written for students. */
-export function friendlyError(error: unknown): string {
+/**
+ * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines are
+ * written for students and stay; a failed check or analysis names what it could not reach.
+ */
+export function friendlyError(error: unknown, context: "key" | "check" | "analyze" = "key"): string {
   if (error instanceof ApiError) {
+    if (error.status === 401 && error.detail) return error.detail;
     if (plainByStatus[error.status]) return plainByStatus[error.status];
-    if ((error.status === 401 || error.status === 502) && error.detail) return error.detail;
+    if (context === "key" && error.status === 502 && error.detail) return error.detail;
   }
+  if (context === "check") return "Couldn't reach the checker. Try again.";
+  if (context === "analyze") return "Couldn't reach the AI. Try again in a moment.";
   return "AnySics could not reach its server, so try again.";
 }
