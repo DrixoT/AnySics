@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { presets } from "../scene/presets";
 import type { Analysis, StudentForce } from "../analyze/api";
 import type { FlagArrow, FlagBody } from "./flagLayout";
@@ -124,4 +124,17 @@ describe("overlay step symbols", () => {
     // Perpendicular to the 30° arrow, so it leaves the rope line.
     expect(tension.labelOffset!.x * Math.cos(Math.PI / 6) - tension.labelOffset!.y * Math.sin(Math.PI / 6)).toBeCloseTo(0);
   });
+});
+
+it("lets a reference arrow stand alone over the ✓ arrow it repeats (same type, within 10°)", () => {
+  const reference = { forces: [{ bodyId: "b1", type: "gravity", magnitude: 19.6, angleDeg: 270, exertedBy: "Earth", regime: null }] } as unknown as Analysis;
+  const correct: StudentForce[] = [
+    { id: "close", bodyId: "b1", type: "gravity", angleDeg: 262, exertedBy: "earth" },
+    { id: "far", bodyId: "b1", type: "gravity", angleDeg: 250, exertedBy: "earth" },
+    { id: "other", bodyId: "b2", type: "gravity", angleDeg: 270, exertedBy: "earth" },
+    { id: "wrap", bodyId: "b1", type: "normal", angleDeg: 355, exertedBy: "surface" },
+  ];
+  expect([...referenceMatches(correct, reference, "b1")]).toEqual(["close"]);
+  const wrap = { forces: [{ bodyId: "b1", type: "normal", magnitude: 1, angleDeg: 3, exertedBy: "s", regime: null }] } as unknown as Analysis;
+  expect([...referenceMatches(correct, wrap, "b1")]).toEqual(["wrap"]);
 });

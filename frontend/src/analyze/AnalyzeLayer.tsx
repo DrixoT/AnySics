@@ -62,5 +62,9 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
     </Group>;
   });
   const shownDots = visibleDots(dots.filter((dot) => reduced || elapsed >= timing.motionStart + dot.progress * timing.motion), scene);
-  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{labels.map((label, index) => <Text key={`label-${label.kind}-${index}`} x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} listening={false} />)}{ghosts}{masses}</>;
+  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{ghosts}{labels.map((label, index) => <Group key={`label-${label.kind}-${index}`} listening={false}>
+    {/* Panel knockout: no label is read through a ghost outline, a motion dot or a rope. */}
+    <Rect x={label.x - 2 / scale} y={label.y - 1 / scale} width={label.width + 4 / scale} height={label.height + 2 / scale} cornerRadius={2 / scale} fill={tokens.panel} />
+    <Text x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} />
+  </Group>)}{masses}</>;
 }

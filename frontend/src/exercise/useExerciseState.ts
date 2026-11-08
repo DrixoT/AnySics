@@ -45,6 +45,8 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     const store = useSceneStore.getState();
     if (store.checkState === "checking" || !store.studentForces.length) return;
     const requestId = ++checkRequest.current, submittedForces = structuredClone(store.studentForces), submittedKey = JSON.stringify(submittedForces), submittedRevision = store.studentForcesRevision, submittedScene = store.scene;
+    // A fresh check judges every arrow at once, so no arrow stays focused (and dims the rest).
+    store.selectStudentForce(null); setAgentForceId(null);
     store.setCheckState("checking"); store.setFeedbackStep(0); setErrorLine(""); setUnsupportedCheck(false); setFeedbackFindingId(null); setReference(null);
     try {
       const result = await check(submittedScene, submittedForces), current = useSceneStore.getState();
