@@ -5,8 +5,9 @@ import { Feedback } from "../canvas/Feedback";
 type Box = { x: number; y: number };
 
 /**
- * The net pull ΣF (Ink) against the friction limit μsN (the Friction tick). The part of ΣF inside the hatched
- * capacity is faint; only the excess beyond the tick is solid (and pulses once), because only the excess drives the motion.
+ * The pull along the motion F∥ (Ink; the drive before friction, not the net force ΣF) against the friction limit
+ * μsN (the Friction tick). The part of F∥ inside the hatched capacity is faint; only the excess beyond the tick is
+ * solid (and pulses once), because only the excess drives the motion.
  */
 export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, gauge, hintAt, tokens, onHintMeasured }: {
   drive: number;
@@ -34,7 +35,7 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
   const driveWidth = 240 * drive / scale * fill;
   const insideWidth = Math.min(driveWidth, frictionWidth), excessWidth = Math.max(0, driveWidth - frictionWidth);
   return <>
-    <div tabIndex={0} role="button" aria-label={`Pull ${drive.toFixed(1)} N against friction limit ${friction.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ left: gauge.x, top: gauge.y, width: 248 }}>
+    <div tabIndex={0} role="button" aria-label={`Pull along the motion ${drive.toFixed(1)} N against friction limit ${friction.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ left: gauge.x, top: gauge.y, width: 248 }}>
       <div className="relative mt-4 h-[10px] w-[240px] overflow-visible rounded-[5px] border border-hairline bg-paper">
         <div className="absolute inset-y-[1px] left-0" style={{ width: frictionWidth, background: `repeating-linear-gradient(135deg, ${tokens.friction}, ${tokens.friction} 2px, transparent 2px, transparent 5px)` }} />
         <div className="absolute inset-y-0 left-0 rounded-l-[4px]" style={{ width: insideWidth, background: tokens.ink, opacity: 0.45 }} />
@@ -43,8 +44,8 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
         {regime === "static" && <span aria-hidden="true" className="absolute -top-[38px] z-10 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-[3px] border border-hairline bg-panel" style={{ left: frictionWidth, color: tokens.ink }}><LockSimple size={14} weight="regular" /></span>}
       </div>
       {friction > 0 && <span className="absolute top-[28px] -translate-x-1/2 font-mono text-[12px] leading-none" style={{ left: Math.max(12, Math.min(228, frictionWidth)), color: tokens.friction }}>μsN</span>}
-      <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(230, driveWidth + 3), color: tokens.ink }}>ΣF</span>
-      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}>ΣF {drive.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN {friction.toFixed(1)} N</span></div>}
+      <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(230, driveWidth + 3), color: tokens.ink }}>F∥</span>
+      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}>F∥ {drive.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN {friction.toFixed(1)} N</span></div>}
     </div>
     {hint && <div ref={hintRef} className={`absolute ${hintAt.pointer === "right" ? "analyze-hint-right" : ""}`} style={{ left: hintAt.x, top: hintAt.y, width: 320, visibility: hintVisible ? "visible" : "hidden", pointerEvents: "none" }}>
       <Feedback issue={{ code: "analyze-hint", message: hint }} pointer={hintAt.pointer === "up" ? "up" : "left"} style={{ position: "relative", left: 0, top: 0, width: 320, maxWidth: "52ch", minWidth: 320 }} />
