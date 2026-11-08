@@ -82,8 +82,8 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
 }
 
 /** The build validation line, anchored to the offending element. */
-export function BuildFeedback({ build, mode }: { build: BuildState; mode: Mode }) {
-  return <Feedback issue={mode === "build" ? build.issue : null} style={{ left: build.screenAnchor.x + 24, top: build.screenAnchor.y - 56 }} />;
+export function BuildFeedback({ build, mode, size }: { build: BuildState; mode: Mode; size: { width: number; height: number } }) {
+  return <Feedback issue={mode === "build" ? build.issue : null} anchor={{ x: build.screenAnchor.x + 18, y: build.screenAnchor.y - 34 }} canvas={size} />;
 }
 
 /** Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is listed too. */

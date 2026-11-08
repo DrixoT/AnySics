@@ -73,7 +73,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
     {mode !== "analyze" && <HistoryControls mode={mode} />}
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
-    <BuildFeedback build={build} mode={mode} />
+    <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />
     <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} />
     </div>
