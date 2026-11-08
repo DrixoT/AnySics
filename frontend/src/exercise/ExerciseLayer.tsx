@@ -19,6 +19,7 @@ import { ExerciseFlags } from "./ExerciseFlags";
 import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
+import { newId } from "../scene/id";
 
 export { exerciseFindingKey } from "./feedback";
 const noFlags: ReturnType<typeof feedbackFlags> = [];
@@ -113,7 +114,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const setFeedbackStep = useSceneStore((state) => state.setFeedbackStep);
   const focusBody = (bodyId: string) => document.querySelector<HTMLButtonElement>(`.canvas-element-button[data-body-id="${bodyId}"]`)?.focus({ preventScroll: true });
   const pickForce = (bodyId: string, type: StudentForce["type"]) => {
-    const next: StudentForce = { id: `student-force-${crypto.randomUUID().slice(0, 8)}`, bodyId, type, exertedBy: "", angleDeg: 45 };
+    const next: StudentForce = { id: newId("student-force"), bodyId, type, exertedBy: "", angleDeg: 45 };
     useSceneStore.getState().addStudentForce(next); setRingBodyId(null); setAgentForceId(next.id); focusBody(bodyId);
   };
   const flags = useMemo(() => feedbackFlags(findings), [findings]);

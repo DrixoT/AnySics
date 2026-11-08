@@ -12,10 +12,11 @@ import { nudgeSelection } from "./keyboard";
 import { createPlacement, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 import type { StageTransform } from "./camera";
+import { newId } from "../scene/id";
 
 type Issue = { code: string; message: string; elementId?: string };
 
-function id(prefix: string) { return `${prefix}-${crypto.randomUUID().slice(0, 8)}`; }
+const id = newId;
 function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces].map(({ id: elementId }) => elementId); }
 function poseCenter(scene: Scene, elementId: string | null) {
   const body = scene.bodies.find((item) => item.id === elementId); if (body) return bodyPose(scene, body);

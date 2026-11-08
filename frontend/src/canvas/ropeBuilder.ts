@@ -1,6 +1,7 @@
 import { validate } from "../scene/validate";
 import type { Rope, Scene, ValidationIssue } from "../scene/types";
 import { pulleyRadius } from "../scene/geometry";
+import { newId } from "../scene/id";
 
 export type RopePick = { kind: "body" | "pulley"; id: string };
 
@@ -13,7 +14,7 @@ export function nextRopePicks(picks: RopePick[], pickedElement: RopePick): { pic
     : { picks: [...picks], issue: { code: "rope_unknown_ref", message: "Connect the rope to two blocks and a pulley." } };
   if (pickedElement.kind !== "body") return { picks: [...picks], issue: { code: "rope_unknown_ref", message: "Connect the rope to two blocks and a pulley." } };
   if (pickedElement.id === picks[0].id) return { picks: [...picks], issue: { code: "rope_same_body", message: "Tie the rope between two different blocks.", elementId: pickedElement.id } };
-  return { picks: [], rope: { id: `r-${crypto.randomUUID().slice(0, 8)}`, fromBodyId: picks[0].id, pulleyId: picks[1].id, toBodyId: pickedElement.id } };
+  return { picks: [], rope: { id: newId("r"), fromBodyId: picks[0].id, pulleyId: picks[1].id, toBodyId: pickedElement.id } };
 }
 
 export function buildRope(scene: Scene, rope: Rope): { rope?: Rope; issue?: ValidationIssue } {

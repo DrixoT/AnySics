@@ -3,6 +3,7 @@ import type { Body, Scene, Surface, ValidationIssue } from "../scene/types";
 import type { Tool } from "../scene/store";
 import { issue } from "../scene/validate";
 import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
+import { newId } from "../scene/id";
 
 /** A block can take the push only while it sits on a surface and the scene has no push yet. */
 export const canPush = (scene: Scene, body: Body) => body.surfaceId !== null && scene.appliedForces.length === 0;
@@ -33,7 +34,7 @@ export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []):
 }
 
 export function createPlacement(scene: Scene, tool: Tool, point: { x: number; y: number }) {
-  const makeId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  const makeId = newId;
   if (toolIssue(scene, tool)) return null;
   if (tool === "block") {
     const surface = snapTarget(scene, point);
