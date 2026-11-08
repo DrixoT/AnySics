@@ -3,9 +3,14 @@ import type { RefObject } from "react";
 import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Body, Scene } from "../scene/types";
-import { check, ApiError } from "../analyze/api";
+import { check, friendlyError } from "../analyze/api";
 import type { Analysis } from "../analyze/api";
 import { logEvent } from "../events";
+
+export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean) {
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
+  return ((angleDeg + (key === "ArrowLeft" ? 1 : -1) * (shiftKey ? 1 : 5)) % 360 + 360) % 360;
+}
 
 /** Exercise-mode state: the open force ring, the force being edited, the check request and its feedback. */
 export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode: Mode; hostRef: RefObject<HTMLDivElement | null> }) {
@@ -19,9 +24,18 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const findings = useSceneStore((state) => state.findings), feedbackStep = useSceneStore((state) => state.feedbackStep);
   const checkRequest = useRef(0);
 
+  useEffect(() => useSceneStore.subscribe((current, previous) => {
+    if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
+      setReference(null); setFeedbackFindingId(null); setErrorLine(""); setUnsupportedCheck(false);
+      if (current.feedbackStep) current.setFeedbackStep(0);
+      if (current.checkState === "checking") current.setCheckState("idle");
+    }
+  }), []);
+
   useEffect(() => {
     if (mode !== "exercise") { setRingBodyId(null); setAgentForceId(null); setFeedbackFindingId(null); useSceneStore.getState().setFeedbackStep(0); }
   }, [mode]);
+  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(selectedStudentForceId); }, [mode, selectedStudentForceId]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
@@ -30,20 +44,20 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const runCheck = async () => {
     const store = useSceneStore.getState();
     if (store.checkState === "checking" || !store.studentForces.length) return;
-    const requestId = ++checkRequest.current, submittedForces = structuredClone(store.studentForces), submittedKey = JSON.stringify(submittedForces), submittedRevision = store.studentForcesRevision, submittedScene = scene;
-    store.setFindings([]); store.setCheckState("checking"); setErrorLine(""); setUnsupportedCheck(false); setFeedbackFindingId(null); setReference(null);
+    const requestId = ++checkRequest.current, submittedForces = structuredClone(store.studentForces), submittedKey = JSON.stringify(submittedForces), submittedRevision = store.studentForcesRevision, submittedScene = store.scene;
+    store.setCheckState("checking"); store.setFeedbackStep(0); setErrorLine(""); setUnsupportedCheck(false); setFeedbackFindingId(null); setReference(null);
     try {
       const result = await check(submittedScene, submittedForces), current = useSceneStore.getState();
-      // Drop a response that a newer check or an edit to the drawn forces has made stale.
-      if (requestId !== checkRequest.current || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
+      // Both the scene and the student's claims must still match this request.
+      if (requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
       setReference(result.reference); setUnsupportedCheck(!result.supported);
-      if (!result.supported) setErrorLine(result.reason ?? "This scene cannot be evaluated.");
+      if (!result.supported) setErrorLine(result.reason || "This setup is outside what AnySics solves.");
       current.setFindings(result.findings);
       logEvent("check", { studentForces: submittedForces.length, findingKinds: [...new Set(result.findings.map(({ kind }) => kind))] });
     } catch (error) {
       const current = useSceneStore.getState();
-      if (requestId !== checkRequest.current || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
-      setErrorLine(error instanceof ApiError ? error.detail : error instanceof Error ? error.message : "Request failed"); useSceneStore.getState().setCheckState("error");
+      if (requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
+      setErrorLine(friendlyError(error)); current.setCheckState("error");
     }
   };
 
@@ -66,6 +80,10 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   };
   const onKey = (event: KeyboardEvent, key: string, canvasFocused: boolean) => {
     if (canvasFocused && (key === "Delete" || key === "Backspace") && selectedStudentForceId) { event.preventDefault(); useSceneStore.getState().removeStudentForce(selectedStudentForceId); }
+    const force = useSceneStore.getState().studentForces.find(({ id }) => id === selectedStudentForceId);
+    if (!canvasFocused || !force || event.metaKey || event.ctrlKey || event.altKey) return;
+    const angleDeg = keyboardAngle(force.angleDeg, key, event.shiftKey);
+    if (angleDeg !== null) { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { angleDeg }); }
   };
 
   return {
