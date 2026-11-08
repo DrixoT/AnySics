@@ -7,17 +7,20 @@ import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
 /** A block can take the push only while it sits on a surface and the scene has no push yet. */
 export const canPush = (scene: Scene, body: Body) => body.surfaceId !== null && scene.appliedForces.length === 0;
 
+/** A full scene's line: what is already there and how to make room, anchored to that element. */
+const full = (code: string, message: string, elementId: string): ValidationIssue => ({ code, message, elementId });
+
 /** Why the active tool can do nothing here (a full scene, or no element it may pick), or null when it can act. */
 export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []): ValidationIssue | null {
-  if (tool === "block") return scene.bodies.length >= 2 ? issue("too_many_bodies") : null;
-  if (tool === "pulley") return scene.pulleys.length >= 1 ? issue("too_many_pulleys") : null;
+  if (tool === "block") return scene.bodies.length >= 2 ? full("too_many_bodies", "This scene already has two blocks, so delete one to add another.", scene.bodies[scene.bodies.length - 1].id) : null;
+  if (tool === "pulley") return scene.pulleys.length ? full("too_many_pulleys", "This scene already has its pulley, so delete it to place a new one.", scene.pulleys[0].id) : null;
   if (tool === "applied") {
-    if (scene.appliedForces.length) return issue("too_many_forces");
+    if (scene.appliedForces.length) return full("too_many_forces", "This scene already has its push, so delete it to add a new one.", scene.appliedForces[0].id);
     if (!scene.bodies.length) return issue("force_unknown_body");
     return scene.bodies.some((body) => canPush(scene, body)) ? null : issue("unknown_surface");
   }
   if (tool !== "rope") return null;
-  if (scene.ropes.length) return issue("too_many_ropes");
+  if (scene.ropes.length) return full("too_many_ropes", "This scene already has its rope, so delete it to draw a new one.", scene.ropes[0].id);
   const picked = new Set(ropePicks.map(({ id }) => id));
   const candidates: RopePick[] = [...scene.bodies.map(({ id }) => ({ kind: "body" as const, id })), ...scene.pulleys.map(({ id }) => ({ kind: "pulley" as const, id }))].filter(({ id }) => !picked.has(id));
   let first: ValidationIssue | undefined;

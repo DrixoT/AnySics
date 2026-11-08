@@ -56,8 +56,10 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   build: BuildState; scene: Scene; motionScene: Scene; mode: Mode; tokens: ThemeTokens; transform: StageTransform; size: { width: number; height: number };
   analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse";
 }) {
-  const { tool, selectionId, issue, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
+  const { tool, selectionId, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
   const gravityAt = transform.screenToWorld(24, size.height - 37);
+  // A blocked tool's line names an existing element (the rope, the push): that element stays lit, never Signal.
+  const issue = build.issue === build.blocked ? null : build.issue, lit = build.blocked?.elementId;
   const picking = mode === "build" && (tool === "rope" || tool === "applied");
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" ? "pointer" : tool ? "crosshair" : "grab";
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
@@ -82,12 +84,12 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     })}
     {mode === "build" && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={force.id} x={pose.x} y={pose.y} active={enteringId === force.id}><AppliedForceElement force={force} scene={scene} tokens={tokens} selected={selectionId === force.id} opacity={picking ? .4 : 1} draggable={!tool} onSelect={() => useSceneStore.getState().select(force.id)} onMove={(angleDeg, magnitude) => useSceneStore.getState().update(force.id, { angleDeg, magnitude })} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={force.id} x={pose.x} y={pose.y} active={enteringId === force.id}><AppliedForceElement force={force} scene={scene} tokens={tokens} selected={selectionId === force.id || lit === force.id} opacity={picking && lit !== force.id ? .4 : 1} draggable={!tool} onSelect={() => useSceneStore.getState().select(force.id)} onMove={(angleDeg, magnitude) => useSceneStore.getState().update(force.id, { angleDeg, magnitude })} /></ScaleInGroup>;
     })}
     {motionScene.ropes.map((rope) => {
       const path = ropePath(motionScene, rope), xs = path.filter((_, i) => i % 2 === 0), ys = path.filter((_, i) => i % 2 === 1);
       const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
-      return <ScaleInGroup cursor={tool ? cursor : "pointer"} idleCursor={tool ? "crosshair" : "default"} key={`rope-top-${rope.id}`} x={x} y={y} active={false}><RopeElement rope={rope} scene={motionScene} tokens={tokens} selected={selectionId === rope.id} invalid={mode === "build" && issue?.elementId === rope.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? rope.id : null)} onSelect={() => useSceneStore.getState().select(rope.id)} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={tool ? cursor : "pointer"} idleCursor={tool ? "crosshair" : "default"} key={`rope-top-${rope.id}`} x={x} y={y} active={false}><RopeElement rope={rope} scene={motionScene} tokens={tokens} selected={selectionId === rope.id || mode === "build" && lit === rope.id} invalid={mode === "build" && issue?.elementId === rope.id} opacity={picking && lit !== rope.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? rope.id : null)} onSelect={() => useSceneStore.getState().select(rope.id)} /></ScaleInGroup>;
     })}
     {analyzeLayer}
     {scene.surfaces.map((surface) => {

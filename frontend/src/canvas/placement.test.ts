@@ -17,14 +17,14 @@ it("uses the preview snap for block placement and the endpoint snap for pulleys"
 
 it("says why each tool can do nothing in a full or unfit scene", () => {
   const [flatPush, , inclineHanging, atwood] = presets;
-  expect(toolIssue(inclineHanging, "block")?.message).toBe("Use at most two blocks.");
+  expect(toolIssue(inclineHanging, "block")).toMatchObject({ message: "This scene already has two blocks, so delete one to add another.", elementId: inclineHanging.bodies[1].id });
   expect(createPlacement(inclineHanging, "block", { x: 0, y: 0 })).toBeNull();
-  expect(toolIssue(inclineHanging, "pulley")?.message).toBe("Use one pulley at most.");
+  expect(toolIssue(inclineHanging, "pulley")).toMatchObject({ message: "This scene already has its pulley, so delete it to place a new one.", elementId: inclineHanging.pulleys[0].id });
   expect(createPlacement(inclineHanging, "pulley", { x: 0, y: 0 })).toBeNull();
-  expect(toolIssue(inclineHanging, "rope")?.message).toBe("Use one rope at most.");
+  expect(toolIssue(inclineHanging, "rope")).toMatchObject({ message: "This scene already has its rope, so delete it to draw a new one.", elementId: inclineHanging.ropes[0].id });
   expect(toolIssue(inclineHanging, "applied")).toBeNull();
   expect(toolIssue(inclineHanging, "surface")).toBeNull();
-  expect(toolIssue(flatPush, "applied")?.message).toBe("Use one applied force at most.");
+  expect(toolIssue(flatPush, "applied")).toMatchObject({ message: "This scene already has its push, so delete it to add a new one.", elementId: flatPush.appliedForces[0].id });
   expect(toolIssue(atwood, "applied")?.message).toBe("Place the block on a surface.");
   expect(toolIssue({ ...flatPush, bodies: [], appliedForces: [] }, "applied")?.message).toBe("Attach the force to a block.");
   // One block and no pulley: the block is a valid first pick, then nothing else is.
