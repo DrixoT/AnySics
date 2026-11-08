@@ -146,9 +146,9 @@ describe("tension labels", () => {
   it("labels every tension arrow T and shows the value once, on the hanging block", () => {
     const scene = endSceneForAnswer(presets[2], incline), texts = layoutAnalyzeLabels(scene, incline, 1).map(({ text, bodyId }) => ({ text, bodyId }));
     expect(texts).toContainEqual({ text: "T", bodyId: "b1" });
-    expect(texts.filter(({ text }) => text.startsWith("T "))).toEqual([{ text: "T 20.7 N", bodyId: "b2" }]);
+    expect(texts.filter(({ text }) => text.startsWith("T "))).toEqual([{ text: "T = 20.7 N", bodyId: "b2" }]);
     const atwood = endSceneForAnswer(presets[3], answer(["b1", "b2"])), labels = layoutAnalyzeLabels(atwood, answer(["b1", "b2"]), 1);
     expect(labels.filter(({ text }) => text === "T")).toHaveLength(1);
-    expect(labels.filter(({ text }) => text === "T 23.5 N")).toHaveLength(1);
+    expect(labels.filter(({ text }) => text === "T = 23.5 N")).toHaveLength(1);
   });
 });

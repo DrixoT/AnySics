@@ -138,15 +138,16 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     if (Object.keys(next).some((key) => next[key as keyof Coach] !== coach[key as keyof Coach])) { setCoach(next); try { localStorage.setItem(COACH_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ } }
   }, [studentForces, checkState, feedbackFindingId, coach]);
   const agentForce = studentForces.find(({ id }) => id === agentForceId), agentLayout = agentForce && forceLayout(scene, agentForce, transform);
-  const firstBody = scene.bodies[0], firstPose = firstBody && bodyPose(scene, firstBody), firstScreen = firstPose && transform.worldToScreen(firstPose.x, firstPose.y);
   const busyLine = !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
+  // Every coach line sits beside the Check button, wrapping before the 16px gutter, so it never covers the scene.
+  const coachSpot: React.CSSProperties = { left: size.width / 2 + 44, bottom: 34, maxWidth: Math.min(416, size.width / 2 - 44 - 16) };
   const coachLine: { message: string; style: React.CSSProperties } | null = busyLine ? null
     : ringBodyId ? null
-    : !studentForces.length && !coach.added && firstScreen ? { message: "Tap a block to add a force.", style: { left: firstScreen.x + 48 * transform.scale, top: firstScreen.y - 64 * transform.scale } }
-    : agentLayout && agentForce?.angleDeg === 45 && !coach.aimed ? { message: "Drag the arrowhead or use arrow keys to aim it.", style: { left: size.width / 2 + 44, bottom: 34 } }
-    : agentLayout && !coach.agent ? { message: "Tap what exerts this force.", style: { left: size.width / 2 + 44, bottom: 34 } }
-    : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: { left: size.width / 2 + 44, bottom: 34 } }
-    : findings.length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: { left: size.width / 2 + 44, bottom: 34 } }
+    : !studentForces.length && !coach.added && scene.bodies.length ? { message: "Tap a block to add a force.", style: coachSpot }
+    : agentLayout && agentForce?.angleDeg === 45 && !coach.aimed ? { message: "Drag the arrowhead or use arrow keys to aim it.", style: coachSpot }
+    : agentLayout && !coach.agent ? { message: "Tap what exerts this force.", style: coachSpot }
+    : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: coachSpot }
+    : findings.length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: coachSpot }
     : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;

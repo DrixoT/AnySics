@@ -199,17 +199,17 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     return rect;
   };
   for (const { body, marker, along, side } of markers) {
-    const text = `a ${answer.acceleration.toFixed(2)} m/s²`;
+    const text = `a = ${answer.acceleration.toFixed(2)} m/s²`;
     labels.push({ ...place({ x: marker.x2, y: marker.y2 }, text, along, side, LABEL_CLEARANCE / scale), kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
   }
-  // Every tension arrow reads T; the value T … N shows once, on the first hanging block's arrow.
+  // Every tension arrow reads T; the value T = … N shows once, on the first hanging block's arrow.
   const segments = aiForceSegments(scene, answer, scale), tension = answer.tension != null && answer.tension > 0 ? answer.tension : null;
   const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
   for (const segment of segments) {
     const { force, end, direction } = segment;
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
     if (!symbol) continue;
-    const text = segment === valued ? `T ${tension!.toFixed(1)} N` : symbol;
+    const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
     labels.push({ ...place(end, text, direction, { x: -direction.y, y: direction.x }, 6 / scale), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   if (tension !== null && !valued && scene.ropes[0]) {
@@ -219,7 +219,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
       const dx = path[index + 2] - path[index], dy = path[index + 3] - path[index + 1], length = Math.hypot(dx, dy);
       if (length > longest.length) longest = { x: (path[index] + path[index + 2]) / 2, y: (path[index + 1] + path[index + 3]) / 2, dx, dy, length };
     }
-    const text = `T ${tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
+    const text = `T = ${tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
     labels.push({ ...place(longest, text, unit(-longest.dy, longest.dx), across, 8 / scale), kind: "tension", text, color: "force-tension" });
   }
   return labels;

@@ -30,6 +30,6 @@ export function GlyphRail() {
       if (!start || start.dragged && !useHistory.getState().gesture || value === "rope" || value === "applied" || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return;
       if (!start.dragged) { start.dragged = true; beginGesture(); setTool(value); }
       useSceneStore.getState().setRailDrag({ tool: value, x: event.clientX, y: event.clientY, pointerId: event.pointerId });
-    }} onPointerUp={() => { suppressClick.current = press.current?.dragged ?? false; press.current = null; }} onPointerCancel={() => { suppressClick.current = true; press.current = null; }} onClick={() => { if (!suppressClick.current) setTool(tool === value ? null : value); suppressClick.current = false; }}><Glyph className="h-7 w-7" /></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>)}
+    }} onPointerUp={() => { suppressClick.current = press.current?.dragged ?? false; press.current = null; }} onPointerCancel={() => { suppressClick.current = true; press.current = null; }} onClick={() => { if (!suppressClick.current) setTool(tool === value ? null : value); suppressClick.current = false; }}><Glyph className="h-7 w-7" /></Button></TooltipTrigger><TooltipContent side="right" sideOffset={8}>{label}</TooltipContent></Tooltip>)}
   </aside>;
 }

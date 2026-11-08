@@ -44,7 +44,7 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
     const start = bodyPose(origin, body), endBody = endScene.bodies.find(({ id }) => id === body.id)!;
     const end = bodyPose(endScene, endBody), shift = { x: end.x - start.x, y: end.y - start.y };
-    return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={.45} strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} cornerRadius={4} /></Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} cornerRadius={4} /></Group>, <Arrow key={`displacement-${body.id}`} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
+    return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={.45} strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} cornerRadius={4} /></Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} opacity={.4} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} cornerRadius={4} /></Group>, <Arrow key={`displacement-${body.id}`} opacity={.4} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
   }) : [];
   const color = (key: string) => tokens[key as keyof ThemeTokens] as string;
   const markers = labels.flatMap(({ marker, bodyId }) => {
@@ -61,8 +61,9 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
       <Text x={-28} y={-7} width={56} text={text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={fontSize} fill={tokens.ink} />
     </Group>;
   });
-  const shownDots = visibleDots(dots.filter((dot) => reduced || elapsed >= timing.motionStart + dot.progress * timing.motion), scene);
-  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{ghosts}{labels.map((label, index) => <Group key={`label-${label.kind}-${index}`} listening={false}>
+  // Reduced motion shows the whole equal-time record at once; while playing, dots under a moving block hide.
+  const shownDots = reduced ? dots : visibleDots(dots.filter((dot) => elapsed >= timing.motionStart + dot.progress * timing.motion), scene);
+  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{ghosts}{arrows}{markers}{labels.map((label, index) => <Group key={`label-${label.kind}-${index}`} listening={false}>
     {/* Panel knockout: no label is read through a ghost outline, a motion dot or a rope. */}
     <Rect x={label.x - 2 / scale} y={label.y - 1 / scale} width={label.width + 4 / scale} height={label.height + 2 / scale} cornerRadius={2 / scale} fill={tokens.panel} />
     <Text x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} />

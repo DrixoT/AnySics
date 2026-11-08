@@ -10,8 +10,9 @@ type Box = { x: number; y: number };
  * solid (and pulses once), because only the excess drives the motion.
  */
 /** F with a parallel mark drawn as two strokes: Geist Mono has no U+2225 glyph, and the fallback renders a single bar. */
+/** F with a subscript parallel mark: two 0.75px strokes, ~70% of the cap height, standing on the baseline. */
 function DriveSymbol() {
-  return <span className="inline-flex items-baseline">F<svg aria-hidden="true" width="6" height="9" viewBox="0 0 6 9" className="ml-px self-center"><path d="M1.5 0.5v8M4.5 0.5v8" stroke="currentColor" strokeWidth="1" /></svg></span>;
+  return <span className="whitespace-nowrap">F<svg aria-hidden="true" width="0.36em" height="0.5em" viewBox="0 0 4 6" className="ml-px inline align-baseline"><path d="M1 0v6M3 0v6" stroke="currentColor" strokeWidth="0.75" vectorEffect="non-scaling-stroke" /></svg></span>;
 }
 
 export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, gauge, hintAt, tokens, onHintMeasured }: {
@@ -50,7 +51,7 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
       </div>
       {friction > 0 && <span className="absolute top-[28px] -translate-x-1/2 font-mono text-[12px] leading-none" style={{ left: Math.max(12, Math.min(228, frictionWidth)), color: tokens.friction }}>μsN</span>}
       <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(230, driveWidth + 3), color: tokens.ink }}><DriveSymbol /></span>
-      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}><DriveSymbol /> {drive.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN {friction.toFixed(1)} N</span></div>}
+      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}><DriveSymbol /> = {drive.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN = {friction.toFixed(1)} N</span></div>}
     </div>
     {hint && <div ref={hintRef} className={`absolute ${hintAt.pointer === "right" ? "analyze-hint-right" : ""}`} style={{ left: hintAt.x, top: hintAt.y, width: 320, visibility: hintVisible ? "visible" : "hidden", pointerEvents: "none" }}>
       <Feedback issue={{ code: "analyze-hint", message: hint }} pointer={hintAt.pointer === "up" ? "up" : "left"} style={{ position: "relative", left: 0, top: 0, width: 320, maxWidth: "52ch", minWidth: 320 }} />
