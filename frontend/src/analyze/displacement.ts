@@ -5,6 +5,9 @@ import type { Body, Scene } from "../scene/types";
 let playfieldBottom = 680;
 export function setPlayfieldBottom(y: number) { playfieldBottom = y; }
 
+/** A moving body stops at least one block length short of its pulley, so the end pose never jams the block into the wheel. */
+export const PULLEY_GAP = BODY_SIZE;
+
 function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180;
   const dx = Math.cos(angle), dy = -Math.sin(angle), pose = bodyPose(scene, body);
@@ -16,13 +19,13 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
     const atPulley = scene.ropes.some((rope) => rope.pulleyId && (rope.fromBodyId === body.id || rope.toBodyId === body.id));
     if (atPulley && sign > 0) {
       const pulley = scene.pulleys.find((item) => item.id === scene.ropes.find((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id)?.pulleyId);
-      if (pulley) available = Math.max(0, available - pulleyRadius(scene, pulley) - 4);
+      if (pulley) available = Math.max(0, available - pulleyRadius(scene, pulley) - PULLEY_GAP);
     }
     return Math.max(0, available - BODY_SIZE / 2);
   }
   const rope = scene.ropes.find((item) => item.fromBodyId === body.id || item.toBodyId === body.id);
   const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
-  if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2));
+  if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + PULLEY_GAP + BODY_SIZE / 2));
   if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
   if (dy > 0) return Math.max(0, playfieldBottom - arrowBelow - BODY_SIZE / 2 - pose.y);
   return 220;

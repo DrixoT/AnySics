@@ -5,7 +5,7 @@ import { bodyPose, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, sceneAt, type LabelRect } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, sceneAt, surfaceBox, type LabelRect } from "./labels";
 
 /** Analyze playback plus the moving copy of the scene and where its gauge and hint sit. */
 export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene; mode: Mode; transform: StageTransform; size: { width: number; height: number } }) {
@@ -23,11 +23,11 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const anchor = body ? transform.worldToScreen(bodyPose(scene, body).x, lowest) : { x: size.width / 2, y: size.height / 2 };
     const toScreen = (rect: LabelRect) => ({ ...transform.worldToScreen(rect.x, rect.y), width: rect.width * transform.scale, height: rect.height * transform.scale });
     const toWorld = (rect: LabelRect) => ({ ...transform.screenToWorld(rect.x, rect.y), width: rect.width / transform.scale, height: rect.height / transform.scale });
-    // The hint avoids bodies and arrows at the start and end of the motion (not labels: they avoid the hint).
-    const avoid = answer ? [scene, endSceneForAnswer(scene, answer, transform.scale)].flatMap((item) => [
+    // The hint avoids surfaces with their hatching, and bodies and arrows at the start and end of the motion (not labels: they avoid the hint).
+    const avoid = answer ? [...scene.surfaces.map(surfaceBox), ...[scene, endSceneForAnswer(scene, answer, transform.scale)].flatMap((item) => [
       ...item.bodies.map((each) => bodyBox(item, each)),
       ...aiForceSegments(item, answer, transform.scale).map(({ start, end }) => ({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) })),
-    ]).map(toScreen) : [];
+    ])].map(toScreen) : [];
     const placement = gaugePlacement({ anchor, canvas: size, hint: hintSize, avoid });
     return { ...placement, overlayWorld: [placement.gauge, ...(answer?.hint ? [placement.hint] : [])].map(toWorld) };
   }, [scene, playback.answer, transform, size, hintSize]);

@@ -53,6 +53,14 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, scale, reduced, t
     const wing = (side: number) => [marker.x2 - Math.cos(angle + side * .5) * head, marker.y2 - Math.sin(angle + side * .5) * head];
     return [<Line key={`accel-${bodyId}`} points={[marker.x1, marker.y1, marker.x2, marker.y2]} stroke={tokens.accent} strokeWidth={2 / scale} dash={[5 / scale, 4 / scale]} lineCap="round" listening={false} />, <Line key={`accel-head-${bodyId}`} points={[...wing(-1), marker.x2, marker.y2, ...wing(1)]} stroke={tokens.accent} strokeWidth={2 / scale} lineCap="round" lineJoin="round" listening={false} />];
   });
+  // Arrow heads and AI markers can cross a block's mass text; a Panel knockout keeps it readable above them.
+  const masses = scene.bodies.map((body) => {
+    const pose = bodyPose(scene, body), text = `${body.mass.toFixed(1)} kg`, fontSize = Math.min(12, 84 / text.length), width = text.length * fontSize * .62 + 6;
+    return <Group key={`mass-${body.id}`} x={pose.x} y={pose.y} rotation={pose.rotationDeg} listening={false}>
+      <Rect x={-width / 2} y={-8} width={width} height={16} cornerRadius={2} fill={tokens.panel} />
+      <Text x={-28} y={-7} width={56} text={text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={fontSize} fill={tokens.ink} />
+    </Group>;
+  });
   const shownDots = visibleDots(dots.filter((dot) => reduced || elapsed >= timing.motionStart + dot.progress * timing.motion), scene);
-  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{labels.map((label, index) => <Text key={`label-${label.kind}-${index}`} x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} listening={false} />)}{ghosts}</>;
+  return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{arrows}{markers}{labels.map((label, index) => <Text key={`label-${label.kind}-${index}`} x={label.x} y={label.y} width={label.width} height={label.height} text={label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.color === "ink" ? tokens.ink : color(label.color)} listening={false} />)}{ghosts}{masses}</>;
 }

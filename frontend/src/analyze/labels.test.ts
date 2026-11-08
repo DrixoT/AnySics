@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "../scene/presets";
-import { bodyPose, ropePath } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, pulleyRadius, ropePath } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, forceChipRect, gaugePlacement, labelsNow, layoutAnalyzeLabels, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, forceChipRect, gaugePlacement, labelsNow, layoutAnalyzeLabels, sceneAt, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
 
 const answer = (bodyIds: string[]): Analysis => ({
   supported: true,
@@ -122,5 +122,33 @@ describe("force value chip", () => {
     const rect = forceChipRect(scene, origin, incline, 1, [], first.index, { width: 90, height: 28 }, canvas)!;
     expect(rect.x).toBeGreaterThanOrEqual(canvas.x);
     expect(rect.x + rect.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+  });
+});
+
+describe("end pose pulley clearance", () => {
+  it("stops the preset 3 incline block a block length short of the pulley, in every frame", () => {
+    const origin = presets[2], pulley = origin.pulleys[0], surface = origin.surfaces[0], radius = pulleyRadius(origin, pulley);
+    const slope = { x: Math.cos(surface.angleDeg * Math.PI / 180), y: -Math.sin(surface.angleDeg * Math.PI / 180) };
+    for (const progress of [0.5, 1]) {
+      const scene = sceneAt(origin, incline, progress), body = scene.bodies.find(({ id }) => id === "b1")!, pose = bodyPose(scene, body);
+      expect((pulley.x - pose.x) * slope.x + (pulley.y - pose.y) * slope.y - radius - BODY_SIZE / 2).toBeGreaterThanOrEqual(BODY_SIZE - 0.1); // the pulley sits within 0.1 of the slope's end
+    }
+  });
+
+  it("stops the rising Atwood block a block length below the pulley", () => {
+    const origin = presets[3], pulley = origin.pulleys[0], scene = endSceneForAnswer(origin, answer(["b1", "b2"]));
+    const rising = scene.bodies.find(({ id }) => id === "b1")!;
+    expect(bodyPose(scene, rising).y - BODY_SIZE / 2 - (pulley.y + pulleyRadius(origin, pulley))).toBeGreaterThanOrEqual(BODY_SIZE - 0.01);
+  });
+});
+
+describe("tension labels", () => {
+  it("labels every tension arrow T and shows the value once, on the hanging block", () => {
+    const scene = endSceneForAnswer(presets[2], incline), texts = layoutAnalyzeLabels(scene, incline, 1).map(({ text, bodyId }) => ({ text, bodyId }));
+    expect(texts).toContainEqual({ text: "T", bodyId: "b1" });
+    expect(texts.filter(({ text }) => text.startsWith("T "))).toEqual([{ text: "T 20.7 N", bodyId: "b2" }]);
+    const atwood = endSceneForAnswer(presets[3], answer(["b1", "b2"])), labels = layoutAnalyzeLabels(atwood, answer(["b1", "b2"]), 1);
+    expect(labels.filter(({ text }) => text === "T")).toHaveLength(1);
+    expect(labels.filter(({ text }) => text === "T 23.5 N")).toHaveLength(1);
   });
 });

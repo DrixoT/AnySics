@@ -1,5 +1,5 @@
 import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Scene } from "../scene/types";
+import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { displacementAt, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
@@ -35,6 +35,12 @@ export function bodyBox(scene: Scene, body: Body): LabelRect {
   const pose = bodyPose(scene, body), angle = pose.rotationDeg * Math.PI / 180;
   const extent = BODY_SIZE / 2 * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
   return { x: pose.x - extent, y: pose.y - extent, width: extent * 2, height: extent * 2 };
+}
+
+/** Axis-aligned box around a surface as drawn: the slope, its base and the hatching 10 units under the base. */
+export function surfaceBox(surface: Surface): LabelRect {
+  const end = surfaceEnd(surface), left = Math.min(surface.x, end.x) - 9, top = Math.min(surface.y, end.y);
+  return { x: left, y: top, width: Math.max(surface.x, end.x) - left, height: Math.max(surface.y, end.y) + 10 - top };
 }
 
 function pointSegmentDistance(point: Point, line: Segment) {
@@ -196,20 +202,24 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const text = `a ${answer.acceleration.toFixed(2)} m/s²`;
     labels.push({ ...place({ x: marker.x2, y: marker.y2 }, text, along, side, LABEL_CLEARANCE / scale), kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
   }
-  for (const { force, end, direction } of aiForceSegments(scene, answer, scale)) {
-    if (force.type === "tension" && answer.tension != null && answer.tension > 0) continue;
+  // Every tension arrow reads T; the value T … N shows once, on the first hanging block's arrow.
+  const segments = aiForceSegments(scene, answer, scale), tension = answer.tension != null && answer.tension > 0 ? answer.tension : null;
+  const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
+  for (const segment of segments) {
+    const { force, end, direction } = segment;
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
     if (!symbol) continue;
-    labels.push({ ...place(end, symbol, direction, { x: -direction.y, y: direction.x }, 6 / scale), kind: "force", text: symbol, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
+    const text = segment === valued ? `T ${tension!.toFixed(1)} N` : symbol;
+    labels.push({ ...place(end, text, direction, { x: -direction.y, y: direction.x }, 6 / scale), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
-  if (answer.tension != null && answer.tension > 0 && scene.ropes[0]) {
+  if (tension !== null && !valued && scene.ropes[0]) {
     const path = ropePath(scene, scene.ropes[0]);
     let longest = { x: path[0] ?? 0, y: path[1] ?? 0, dx: 1, dy: 0, length: 0 };
     for (let index = 0; index + 3 < path.length; index += 2) {
       const dx = path[index + 2] - path[index], dy = path[index + 3] - path[index + 1], length = Math.hypot(dx, dy);
       if (length > longest.length) longest = { x: (path[index] + path[index + 2]) / 2, y: (path[index + 1] + path[index + 3]) / 2, dx, dy, length };
     }
-    const text = `T ${answer.tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
+    const text = `T ${tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
     labels.push({ ...place(longest, text, unit(-longest.dy, longest.dx), across, 8 / scale), kind: "tension", text, color: "force-tension" });
   }
   return labels;
