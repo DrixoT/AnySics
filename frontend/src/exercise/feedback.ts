@@ -36,3 +36,16 @@ export function nextFeedbackStep(current: number, sameFlag: boolean, steps = 3) 
   if (current >= steps) return { active: false, step: 0 };
   return { active: true, step: current + 1 };
 }
+
+/**
+ * How strongly a student arrow draws. With a flag open, arrows it is not about dim to .4 and, at its overlay step,
+ * its block's arrows fade to .25 under the dashed reference. After a check nothing else dims, so ✓ arrows read as
+ * active; before one, a focused arrow dims the rest.
+ */
+export function arrowOpacity(force: StudentForce, { focusId, checked, flag, step }: { focusId: string | null; checked: boolean; flag?: FeedbackFlag; step: number }) {
+  if (flag && step >= 1) {
+    if (step === flag.steps && flag.findings[0].bodyId === force.bodyId) return .25;
+    return flag.findings.some((finding) => finding.studentForceId === force.id || (!finding.studentForceId && finding.bodyId === force.bodyId)) ? 1 : .4;
+  }
+  return !checked && focusId && focusId !== force.id ? .4 : 1;
+}

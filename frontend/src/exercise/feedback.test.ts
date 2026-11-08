@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, OVERLAY_LINE } from "./feedback";
+import { arrowOpacity, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -44,4 +44,22 @@ it("only rewards arrows without a finding, including unlinked findings of the sa
     { id: "gravity-B", bodyId: "B", type: "gravity", angleDeg: 270, exertedBy: "earth" },
   ];
   expect(correctForces(forces, [missing("normal"), { ...missing("gravity"), kind: "wrong_agent", studentForceId: "gravity" }])).toEqual([forces[2]]);
+});
+
+describe("arrow opacity", () => {
+  const gravity: StudentForce = { id: "g", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" };
+  const normal: StudentForce = { id: "n", bodyId: "A", type: "normal", angleDeg: 90, exertedBy: "surface" };
+  const finding: Finding = { kind: "misdirected", bodyId: "A", forceType: "normal", studentForceId: "n", expectedAngleDeg: 120, expectedMagnitude: null, question: "q", explanation: "e" };
+  const [flag] = feedbackFlags([finding]);
+
+  it("keeps every arrow at full strength after a check, even with a focused arrow", () => {
+    expect(arrowOpacity(gravity, { focusId: "n", checked: true, step: 0 })).toBe(1);
+    expect(arrowOpacity(gravity, { focusId: "n", checked: false, step: 0 })).toBe(.4);
+  });
+
+  it("dims only the arrows an open flag is not about, and fades its block's arrows at the overlay step", () => {
+    expect(arrowOpacity(gravity, { focusId: null, checked: true, flag, step: 1 })).toBe(.4);
+    expect(arrowOpacity(normal, { focusId: null, checked: true, flag, step: 1 })).toBe(1);
+    expect(arrowOpacity(gravity, { focusId: null, checked: true, flag, step: flag.steps })).toBe(.25);
+  });
 });

@@ -14,9 +14,9 @@ import { BODY_SIZE, bodyPose, forceEdgePoint, ropePath, surfaceEnd } from "../sc
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
-import { correctForces, feedbackFlags } from "./feedback";
+import { arrowOpacity, correctForces, feedbackFlags } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
-import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 
@@ -53,11 +53,13 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
 }) {
   const forces = useSceneStoreForces();
   const highlightedAgent = useSceneStore((state) => state.selectionId);
+  const checked = useSceneStore((state) => state.checkState) === "done";
   const surface = agentForceId && scene.surfaces.find(({ id }) => id === highlightedAgent);
   const ropes = agentForceId ? scene.ropes.filter(({ id }) => id === highlightedAgent) : [];
   const flag = feedbackFlags(findings).find(({ key }) => key === feedbackFindingId);
   const overlayBody = flag && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
   const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
+  const matched = overlayBody && reference ? referenceMatches(correctForces(forces, findings), reference, overlayBody) : null;
   return <>
     {surface && <Line points={[surface.x, surface.y, ...Object.values(surfaceEnd(surface))]} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />}
     {ropes.map((rope) => <Line key={rope.id} points={ropePath(scene, rope)} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />)}
@@ -66,7 +68,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
       if (!layout) return null;
       const selected = item.id === selectedStudentForceId, focusId = agentForceId ?? selectedStudentForceId;
       return <Group key={item.id} onMouseDown={(event) => { event.cancelBubble = true; onSelectForce(item.id); }} onTap={(event) => { event.cancelBubble = true; onSelectForce(item.id); }}>
-        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={overlayBody === item.bodyId ? .25 : focusId && focusId !== item.id ? .4 : 1} hideSymbol={!!crowded?.has(item.id)} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
+        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={arrowOpacity(item, { focusId, checked, flag, step: feedbackStep })} hideSymbol={!!crowded?.has(item.id)} hideHead={!!matched?.has(item.id)} knockout={tokens.panel} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
       </Group>;
     })}
     {overlayBody && reference && <ReferenceOverlay key={feedbackFindingId} scene={scene} reference={reference} bodyId={overlayBody} transform={transform} tokens={tokens} />}
@@ -79,7 +81,7 @@ function ReferenceOverlay({ scene, reference, bodyId, transform, tokens }: { sce
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => reduced ? undefined : start(400 + Math.max(0, forces.length - 1) * 80, setElapsed), [reduced, forces.length]);
   return referenceArrows(scene, reference, bodyId, transform.scale).map(({ force, start: edge, length, labelOffset }, index) => {
-    return <ForceArrow key={`${force.type}-${index}`} x={edge.x} y={edge.y} angleDeg={force.angleDeg} length={length} labelOffset={labelOffset} color={forceColor(force.type, tokens)} symbol={forceSymbol(force.type)} dashed opacity={.9} progress={reduced ? 1 : easeOutExpo((elapsed - index * 80) / 400)} selectable={false} />;
+    return <ForceArrow key={`${force.type}-${index}`} x={edge.x} y={edge.y} angleDeg={force.angleDeg} length={length} labelOffset={labelOffset} color={forceColor(force.type, tokens)} symbol={forceSymbol(force.type)} knockout={tokens.panel} dashed opacity={.9} progress={reduced ? 1 : easeOutExpo((elapsed - index * 80) / 400)} selectable={false} />;
   });
 }
 

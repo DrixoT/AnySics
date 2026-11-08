@@ -114,3 +114,9 @@ export function crowdedStudentSymbols(scene: Scene, students: StudentForce[], re
     return references.some((other) => rectDistance(box, other) * scale < 12);
   }).map(({ id }) => id));
 }
+
+/** ✓ student arrows on `bodyId` that a reference arrow repeats (same type, within 10°): at the overlay step the reference head and label read alone. */
+export function referenceMatches(correct: StudentForce[], reference: Analysis, bodyId: string) {
+  const turn = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  return new Set(correct.filter((force) => force.bodyId === bodyId && reference.forces.some((other) => other.bodyId === bodyId && other.type === force.type && turn(other.angleDeg, force.angleDeg) <= 10)).map(({ id }) => id));
+}
