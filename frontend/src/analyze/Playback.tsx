@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, Play } from "@phosphor-icons/react";
-import { analyze, ApiError } from "./api";
+import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
@@ -56,7 +56,7 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
       setAnswer(result.answer); play(result.answer);
     } catch (cause) {
       if (id !== runId.current) return;
-      setError(cause instanceof ApiError ? cause.detail : cause instanceof Error ? cause.message : "Request failed"); setStatus("error");
+      setError(friendlyError(cause)); setStatus("error");
     }
   }, [mode, play, scene, status]);
   const replay = useCallback(() => { if (answer?.supported) play(answer); }, [answer, play]);

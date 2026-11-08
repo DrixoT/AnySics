@@ -96,7 +96,10 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
       return body ? [{ body }] : [];
     })) {
       const pose = bodyPose(scene, body), width = 128 / scale, height = 18 / scale;
-      const candidates = labelCandidates(pose.x + 42 / scale, pose.y - 34 / scale, width, height, { x: 1, y: -1 });
+      const motion = answer.motion.find(({ bodyId }) => bodyId === body.id)!;
+      const radians = -motion.directionDeg * Math.PI / 180;
+      const marker = { x: pose.x - Math.sin(radians) * 38 / scale + Math.cos(radians) * 30 / scale, y: pose.y + Math.cos(radians) * 38 / scale + Math.sin(radians) * 30 / scale };
+      const candidates = labelCandidates(marker.x + 8 / scale, marker.y - 8 / scale, width, height, { x: Math.cos(radians), y: Math.sin(radians) });
       const rect = placeLabel(candidates, occupied);
       occupied.push(rect);
       labels.push({ ...rect, kind: "acceleration", text: `a ${answer.acceleration.toFixed(2)} m/s²`, bodyId: body.id, color: "ink" });

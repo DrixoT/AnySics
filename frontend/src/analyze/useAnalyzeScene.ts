@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Mode } from "../scene/store";
 import type { Body, Scene } from "../scene/types";
-import { sceneBounds, slopeUnit } from "../scene/geometry";
+import { bodyPose, sceneBounds, slopeUnit, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats } from "./beats";
@@ -54,6 +54,13 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const bottomRightWorld = transform.screenToWorld(placement.left + overlaySize.width, placement.top + overlaySize.height);
     return { ...placement, endScene, overlayWorld: [{ x: topLeftWorld.x, y: topLeftWorld.y, width: bottomRightWorld.x - topLeftWorld.x, height: bottomRightWorld.y - topLeftWorld.y }] };
   }, [scene, playback.answer, transform, size, overlaySize]);
+  const gaugeLayout = useMemo(() => {
+    const body = scene.bodies.find(({ id }) => id === playback.answer?.motion[0]?.bodyId) ?? scene.bodies[0];
+    if (!body) return analyzeLayout;
+    const lowest = scene.surfaces.length ? Math.max(...scene.surfaces.flatMap((item) => [item.y, surfaceEnd(item).y])) + 18 : bodyPose(scene, body).y + 46;
+    const anchor = transform.worldToScreen(bodyPose(scene, body).x, lowest);
+    return { ...analyzeLayout, left: Math.max(8, Math.min(size.width - 248, anchor.x - 120)), top: Math.min(size.height - 100, anchor.y) };
+  }, [scene, playback.answer, analyzeLayout, transform, size]);
   const onOverlayMeasured = useCallback((measured: { width: number; height: number }) => {
     setOverlaySize((current) => current.width === measured.width && current.height === measured.height ? current : measured);
   }, []);
@@ -63,7 +70,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     if (editHintTimer.current) clearTimeout(editHintTimer.current);
     editHintTimer.current = setTimeout(() => setEditHint(null), 2500);
   };
-  return { playback, timing, barStart, moving, analysisScene, analyzeLayout, onOverlayMeasured, editHint, showEditHint };
+  return { playback, timing, barStart, moving, analysisScene, analyzeLayout, gaugeLayout, onOverlayMeasured, editHint, showEditHint, scene, transform };
 }
 
 export type AnalyzeScene = ReturnType<typeof useAnalyzeScene>;
