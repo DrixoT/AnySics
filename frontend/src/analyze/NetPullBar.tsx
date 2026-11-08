@@ -1,44 +1,53 @@
 import { LockSimple } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { Feedback } from "../canvas/Feedback";
 
-export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, style, tokens, onMeasured }: {
+type Box = { x: number; y: number };
+
+/**
+ * Drive F against the friction capacity f. The part of F inside the hatched capacity is faint; only the
+ * excess beyond the tick is solid (and pulses once), because only the excess drives the motion.
+ */
+export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, gauge, hintAt, tokens, onHintMeasured }: {
   drive: number;
   friction: number;
   regime: "static" | "moving";
   progress: number;
   hint?: string;
   hintVisible?: boolean;
-  style: CSSProperties;
+  gauge: Box;
+  hintAt: Box & { pointer: "up" | "left" | "right" };
   tokens: { friction: string; applied: string; ink: string };
-  onMeasured: (size: { width: number; height: number }) => void;
+  onHintMeasured: (size: { width: number; height: number }) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
   const [showValues, setShowValues] = useState(false);
   useEffect(() => {
-    const element = ref.current;
+    const element = hintRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => onMeasured({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    const observer = new ResizeObserver(([entry]) => onHintMeasured({ width: entry.contentRect.width, height: entry.contentRect.height }));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [onMeasured]);
+  }, [onHintMeasured, hint]);
   const fill = Math.max(0, Math.min(1, progress));
   const scale = Math.max(drive, friction, 0.0001), frictionWidth = friction > 0 ? 240 * friction / scale : 0;
   const driveWidth = 240 * drive / scale * fill;
-  const excessWidth = Math.max(0, driveWidth - frictionWidth);
-  const pulse = regime === "moving" && excessWidth > 0 && progress >= 1;
-  return <div ref={ref} tabIndex={0} role="button" aria-label={`Net force gauge, f ${friction.toFixed(1)} N, F ${drive.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ ...style, width: 248 }}>
-    <div className="relative mt-4 h-[10px] w-[240px] overflow-visible rounded-[5px] border border-hairline bg-paper">
-      <div className="absolute inset-y-[1px] left-0" style={{ width: frictionWidth, background: `repeating-linear-gradient(135deg, ${tokens.friction}, ${tokens.friction} 2px, transparent 2px, transparent 5px)` }} />
-      <div className="absolute inset-y-0 left-0 rounded-[4px]" style={{ width: driveWidth, background: tokens.applied }} />
-      {pulse && <div className="absolute inset-y-0 rounded-r-[4px] analyze-excess" style={{ left: frictionWidth, width: excessWidth, background: tokens.applied }} />}
-      {friction > 0 && <span aria-hidden="true" className="absolute -top-[4px] h-[18px] w-px bg-force-friction" style={{ left: frictionWidth }} />}
-      {regime === "static" && <span aria-hidden="true" className="absolute -top-[38px] z-10 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-[3px] border border-hairline bg-panel" style={{ left: `${Math.min(240, driveWidth)}px`, color: tokens.ink }}><LockSimple size={14} weight="regular" /></span>}
+  const insideWidth = Math.min(driveWidth, frictionWidth), excessWidth = Math.max(0, driveWidth - frictionWidth);
+  return <>
+    <div tabIndex={0} role="button" aria-label={`Net force gauge, f ${friction.toFixed(1)} N, F ${drive.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ left: gauge.x, top: gauge.y, width: 248 }}>
+      <div className="relative mt-4 h-[10px] w-[240px] overflow-visible rounded-[5px] border border-hairline bg-paper">
+        <div className="absolute inset-y-[1px] left-0" style={{ width: frictionWidth, background: `repeating-linear-gradient(135deg, ${tokens.friction}, ${tokens.friction} 2px, transparent 2px, transparent 5px)` }} />
+        <div className="absolute inset-y-0 left-0 rounded-l-[4px]" style={{ width: insideWidth, background: tokens.applied, opacity: 0.45 }} />
+        {excessWidth > 0 && <div className={`absolute inset-y-0 rounded-r-[4px] ${progress >= 1 ? "analyze-excess" : ""}`} style={{ left: frictionWidth, width: excessWidth, background: tokens.applied }} />}
+        {friction > 0 && <span aria-hidden="true" className="absolute -top-[4px] h-[18px] w-px bg-force-friction" style={{ left: frictionWidth }} />}
+        {regime === "static" && <span aria-hidden="true" className="absolute -top-[38px] z-10 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-[3px] border border-hairline bg-panel" style={{ left: frictionWidth, color: tokens.ink }}><LockSimple size={14} weight="regular" /></span>}
+      </div>
+      {friction > 0 && <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(232, frictionWidth + 3), color: tokens.friction }}>f</span>}
+      <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(232, driveWidth + 3), color: tokens.applied }}>F</span>
+      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.friction }}>f {friction.toFixed(1)} N</span><span style={{ color: tokens.applied }}>F {drive.toFixed(1)} N</span></div>}
     </div>
-    {friction > 0 && <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(232, frictionWidth + 3), color: tokens.friction }}>f</span>}
-    <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(232, driveWidth + 3), color: tokens.applied }}>F</span>
-    {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.friction }}>f {friction.toFixed(1)} N</span><span style={{ color: tokens.applied }}>F {drive.toFixed(1)} N</span></div>}
-    {hint && <div style={{ visibility: hintVisible ? "visible" : "hidden", marginTop: 24, pointerEvents: "none" }}><Feedback issue={{ code: "analyze-hint", message: hint }} pointer="up" style={{ position: "relative", left: 0, top: 0, width: 320, maxWidth: "52ch", minWidth: 320 }} /></div>}
-  </div>;
+    {hint && <div ref={hintRef} className={`absolute ${hintAt.pointer === "right" ? "analyze-hint-right" : ""}`} style={{ left: hintAt.x, top: hintAt.y, width: 320, visibility: hintVisible ? "visible" : "hidden", pointerEvents: "none" }}>
+      <Feedback issue={{ code: "analyze-hint", message: hint }} pointer={hintAt.pointer === "up" ? "up" : "left"} style={{ position: "relative", left: 0, top: 0, width: 320, maxWidth: "52ch", minWidth: 320 }} />
+    </div>}
+  </>;
 }

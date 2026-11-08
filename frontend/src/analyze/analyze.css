@@ -15,3 +15,9 @@
   .analyze-pending-diamond { animation: none; opacity: 1; }
   .analyze-excess { animation: none !important; }
 }
+/* Hint to the left of the gauge: pointer on its right edge. */
+.analyze-hint-right .feedback-popover { transform-origin: 100% 22px; }
+.analyze-hint-right .feedback-popover::before { left: auto; right: -5px; border: 0; border-top: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }
+/* Force value chip by an AI arrow head. */
+.analyze-chip { box-shadow: 0 4px 14px color-mix(in srgb, var(--ink) 12%, transparent); animation: ui-state-open var(--dur-ui) var(--ease-out-expo); }
+@media (prefers-reduced-motion: reduce) { .analyze-chip { animation: none; } }
