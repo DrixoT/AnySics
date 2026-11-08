@@ -7,7 +7,7 @@ import { SquaresFour } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Stage as KonvaStage, Layer, Group } from "react-konva";
 import { useThemeTokens } from "../theme";
-import { SceneDrawing } from "../canvas/Stage";
+import { SceneDrawing } from "../canvas/SceneDrawing";
 import { sceneBounds } from "../scene/geometry";
 
 function SceneSketch({ scene }: { scene: Scene }) {
