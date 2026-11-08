@@ -14,7 +14,7 @@ import { RopeElement } from "./elements/Rope";
 import { AppliedForceElement } from "./elements/AppliedForce";
 import type { StageTransform } from "./camera";
 import { beginGesture, endGesture, useHistory } from "../scene/history";
-import { createPlacement } from "./placement";
+import { canPush as canPushIn, createPlacement } from "./placement";
 import { validRopePick } from "./ropeBuilder";
 import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
@@ -46,7 +46,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const gravityAt = transform.screenToWorld(24, size.height - 37);
   const picking = mode === "build" && (tool === "rope" || tool === "applied");
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" ? "pointer" : tool ? "crosshair" : "grab";
-  const canPush = (body: Scene["bodies"][number]) => body.surfaceId !== null && scene.appliedForces.length === 0;
+  const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
   const dragSnap = draggedBody && !draggedBody.surfaceId ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
   const placement = preview && mode === "build" ? createPlacement(scene, tool, preview) : null;
@@ -86,7 +86,9 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {placement?.kind === "body" && <BlockElement body={placement.element} scene={scene} tokens={tokens} preview />}
     {placement?.kind === "surface" && <SurfaceElement surface={placement.element} tokens={tokens} preview />}
     {placement?.kind === "pulley" && <PulleyElement pulley={placement.element} scene={scene} tokens={tokens} preview />}
-    {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={tokens["force-applied"]} fill={tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
+    {preview && mode === "build" && build.blocked && tool === "block" && <BlockElement body={{ id: "ghost", label: "A", mass: 2, surfaceId: null, s: 0, ...preview }} scene={scene} tokens={tokens} preview invalid />}
+    {preview && mode === "build" && build.blocked && tool === "pulley" && <PulleyElement pulley={{ id: "ghost", ...preview }} scene={scene} tokens={tokens} preview invalid />}
+    {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={build.blocked ? tokens.signal : tokens["force-applied"]} fill={build.blocked ? tokens.signal : tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {tool === "rope" && ropePicks.length > 0 && <Line points={[...ropeDraftStart(scene, ropePicks), ...(preview ? [preview.x, preview.y] : [])]} stroke={tokens.accent} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {forceStart && preview && (() => {
       const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg);

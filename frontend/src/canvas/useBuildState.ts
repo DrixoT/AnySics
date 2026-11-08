@@ -9,7 +9,7 @@ import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget } from 
 import { validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
-import { createPlacement } from "./placement";
+import { createPlacement, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 import type { StageTransform } from "./camera";
 
@@ -89,12 +89,19 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const store = useSceneStore.getState(), activeTool = store.tool;
     if (!activeTool) { store.select(null); return; }
     const result = createPlacement(store.scene, activeTool, point);
-    if (!result) { if (activeTool === "block") setLiveIssue(validate({ ...scene, bodies: [...scene.bodies, {} as Body] })[0]); return; }
+    if (!result) return; // toolIssue's line already says why.
     store.add(result.kind, result.element);
   };
 
-  const issues = validate(scene), issue = liveIssue ?? issues[0] ?? null;
-  const anchor = issue ? (issue.elementId ? poseCenter(scene, issue.elementId) : { x: 550, y: 56 }) : poseCenter(scene, selectionId);
+  const clientPoint = (x: number, y: number) => {
+    const rect = hostRef.current?.getBoundingClientRect();
+    return rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom ? transform.screenToWorld(x - rect.left, y - rect.top) : null;
+  };
+  const preview = railDrag ? clientPoint(railDrag.x, railDrag.y) : pointerPreview;
+  // The active tool's "why not" line wins over scene issues: it explains the dimmed targets or the Signal ghost.
+  const blocked = mode === "build" && tool ? toolIssue(scene, tool, ropePicks) : null;
+  const issues = validate(scene), issue = liveIssue ?? blocked ?? issues[0] ?? null;
+  const anchor = issue ? (issue.elementId ? poseCenter(scene, issue.elementId) : preview ?? { x: 550, y: 56 }) : poseCenter(scene, selectionId);
   const selectedPose = poseCenter(scene, selectionId);
   const screenAnchor = transform.worldToScreen(anchor.x, anchor.y), screenSelected = transform.worldToScreen(selectedPose.x, selectedPose.y);
   const chips = scrubberSpecs(scene, selectionId);
@@ -117,11 +124,6 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const onMove = () => { const point = worldPointer(); if (tool) setPreview(point); };
   const clearPreview = () => setPreview(null);
 
-  const clientPoint = (x: number, y: number) => {
-    const rect = hostRef.current?.getBoundingClientRect();
-    return rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom ? transform.screenToWorld(x - rect.left, y - rect.top) : null;
-  };
-  const preview = railDrag ? clientPoint(railDrag.x, railDrag.y) : pointerPreview;
   // Kept for Stage's existing props; pointer events handle placement.
   const onDragOver = () => {};
   const onDrop = () => {};
@@ -136,7 +138,8 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
       const store = useSceneStore.getState(), drag = store.railDrag;
       if (!drag || drag.pointerId !== event.pointerId) return;
       const point = clientPoint(event.clientX, event.clientY);
-      if (point && store.mode === "build") place(point);
+      // An invalid drop places nothing; the line already said why while dragging.
+      if (point && store.mode === "build" && !toolIssue(store.scene, drag.tool)) place(point);
       store.setRailDrag(null); store.setTool(null); setPreview(null); endGesture();
     };
     const cancel = () => { endGesture(); stopDragging(); useSceneStore.getState().setRailDrag(null); useSceneStore.getState().setTool(null); setDraggedBodyId(null); setForceStart(null); setPreview(null); };
@@ -175,7 +178,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
 
   return {
     tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
-    issue, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
+    issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
   };
 }
 

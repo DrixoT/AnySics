@@ -19,7 +19,7 @@ const messages = {
 
 type IssueCode = keyof typeof messages;
 
-function issue(code: IssueCode, elementId?: string): ValidationIssue {
+export function issue(code: IssueCode, elementId?: string): ValidationIssue {
   return elementId === undefined
     ? { code, message: messages[code] }
     : { code, message: messages[code], elementId };

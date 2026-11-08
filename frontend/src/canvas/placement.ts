@@ -1,11 +1,38 @@
 import { snapTarget, surfaceEnd } from "../scene/geometry";
-import type { Body, Scene, Surface } from "../scene/types";
+import type { Body, Scene, Surface, ValidationIssue } from "../scene/types";
 import type { Tool } from "../scene/store";
+import { issue } from "../scene/validate";
+import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
+
+/** A block can take the push only while it sits on a surface and the scene has no push yet. */
+export const canPush = (scene: Scene, body: Body) => body.surfaceId !== null && scene.appliedForces.length === 0;
+
+/** Why the active tool can do nothing here (a full scene, or no element it may pick), or null when it can act. */
+export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []): ValidationIssue | null {
+  if (tool === "block") return scene.bodies.length >= 2 ? issue("too_many_bodies") : null;
+  if (tool === "pulley") return scene.pulleys.length >= 1 ? issue("too_many_pulleys") : null;
+  if (tool === "applied") {
+    if (scene.appliedForces.length) return issue("too_many_forces");
+    if (!scene.bodies.length) return issue("force_unknown_body");
+    return scene.bodies.some((body) => canPush(scene, body)) ? null : issue("unknown_surface");
+  }
+  if (tool !== "rope") return null;
+  if (scene.ropes.length) return issue("too_many_ropes");
+  const picked = new Set(ropePicks.map(({ id }) => id));
+  const candidates: RopePick[] = [...scene.bodies.map(({ id }) => ({ kind: "body" as const, id })), ...scene.pulleys.map(({ id }) => ({ kind: "pulley" as const, id }))].filter(({ id }) => !picked.has(id));
+  let first: ValidationIssue | undefined;
+  for (const candidate of candidates) {
+    const next = nextRopePicks(ropePicks, candidate), reason = next.issue ?? (next.rope && buildRope(scene, next.rope).issue);
+    if (!reason) return null;
+    first ??= { code: reason.code, message: reason.message };
+  }
+  return first ?? issue("rope_unknown_ref");
+}
 
 export function createPlacement(scene: Scene, tool: Tool, point: { x: number; y: number }) {
   const makeId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  if (toolIssue(scene, tool)) return null;
   if (tool === "block") {
-    if (scene.bodies.length >= 2) return null;
     const surface = snapTarget(scene, point);
     const body: Body = { id: makeId("b"), label: scene.bodies.some((item) => item.label === "A") ? "B" : "A", mass: 2, surfaceId: surface?.surfaceId ?? null, s: surface?.s ?? 0, x: point.x, y: point.y };
     return { kind: "body" as const, element: body };
