@@ -19,7 +19,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
   const travel = useMemo(() => playback.answer ? travelTime(scene, playback.answer, transform.scale) : 0, [scene, playback.answer, transform, size]);
   const timing = playback.answer ? beats(playback.answer, travel) : null;
   const barStart = timing?.barStart ?? 0, movementStart = timing?.motionStart ?? 0;
-  const moving = playback.status === "playing" || playback.status === "done";
+  const moving = playback.status === "playing" || playback.status === "paused" || playback.status === "done";
   /** Seconds into the motion: the one clock the bodies, the thumb and both graph cursors read. */
   const t = Math.max(0, Math.min(travel, (playback.elapsed - movementStart) / 1000));
   const analysisScene = useMemo(() => playback.answer && t ? sceneAt(scene, playback.answer, progressAt(t), transform.scale) : scene, [scene, playback.answer, t, transform.scale]);
