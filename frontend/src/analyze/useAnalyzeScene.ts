@@ -57,7 +57,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     // Labels keep clear of the gauge, its hint and the band, and 8px inside the canvas edges.
     const far = 5000, edges = [{ x: -far, y: -far, width: far + 8, height: size.height + 2 * far }, { x: size.width - 8, y: -far, width: far, height: size.height + 2 * far }, { x: -far, y: -far, width: size.width + 2 * far, height: far + 8 }, { x: -far, y: band.y, width: size.width + 2 * far, height: far }];
     const layout = (placed: ReturnType<typeof gaugePlacement>) => {
-      const overlay = [placed.gauge, ...(answer?.hint ? [placed.hint] : []), ...edges].map(toWorld);
+      const gaugeKeepOut = { x: placed.gauge.x - 16, y: placed.gauge.y - 16, width: placed.gauge.width + 32, height: placed.gauge.height + 32 };
+      const overlay = [gaugeKeepOut, ...(answer?.hint ? [placed.hint] : []), ...edges].map(toWorld);
       // Each label as the box it sweeps from t = 0 to the end, since labels ride along with their body.
       const boxes = answer ? (() => {
         const first = labelsNow(scene, scene, answer, settled.scale, overlay), last = labelsNow(endScene, scene, answer, settled.scale, overlay);
