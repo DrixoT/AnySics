@@ -12,7 +12,9 @@ import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
 import { aiForceSegments, endSceneForAnswer, labelsNow, LINE_SAMPLE, type LabelRect } from "./labels";
 import { motionDiagram, visibleDots } from "./motionDiagram";
-import { kinematics, roundTime } from "./timeline";
+import { laneSpeedAt, motionAt, roundTime } from "./timeline";
+import { answerAt, springForcesAt, springRun } from "./oscillation";
+import { signed } from "../scene/geometry";
 
 export function analyzeLiveText(answer: Analysis) {
   return answer.regime === "static" ? "a 0 m/s²" : `a ${answer.acceleration.toFixed(2)} m/s²${answer.tension == null ? "" : ` T ${answer.tension.toFixed(1)} N`}`;
@@ -29,8 +31,13 @@ function setCursor(event: Konva.KonvaEventObject<Event>, cursor: string) {
 
 export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; time?: number; travel?: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
   const timing = beats(answer, travel), order = [...new Set(answer.forces.map(({ bodyId }) => bodyId))];
-  const t = time ?? Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = kinematics(answer.acceleration, roundTime(t)).v;
-  const arrows = aiForceSegments(scene, answer, scale).map(({ index, force, start, end, length }) => {
+  const t = time ?? Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = motionAt(origin, answer, roundTime(t)).v;
+  // The `v` arrow's length is v over the run's top speed: v = a·t for a run from rest, a swing that flips for a spring.
+  const topSpeed = useMemo(() => Math.max(1e-9, ...Array.from({ length: 97 }, (_, index) => Math.abs(laneSpeedAt(origin, answer, travel * index / 96)))), [origin, answer, travel]);
+  // A spring run's forces and `a` are drawn as they are at t; any other answer's are its own.
+  const run = useMemo(() => springRun(origin, answer), [origin, answer]), live = run && springForcesAt(run, answer, t), shown = answerAt(origin, answer, t);
+  // Longest first, so a shorter arrow on the same line (friction along the spring force) stays visible on top.
+  const arrows = aiForceSegments(scene, shown, scale).sort((first, second) => second.length - first.length).map(({ index, force, start, end, length }) => {
     const bodyIndex = Math.max(0, order.indexOf(force.bodyId)), progress = reduced ? 1 : easeOutExpo((elapsed - bodyIndex * timing.stagger) / timing.arrows);
     const open = (event: Konva.KonvaEventObject<Event>) => { event.cancelBubble = true; useForceChip.setState({ index }); };
     return <Group key={`ai-${force.bodyId}-${force.type}-${index}`}>
@@ -40,8 +47,8 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
   });
   const endScene = endSceneForAnswer(origin, answer, scale);
   const dots = useMemo(() => motionDiagram(origin, answer, scale, travel), [origin, answer, scale, travel]);
-  // Labels and `a` markers are laid out on the final frame, then ride along with their body.
-  const labels = labelsNow(scene, origin, answer, scale, overlay);
+  // Labels and `a` markers are laid out on the final frame, then ride along with their body (a spring run's, on the frame at t).
+  const labels = labelsNow(scene, origin, answer, scale, overlay, t);
   // The start ghost marks where the run began from the moment it begins, so a scrubbed frame matches the played one.
   const ghosts = (reduced || (timing.motion > 0 && elapsed >= timing.motionStart)) ? answer.motion.flatMap((motion) => {
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
@@ -50,8 +57,10 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
     return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={.45} strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} cornerRadius={4} /></Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} opacity={.4} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} cornerRadius={4} /></Group>, <Arrow key={`displacement-${body.id}`} opacity={.4} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
   }) : [];
   const color = (key: string) => tokens[key as keyof ThemeTokens] as string;
-  const markers = labels.flatMap(({ marker, bodyId }) => {
-    if (!marker) return [];
+  const markers = labels.flatMap(({ marker: lane, bodyId }) => {
+    // A spring's `a` turns round with the swing and is gone at rest.
+    if (!lane || live?.resting) return [];
+    const marker = live && live.a * run.direction < 0 ? { x1: lane.x2, y1: lane.y2, x2: lane.x1, y2: lane.y1 } : lane;
     const angle = Math.atan2(marker.y2 - marker.y1, marker.x2 - marker.x1), head = 8 / scale;
     const wing = (side: number) => [marker.x2 - Math.cos(angle + side * .5) * head, marker.y2 - Math.sin(angle + side * .5) * head];
     return [<Line key={`accel-${bodyId}`} points={[marker.x1, marker.y1, marker.x2, marker.y2]} stroke={tokens.accent} strokeWidth={2 / scale} dash={[5 / scale, 4 / scale]} lineCap="round" listening={false} />, <Line key={`accel-head-${bodyId}`} points={[...wing(-1), marker.x2, marker.y2, ...wing(1)]} stroke={tokens.accent} strokeWidth={2 / scale} lineCap="round" lineJoin="round" listening={false} />];
@@ -59,10 +68,12 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
   // `v` grows along its lane in proportion to v = a·t, reaching the lane's full length at the end of the run:
   // solid with a filled head, where the `a` marker beside it is dashed with an open head.
   const velocities = travel > 0 ? labels.flatMap(({ vector, bodyId }) => {
-    const reach = t / travel;
-    if (!vector || reach <= 0) return [];
-    const head = { x: vector.x1 + (vector.x2 - vector.x1) * reach, y: vector.y1 + (vector.y2 - vector.y1) * reach }, tip = Math.min(9, Math.hypot(head.x - vector.x1, head.y - vector.y1) * scale * .6) / scale;
-    return [<Arrow key={`velocity-${bodyId}`} points={[vector.x1, vector.y1, head.x, head.y]} stroke={tokens.accent} fill={tokens.accent} strokeWidth={2.5 / scale} pointerLength={tip} pointerWidth={tip} lineCap="round" listening={false} />];
+    const reach = Math.max(-1, Math.min(1, laneSpeedAt(origin, answer, t) / topSpeed));
+    if (!vector || Math.abs(reach) < 1e-3) return [];
+    // Backwards (a spring swinging back) grows from the lane's far end, so the arrow never leaves its lane.
+    const tail = reach > 0 ? { x: vector.x1, y: vector.y1 } : { x: vector.x2, y: vector.y2 }, to = reach > 0 ? { x: vector.x2, y: vector.y2 } : { x: vector.x1, y: vector.y1 };
+    const head = { x: tail.x + (to.x - tail.x) * Math.abs(reach), y: tail.y + (to.y - tail.y) * Math.abs(reach) }, tip = Math.min(9, Math.hypot(head.x - tail.x, head.y - tail.y) * scale * .6) / scale;
+    return [<Arrow key={`velocity-${bodyId}`} points={[tail.x, tail.y, head.x, head.y]} stroke={tokens.accent} fill={tokens.accent} strokeWidth={2.5 / scale} pointerLength={tip} pointerWidth={tip} lineCap="round" listening={false} />];
   }) : [];
   // Arrow heads and AI markers can cross a block's mass text; a Panel knockout keeps it readable above them.
   const masses = scene.bodies.map((body) => {
@@ -78,6 +89,6 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
     {/* Panel knockout: no label is read through a ghost outline, a motion dot or a rope. */}
     <Rect x={label.x - 2 / scale} y={label.y - 1 / scale} width={label.width + 4 / scale} height={label.height + 2 / scale} cornerRadius={2 / scale} fill={tokens.panel} />
     {(label.kind === "velocity" || label.kind === "acceleration") && <Line points={[label.x + 1 / scale, label.y + label.height / 2 - 2 / scale, label.x + 13 / scale, label.y + label.height / 2 - 2 / scale]} stroke={tokens.accent} strokeWidth={2 / scale} dash={label.kind === "acceleration" ? [4 / scale, 3 / scale] : undefined} lineCap="round" />}
-    <Text x={label.x + (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} y={label.y} width={label.width - (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} height={label.height} text={label.kind === "velocity" ? `v = ${speed.toFixed(2)} m/s` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
+    <Text x={label.x + (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} y={label.y} width={label.width - (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} height={label.height} text={label.kind === "velocity" ? `v = ${signed(speed)} m/s` : label.kind === "stretch" && run ? `x = ${signed(motionAt(origin, answer, roundTime(t)).x)} m` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
   </Group>)}{masses}</>;
 }

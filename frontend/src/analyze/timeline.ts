@@ -4,20 +4,40 @@ import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { sceneAt, type LabelRect } from "./labels";
 import { PX_PER_METRE, RUN_SECONDS } from "./displacement";
+import { springKinematics, springLaneSpeed, springRun } from "./oscillation";
 
 export { PX_PER_METRE, RUN_SECONDS };
 
-/** Animation progress (for `sceneAt`) at `t` seconds. */
-export const progressAt = (t: number) => Math.max(0, Math.min(1, t / RUN_SECONDS));
+/** Animation progress (for `sceneAt`) at `t` seconds; past 1 only for a spring run, which lasts longer than RUN_SECONDS. */
+export const progressAt = (t: number) => Math.max(0, t / RUN_SECONDS);
 
 /** Uniform acceleration from rest: x = ½·a·t² in metres and v = a·t in m/s, from the AI's stated `a`. */
 export function kinematics(acceleration: number, t: number) {
   return { x: 0.5 * acceleration * t * t, v: acceleration * t };
 }
 
+/**
+ * Where the answer puts its moving body `t` seconds into the motion: `x` in metres along the way it set off, `v` in
+ * m/s the same way; for a block on a spring, `x` is the spring's stretch (as in Build) and `v = dx/dt`. Uniform acceleration for most scenes, the spring's oscillation for a block on a spring. The bodies,
+ * the thumb and both graphs all read this one function.
+ */
+export function motionAt(scene: Scene, answer: Analysis, t: number) {
+  const run = springRun(scene, answer);
+  return run ? springKinematics(run, t) : kinematics(answer.acceleration, t);
+}
+
+/** Speed along the way the body set off at `t`: the `v` arrow's lane (for uniform acceleration it is `v` itself). */
+export function laneSpeedAt(scene: Scene, answer: Analysis, t: number) {
+  const run = springRun(scene, answer);
+  return run ? springLaneSpeed(run, t) : kinematics(answer.acceleration, t).v;
+}
+
 /** Seconds the answer's bodies move before their clamped travel stops them (at most the run), 0 when nothing moves. */
 export function travelTime(scene: Scene, answer: Analysis, scale = 1) {
   if (!answer.supported || answer.regime === "static" || !answer.motion.length || !(answer.acceleration > 0)) return 0;
+  const run = springRun(scene, answer);
+  // Rounded up, so the last hundredth on the thumb shows the block at rest.
+  if (run) return Math.ceil(run.duration * 100 - 1e-9) / 100;
   const end = sceneAt(scene, answer, 1, scale);
   const distance = Math.max(0, ...answer.motion.map(({ bodyId }) => {
     const from = scene.bodies.find(({ id }) => id === bodyId), to = end.bodies.find(({ id }) => id === bodyId);

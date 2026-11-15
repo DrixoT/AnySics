@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 
 export type Theme = "light" | "dark";
 export const THEME_STORAGE_KEY = "anysics.theme";
-const tokenNames = ["paper", "grid-dot", "panel", "ink", "muted", "hairline", "accent", "on-accent", "force-gravity", "force-normal", "force-friction", "force-tension", "force-applied", "signal"] as const;
+const tokenNames = ["paper", "grid-dot", "panel", "ink", "muted", "hairline", "accent", "on-accent", "force-gravity", "force-normal", "force-friction", "force-tension", "force-applied", "force-spring", "signal"] as const;
 export type ThemeTokens = Record<(typeof tokenNames)[number], string>;
 
 function systemTheme(): Theme {

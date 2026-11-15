@@ -1,12 +1,14 @@
-import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Scene, Surface } from "../scene/types";
+import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springGeometry, springPoints, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import type { Body, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
+import { answerAt, springRun, springSceneAt, type ShownAnalysis } from "./oscillation";
+import { RUN_SECONDS } from "./displacement";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
-export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity"; marker?: Segment; vector?: Segment };
+export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment };
 type Point = { x: number; y: number };
 type Obstacles = { segments: Segment[]; rects: LabelRect[] };
 
@@ -18,6 +20,8 @@ export const MARKER_LENGTH = 44;
 export const VELOCITY_LANE = 14;
 /** The `v` label reserves room for its widest reading; AnalyzeLayer writes the value at the current time. */
 export const VELOCITY_TEMPLATE = "v = 00.00 m/s";
+/** The stretch readout reserves room for its widest reading. */
+export const STRETCH_TEMPLATE = "x = -0.00 m";
 /** Screen px a `v` or `a` label starts with: a 12px line sample of its arrow and 6px of air. */
 export const LINE_SAMPLE = 18;
 
@@ -25,15 +29,26 @@ const segment = (a: Point, b: Point): Segment => ({ x1: a.x, y1: a.y, x2: b.x, y
 const unit = (x: number, y: number) => { const length = Math.hypot(x, y) || 1; return { x: x / length, y: y / length }; };
 
 /** Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, screen length from the magnitude. */
-export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
+export function aiForceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
   return answer.forces.flatMap((force, index) => {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
-    if (!body) return [];
+    // A force that is momentarily zero (a spring crossing its natural length) has no arrow.
+    if (!body || !(force.magnitude > 1e-9)) return [];
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    const length = Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
+    // A spring run shares one scale over the run (a short arrow still keeps 14 units, so its head reads); others 3 units per newton.
+    const length = answer.newtonLength ? Math.max(14, force.magnitude * answer.newtonLength) : Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });
+}
+
+/** A spring as drawn in Analyze, its post and coil, as one box (Analyze shows no `x` readout). */
+export function springBox(scene: Scene, spring: Spring): LabelRect | null {
+  const layout = springGeometry(scene, spring);
+  if (!layout) return null;
+  const points = [...springPoints(layout), layout.base.x, layout.base.y, layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE];
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
 /** Axis-aligned box around a (possibly rotated) body. */
@@ -108,6 +123,9 @@ export function arrowBelowByBody(scene: Scene, answer: Analysis, scale = 1) {
 
 /** The scene after `progress` (0..1) of the answer's motion, with the same clamps the animation uses. */
 export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale = 1): Scene {
+  // A block on a spring oscillates instead: progress reads as RUN_SECONDS per unit, so it may pass 1.
+  const run = springRun(scene, answer);
+  if (run) return springSceneAt(scene, run, progress * RUN_SECONDS);
   const limits = arrowBelowByBody(scene, answer, scale);
   const moves = answer.motion.flatMap((motion) => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId);
@@ -134,7 +152,8 @@ export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale 
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
-  return sceneAt(scene, answer, 1, scale);
+  const run = springRun(scene, answer);
+  return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : 1, scale);
 }
 
 /** Screen-space unit vector the body actually travels along: the slope for a body on a surface. */
@@ -186,6 +205,14 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
   }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
+  // A spring's natural-length tick, across the surface line.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) segments.push(segment({ x: layout.tick.x - layout.normal.x * 6, y: layout.tick.y - layout.normal.y * 6 }, { x: layout.tick.x + layout.normal.x * 10, y: layout.tick.y + layout.normal.y * 10 }));
+  // A spring as drawn: its post and the zigzag itself, so a label may sit just above or below the coil.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
+    const coil = springPoints(layout);
+    for (let index = 0; index + 3 < coil.length; index += 2) segments.push({ x1: coil[index], y1: coil[index + 1], x2: coil[index + 2], y2: coil[index + 3] });
+    segments.push(segment(layout.base, { x: layout.base.x + layout.normal.x * BODY_SIZE, y: layout.base.y + layout.normal.y * BODY_SIZE }));
+  }
   return { segments, rects };
 }
 
@@ -211,24 +238,30 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     return rect;
   };
   const placeForce = (anchor: Point, text: string, along: Point, across: Point) => {
-    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale, maxDistance = 32 / scale;
-    const candidates = [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => [need, need + 10 / scale, need + 20 / scale, need + 26 / scale].map((gap) => {
+    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
+    const ring = (gaps: number[], maxDistance: number) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => gaps.map((gap) => {
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
+    const candidates = ring([need, need + 10 / scale, need + 20 / scale, need + 26 / scale], 32 / scale);
     const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
     const clear = candidates.find((candidate) => fits(candidate, obstacles));
     if (clear) { obstacles.rects.push(clear); return clear; }
     // Let a force label touch the faint start ghost before sending it far from its arrow tip.
-    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels] };
-    const near = candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
+    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels, ...boxes.map(({ rect }) => rect)] };
+    // Then everything but the ghost (markers included), then only the hard obstacles.
+    const noGhost = { segments: obstacles.segments, rects: [...hardWithLabels.rects, ...obstacles.rects.filter((rect) => !softOverlay.includes(rect))] };
+    // In a spring scene a short arrow's tip can sit between the coil and an `a` marker; there the label may look a
+    // little further out (52px) for a clear spot before it would touch the marker. Other scenes keep the 32px rule.
+    const wide = scene.springs.length ? ring([need + 34 / scale, need + 44 / scale], 52 / scale) : [];
+    const near = candidates.find((candidate) => fits(candidate, noGhost)) ?? wide.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
     obstacles.rects.push(near);
     return near;
   };
   for (const { body, marker, velocity, along, side } of markers) {
     // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
     // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
-    const text = `a = ${answer.acceleration.toFixed(2)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
+    const text = `a = ${signed(answer.acceleration)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
     const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
     const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
     obstacles.rects.push(badge);
@@ -241,7 +274,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
   for (const segment of segments) {
     const { force, end, direction } = segment;
-    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
+    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
     if (!symbol) continue;
     const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
     labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
@@ -256,14 +289,23 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const text = `T = ${tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
     labels.push({ ...place(longest, text, unit(-longest.dy, longest.dx), across, 8 / scale), kind: "tension", text, color: "force-tension" });
   }
+  // A spring's stretch `x = 1.00 m` by its tick, on the side away from the block first, clear of every arrow and label.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
+    const text = `x = ${signed(layout.x)} m`, width = (STRETCH_TEMPLATE.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
+    const below = { x: -layout.normal.x, y: -layout.normal.y }, rect = placeLabel(candidatesAround(layout.tick, width, height, below, layout.along, [10 / scale, 26 / scale, 44 / scale, 64 / scale, 88 / scale]), obstacles, need);
+    obstacles.rects.push(rect);
+    labels.push({ ...rect, kind: "stretch", text, color: "ink" });
+  }
   return labels;
 }
 
 /** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
-export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
-  const endScene = endSceneForAnswer(origin, answer, scale);
+export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], t?: number): AnalyzeLabel[] {
   // Labels also keep off each moving body's dashed start ghost.
   const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
+  // A spring run's arrows and `a` change length and direction as it swings, so its labels are laid out on the frame at `t`.
+  if (t !== undefined && springRun(origin, answer)) return layoutAnalyzeLabels(scene, answerAt(origin, answer, t), scale, overlay, ghosts);
+  const endScene = endSceneForAnswer(origin, answer, scale);
   return layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
@@ -277,10 +319,10 @@ export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: 
  * Where AI force `index`'s value chip (`chip` in world units) sits: the label candidates around its head,
  * kept clear of every label, `a` marker, body and arrow, and inside `canvas` when one fits.
  */
-export function forceChipRect(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[], index: number, chip: { width: number; height: number }, canvas?: LabelRect) {
-  const active = aiForceSegments(scene, answer, scale).find((item) => item.index === index);
+export function forceChipRect(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[], index: number, chip: { width: number; height: number }, canvas?: LabelRect, t?: number) {
+  const shown = t === undefined ? answer : answerAt(origin, answer, t), active = aiForceSegments(scene, shown, scale).find((item) => item.index === index);
   if (!active) return null;
-  const labels = labelsNow(scene, origin, answer, scale, overlay), obstacles = sceneObstacles(scene, answer, scale, overlay);
+  const labels = labelsNow(scene, origin, answer, scale, overlay, t), obstacles = sceneObstacles(scene, shown, scale, overlay);
   obstacles.rects.push(...labels, ...scene.bodies.map((body) => bodyBox(scene, body)));
   obstacles.segments.push(...labels.flatMap(({ marker, vector }) => [marker, vector].filter((line): line is Segment => !!line)));
   const need = 6 / scale, across = { x: -active.direction.y, y: active.direction.x };

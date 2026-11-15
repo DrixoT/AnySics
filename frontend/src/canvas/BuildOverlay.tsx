@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { elementBounds, pulleyRadius, ropePath, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, elementBounds, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
@@ -20,7 +20,9 @@ type Point = { x: number; y: number };
 export type ClusterAvoid = { normal: Point; segments: Segment[]; rects: LabelRect[] };
 
 /** For a block on a surface (screen px): the surface's outward normal, plus the ropes, slopes, pulleys and blocks the cluster must clear. */
-export function clusterAvoid(scene: Scene, bodyId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
+  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
   const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!body || !surface) return undefined;
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
@@ -78,6 +80,12 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       const path = ropePath(scene, rope), index = Math.max(0, Math.floor(path.length / 4)), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
     })}
+    {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
+      // Just clear of the coil on the side away from the surface, as the rope's chip clears the rope.
+      const layout = springGeometry(scene, spring); if (!layout) return null;
+      const lift = SPRING_WIDTH + 4, point = transform.worldToScreen((layout.post.x + layout.face.x) / 2 + layout.normal.x * lift, (layout.post.y + layout.face.y) / 2 + layout.normal.y * lift);
+      return <span key={`ideal-${spring.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y, transform: "translate(-50%, -100%)" }}>m 0 kg</span>;
+    })}
   </>;
 }
 
@@ -93,6 +101,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing }: {
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: "Rope" })),
+    ...scene.springs.map((item) => ({ id: item.id, label: "Spring" })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
   ];

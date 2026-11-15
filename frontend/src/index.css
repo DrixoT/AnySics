@@ -20,6 +20,7 @@
   --force-friction: #C2552B;
   --force-tension: #6B7A14;
   --force-applied: #7E3F8C;
+  --force-spring: #9A6508;
   --signal: #C8322B;
   --radius: 8px;
   --radius-key-card: 12px;
@@ -48,6 +49,7 @@
   --force-friction: #F08A62;
   --force-tension: #B9CB4A;
   --force-applied: #C98AD6;
+  --force-spring: #E3B04B;
   --signal: #F07068;
   --radius-key-card: 12px;
 }
@@ -66,6 +68,7 @@
   --color-force-friction: var(--force-friction);
   --color-force-tension: var(--force-tension);
   --color-force-applied: var(--force-applied);
+  --color-force-spring: var(--force-spring);
   --color-signal: var(--signal);
   --font-display: "Bricolage Grotesque Variable";
   --font-sans: "Geist Variable";

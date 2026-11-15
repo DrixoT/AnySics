@@ -13,6 +13,7 @@ from app.schemas import Scene
 from app.solver import solve
 
 PRESET = json.loads((Path(__file__).parents[2] / "scenes" / "03-incline-hanging.json").read_text())
+SPRING_PRESET = json.loads((Path(__file__).parents[2] / "scenes" / "07-spring-flat.json").read_text())
 
 
 @pytest.fixture
@@ -53,6 +54,16 @@ def test_analyze_stub_and_logs(client):
     assert [event.kind for event in rows()] == ["analyze"]
 
 
+def test_analyze_stretched_spring_stub(client):
+    response = client.post("/api/analyze", json={"scene": SPRING_PRESET})
+    assert response.status_code == 200
+    answer = response.json()["answer"]
+    assert answer["supported"] and answer["regime"] == "moving"
+    # Preset 7 by hand: k·x = 10 N/m × 1.00 m = 10 N toward the post, f = 0.10 × 9.8 = 0.98 N, a = (10 − 0.98)/1.0.
+    assert any(force["type"] == "spring" and force["magnitude"] == pytest.approx(10) and force["angleDeg"] == 180 for force in answer["forces"])
+    assert answer["acceleration"] == pytest.approx(9.02)
+
+
 def test_analyze_requires_key_outside_stub(client, monkeypatch):
     monkeypatch.setenv("ANYSICS_LLM", "real")
     response = client.post("/api/analyze", json={"scene": PRESET})
@@ -83,6 +94,13 @@ def test_check_motion_finding_and_logs(client):
     assert len(findings) == 1 and findings[0]["kind"] == "extra"
     assert findings[0]["question"]
     assert len(rows()) == 1 and rows()[0].kind == "check"
+
+
+def test_check_stretched_spring_reports_missing_spring(client):
+    response = client.post("/api/check", json={"scene": SPRING_PRESET, "studentForces": []})
+    assert response.status_code == 200
+    spring = next(item for item in response.json()["findings"] if item["forceType"] == "spring")
+    assert spring["kind"] == "missing"
 
 
 def test_check_unsupported_scene_returns_reason(client):

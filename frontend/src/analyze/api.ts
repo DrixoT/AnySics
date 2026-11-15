@@ -1,6 +1,6 @@
 import type { Scene } from "../scene/types";
 
-export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied";
+export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied" | "spring";
 export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null };
 export type Motion = { bodyId: string; directionDeg: number };
 export type Analysis = {

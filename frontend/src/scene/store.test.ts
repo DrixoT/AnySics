@@ -18,7 +18,14 @@ describe("scene store", () => {
     const broken = { ...presets[0], bodies: [{ id: "b1" }] };
     expect(validScene(broken)).toBe(false);
     expect(restoreScene(JSON.stringify(broken))).toEqual(presets[2]);
-    expect(validScene({ version: 1, g: 9.8, surfaces: [{}], bodies: [], pulleys: [], ropes: [], appliedForces: [] })).toBe(false);
+    expect(validScene({ version: 2, g: 9.8, surfaces: [{}], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [] })).toBe(false);
+  });
+  it("opens a scene saved before springs unchanged, as version 2 with no springs", () => {
+    const { springs, version, ...old } = structuredClone(presets[0]);
+    expect([version, springs]).toEqual([2, []]);
+    const saved = JSON.stringify({ ...old, version: 1 });
+    expect(restoreScene(saved)).toEqual({ ...old, version: 2, springs: [] });
+    expect(restoreScene(JSON.stringify({ ...old, version: 1, springs: [{ id: "k" }] }))).toEqual(presets[2]);
   });
 
   it("removes a body's ropes and applied forces with it", () => {

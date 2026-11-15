@@ -3,7 +3,7 @@ from app.schemas import Analysis, Finding, Scene
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
     "friction": ("friction", "f"), "tension": ("tension", "T"),
-    "applied": ("applied force", "F"),
+    "applied": ("applied force", "F"), "spring": ("spring force", "Fs"),
 }
 
 DIRECTIONS = {
@@ -12,6 +12,7 @@ DIRECTIONS = {
     "friction": "along the surface, against the slide",
     "tension": "along the rope, toward the pulley",
     "applied": "the way the hand pushes",
+    "spring": "along the spring, back toward its natural length",
 }
 
 
@@ -24,6 +25,8 @@ def _agent(value: str, scene: Scene) -> str:
         return "surface"
     if value in {rope.id for rope in scene.ropes}:
         return "rope"
+    if value in {spring.id for spring in scene.springs}:
+        return "spring"
     return value
 
 
@@ -51,7 +54,10 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         next((surface.angleDeg != 0 for surface in scene.surfaces if surface.id == body.surfaceId), False)
         for body in scene.bodies
     )
-    explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here." if inclined else f"{sym} is {value:.1f} N here."
+    if finding.forceType == "spring":
+        explanation = f"Fs = k|x|, so Fs is {value:.1f} N here."
+    else:
+        explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here." if inclined else f"{sym} is {value:.1f} N here."
     return {"question": f"Is {sym} really that size here?", "explanation": explanation}
 
 

@@ -6,20 +6,21 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { bodyPose, forceEdgePoint, snapTarget, pointOnSurface, pulleyRadius, ropePath, surfaceEnd } from "../scene/geometry";
+import { bodyPose, forceEdgePoint, snapTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd } from "../scene/geometry";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
 import { RopeElement } from "./elements/Rope";
 import { AppliedForceElement } from "./elements/AppliedForce";
+import { SpringElement } from "./elements/Spring";
 import type { StageTransform } from "./camera";
 import { beginGesture, endGesture, useHistory } from "../scene/history";
-import { canPush as canPushIn, createPlacement } from "./placement";
+import { canPush as canPushIn, canSpring, createPlacement, createSpring } from "./placement";
 import { validRopePick } from "./ropeBuilder";
 import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
 
-function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default", children }: { x: number; y: number; active: boolean; cursor?: string; idleCursor?: string; children: React.ReactNode }) {
+function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default", onHover, children }: { x: number; y: number; active: boolean; cursor?: string; idleCursor?: string; onHover?: (hovered: boolean) => void; children: React.ReactNode }) {
   const ref = useRef<Konva.Group>(null);
   useEffect(() => {
     if (!active || !ref.current) return;
@@ -30,7 +31,7 @@ function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default"
     tween.play();
     return () => { tween.destroy(); node.scale({ x: 1, y: 1 }); };
   }, [active]);
-  return <Group ref={ref} x={x} y={y} offsetX={x} offsetY={y} onMouseEnter={(event) => { if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = cursor; }} onMouseLeave={(event) => { if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = idleCursor; }}>{children}</Group>;
+  return <Group ref={ref} x={x} y={y} offsetX={x} offsetY={y} onMouseEnter={(event) => { onHover?.(true); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = cursor; }} onMouseLeave={(event) => { onHover?.(false); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = idleCursor; }}>{children}</Group>;
 }
 
 /** Grows its children 12% and back once whenever `pulse` turns on (static under reduced motion). */
@@ -52,16 +53,16 @@ function PulseGroup({ x, y, pulse, children }: { x: number; y: number; pulse: bo
  * `analyzeLayer` draws above the ropes, `exerciseLayer` just under the g label.
  * `analyzePush` shows the scene's push F in analyze before the AI arrows ("pulse" draws attention to it once).
  */
-export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer, analyzePush = false }: {
+export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer, analyzePush = false, springReadout = true }: {
   build: BuildState; scene: Scene; motionScene: Scene; mode: Mode; tokens: ThemeTokens; transform: StageTransform; size: { width: number; height: number };
-  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse";
+  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse"; springReadout?: boolean;
 }) {
   const { tool, selectionId, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
   const gravityAt = transform.screenToWorld(24, size.height - 37);
   // A blocked tool's line names an existing element (the rope, the push): that element stays lit, never Signal.
   const issue = build.issue === build.blocked ? null : build.issue, lit = build.blocked?.elementId;
-  const picking = mode === "build" && (tool === "rope" || tool === "applied");
-  const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" ? "pointer" : tool ? "crosshair" : "grab";
+  const picking = mode === "build" && (tool === "rope" || tool === "applied" || tool === "spring");
+  const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" || tool === "spring" ? "pointer" : tool ? "crosshair" : "grab";
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
   const dragSnap = draggedBody && !draggedBody.surfaceId ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
@@ -73,10 +74,14 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={surface.id} x={center.x} y={center.y} active={enteringId === surface.id}><SurfaceElement surface={surface} tokens={tokens} selected={selectionId === surface.id} invalid={issue?.elementId === surface.id} highlighted={targetSurface === surface.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? surface.id : null)} draggable={mode === "build" && !tool} onSelect={() => { if (!tool) useSceneStore.getState().select(surface.id); }} onMove={(x, y) => useSceneStore.getState().update(surface.id, { x, y })} /></ScaleInGroup>;
     })}
     {scene.pulleys.map((pulley) => <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={pulley.id} x={pulley.x} y={pulley.y} active={enteringId === pulley.id}><PulleyElement pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} highlighted={picking && tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id })} opacity={!picking || tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id }) ? 1 : .4} draggable={mode === "build" && !tool} onHover={(hovered) => setHoverId(hovered ? pulley.id : null)} onSelect={() => build.clickPulley(pulley)} onMove={(x, y) => useSceneStore.getState().update(pulley.id, { x, y })} /></ScaleInGroup>)}
+    {motionScene.springs.map((spring) => {
+      const layout = springGeometry(motionScene, spring), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={`spring-${spring.id}`} x={x} y={y} active={enteringId === spring.id}><SpringElement spring={spring} scene={motionScene} readout={springReadout} tokens={tokens} selected={selectionId === spring.id || lit === spring.id} invalid={mode === "build" && issue?.elementId === spring.id} opacity={picking && lit !== spring.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? spring.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(spring.id); }} /></ScaleInGroup>;
+    })}
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
-      const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : canPush(body);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
+      const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
     })}
     {mode === "analyze" && analyzePush && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
@@ -109,6 +114,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {preview && mode === "build" && build.blocked && tool === "block" && <BlockElement body={{ id: "ghost", label: "A", mass: 2, surfaceId: null, s: 0, ...preview }} scene={scene} tokens={tokens} preview invalid />}
     {preview && mode === "build" && build.blocked && tool === "pulley" && <PulleyElement pulley={{ id: "ghost", ...preview }} scene={scene} tokens={tokens} preview invalid />}
     {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={build.blocked ? tokens.signal : tokens["force-applied"]} fill={build.blocked ? tokens.signal : tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
+    {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} />; })()}
     {tool === "rope" && ropePicks.length > 0 && <Line points={[...ropeDraftStart(scene, ropePicks), ...(preview ? [preview.x, preview.y] : [])]} stroke={tokens.accent} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {forceStart && preview && (() => {
       const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg);
