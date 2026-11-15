@@ -160,14 +160,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   near face at the block's centre height. The coils never multiply: they
   spread or bunch as the spring stretches or squeezes (24px at the
   shortest). Its natural length is a 1.5px Muted ruler tick across the
-  surface line, with the signed stretch `x = 1.50 m` (positive stretched)
-  in mono Ink 22px under it, on the side away from the block (in Build and
-  Exercise; Analyze keeps the tick only, since the block swings across it
-  and the graphs carry the motion). Selected or
-  previewed it turns Cobalt (dashed while previewed); `k 20 N/m` is its
-  one scrubber, and hovering or selecting it shows `m 0 kg` like the
-  rope. The force it exerts, `Fs`, is drawn in the Spring colour; the
-  spring itself never is.
+  surface line, with the signed stretch `x = 1.00 m` (positive stretched)
+  in mono Ink at the block's value size, 22px under it on the side away
+  from the block; an open force ring hides it. In Analyze the readout is a
+  label like the others: it reads the stretch at the shown instant and is
+  placed by the tick, clear of every arrow and label. `x` is the stretch
+  everywhere in a spring scene: the readout, the `x`(t) plot and the time
+  slider's value give the same digits. Selected or previewed it turns
+  Cobalt (dashed while previewed); `k 10 N/m` is its one scrubber (a new
+  spring starts at 10 N/m), and hovering or selecting it shows `m 0 kg`
+  just clear of the coil on the side away from the surface. The force it
+  exerts, `Fs`, is drawn in the Spring colour; the spring itself never is.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
@@ -225,9 +228,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
   cursor runs through both with an 8px grab handle 4px below the t-axis, and the equal-time dots repeat on the `x` curve. Dragging
   anywhere on the card scrubs `t`. With no corner clear of the scene the
   card is not shown. Bodies, thumb, readouts and both cursors read one
-  rounded clock. For a spring the `x` curve rises and settles, the `v`
-  curve swings through a mid-plot time axis at `v = 0`, and the scale marks
-  read each plot's top value at the right, where a settling curve leaves room.
+  rounded clock. For a spring `x`(t) is the stretch, starting at its
+  release value and swinging about the equilibrium, with `x = 0` (the
+  natural length) as its time axis when in range; `v = dx/dt` in the same
+  sign swings through its own zero axis; the scale marks read each plot's
+  top value at the right, where a settling curve leaves room.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
@@ -265,7 +270,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   spring instead swings about the centre the AI's own `a` implies
   (`x_eq = x0 + a·m/k`, `ω = √(k/m)`), each half-swing narrowed by the AI's
   kinetic friction, until the spring can no longer beat its `μsN`
-  (6s at most). Scrubbing time shows the same frame the playback would.
+  (6s at most). A swing that would carry the block past its surface's end
+  or squeeze the spring below its shortest length ends the run where the
+  block meets that limit: from there it is still, and the plots end there.
+  Every arrow and number shows the instant on screen: `Fs` follows the
+  stretch and flips across the tick, `f` opposes the motion under way (or
+  about to start at a turning point, so the arrows always add up to m·a)
+  and holds the block statically at rest, and the `a` marker and badge
+  follow the swing, gone and `a = 0.00 m/s²` at rest. `N` and `mg` do not
+  change. A spring run's arrows share one scale for the whole run (its
+  largest force is 96 units long, a nonzero force at least 14), so `Fs`
+  visibly grows and shrinks; a shorter arrow on the same line draws on top. Scrubbing time shows the same frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
   answer rests at `t = 0` with a ghost outline at the end position, and the

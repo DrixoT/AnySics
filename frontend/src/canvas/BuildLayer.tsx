@@ -53,9 +53,9 @@ function PulseGroup({ x, y, pulse, children }: { x: number; y: number; pulse: bo
  * `analyzeLayer` draws above the ropes, `exerciseLayer` just under the g label.
  * `analyzePush` shows the scene's push F in analyze before the AI arrows ("pulse" draws attention to it once).
  */
-export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer, analyzePush = false }: {
+export function BuildLayer({ build, scene, motionScene, mode, tokens, transform, size, analyzeLayer, exerciseLayer, analyzePush = false, springReadout = true }: {
   build: BuildState; scene: Scene; motionScene: Scene; mode: Mode; tokens: ThemeTokens; transform: StageTransform; size: { width: number; height: number };
-  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse";
+  analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse"; springReadout?: boolean;
 }) {
   const { tool, selectionId, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
   const gravityAt = transform.screenToWorld(24, size.height - 37);
@@ -76,7 +76,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {scene.pulleys.map((pulley) => <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={pulley.id} x={pulley.x} y={pulley.y} active={enteringId === pulley.id}><PulleyElement pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} highlighted={picking && tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id })} opacity={!picking || tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id }) ? 1 : .4} draggable={mode === "build" && !tool} onHover={(hovered) => setHoverId(hovered ? pulley.id : null)} onSelect={() => build.clickPulley(pulley)} onMove={(x, y) => useSceneStore.getState().update(pulley.id, { x, y })} /></ScaleInGroup>)}
     {motionScene.springs.map((spring) => {
       const layout = springGeometry(motionScene, spring), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={`spring-${spring.id}`} x={x} y={y} active={enteringId === spring.id}><SpringElement spring={spring} scene={motionScene} readout={mode !== "analyze"} tokens={tokens} selected={selectionId === spring.id || lit === spring.id} invalid={mode === "build" && issue?.elementId === spring.id} opacity={picking && lit !== spring.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? spring.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(spring.id); }} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={`spring-${spring.id}`} x={x} y={y} active={enteringId === spring.id}><SpringElement spring={spring} scene={motionScene} readout={springReadout} tokens={tokens} selected={selectionId === spring.id || lit === spring.id} invalid={mode === "build" && issue?.elementId === spring.id} opacity={picking && lit !== spring.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? spring.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(spring.id); }} /></ScaleInGroup>;
     })}
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);

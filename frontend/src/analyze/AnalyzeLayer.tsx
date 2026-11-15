@@ -36,7 +36,8 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
   const topSpeed = useMemo(() => Math.max(1e-9, ...Array.from({ length: 97 }, (_, index) => Math.abs(laneSpeedAt(origin, answer, travel * index / 96)))), [origin, answer, travel]);
   // A spring run's forces and `a` are drawn as they are at t; any other answer's are its own.
   const run = useMemo(() => springRun(origin, answer), [origin, answer]), live = run && springForcesAt(run, answer, t), shown = answerAt(origin, answer, t);
-  const arrows = aiForceSegments(scene, shown, scale).map(({ index, force, start, end, length }) => {
+  // Longest first, so a shorter arrow on the same line (friction along the spring force) stays visible on top.
+  const arrows = aiForceSegments(scene, shown, scale).sort((first, second) => second.length - first.length).map(({ index, force, start, end, length }) => {
     const bodyIndex = Math.max(0, order.indexOf(force.bodyId)), progress = reduced ? 1 : easeOutExpo((elapsed - bodyIndex * timing.stagger) / timing.arrows);
     const open = (event: Konva.KonvaEventObject<Event>) => { event.cancelBubble = true; useForceChip.setState({ index }); };
     return <Group key={`ai-${force.bodyId}-${force.type}-${index}`}>

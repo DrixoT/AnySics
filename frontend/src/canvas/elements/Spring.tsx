@@ -19,6 +19,6 @@ export function SpringElement({ spring, scene, tokens, selected = false, invalid
     <Line points={hatch} stroke={tokens.hairline} strokeWidth={1.5} strokeScaleEnabled={false} opacity={opacity} listening={false} />
     <Line points={springPoints(layout)} stroke={stroke} strokeWidth={2} strokeScaleEnabled={false} lineJoin="round" dash={preview ? [6, 4] : undefined} hitStrokeWidth={44} opacity={opacity} onClick={onSelect} onTap={onSelect} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} />
     <Line points={[layout.tick.x - layout.normal.x * 6, layout.tick.y - layout.normal.y * 6, layout.tick.x + layout.normal.x * 10, layout.tick.y + layout.normal.y * 10]} stroke={tokens.muted} strokeWidth={1.5} strokeScaleEnabled={false} opacity={opacity} listening={false} />
-    {readout && <Text x={layout.tick.x - layout.normal.x * 22} y={layout.tick.y - layout.normal.y * 22} width={96} height={16} offsetX={48} offsetY={8} align="center" verticalAlign="middle" text={`x = ${signed(layout.x)} m`} fontFamily="Geist Mono Variable" fontSize={13} fill={tokens.ink} opacity={opacity} listening={false} />}
+    {readout && <Text x={layout.tick.x - layout.normal.x * 22} y={layout.tick.y - layout.normal.y * 22} width={96} height={16} offsetX={48} offsetY={8} align="center" verticalAlign="middle" text={`x = ${signed(layout.x)} m`} fontFamily="Geist Mono Variable" fontSize={12} fill={tokens.ink} opacity={opacity} listening={false} />}
   </>;
 }

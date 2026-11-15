@@ -4,7 +4,7 @@ import { springGeometry } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { SPRING_RUN_MAX, answerAt, springForcesAt, springKinematics, springRun, springSceneAt } from "./oscillation";
 import { laneSpeedAt, motionAt, travelTime } from "./timeline";
-import { sceneAt } from "./labels";
+import { aiForceSegments, sceneAt } from "./labels";
 
 // Preset 7: 1.0 kg on a flat surface, k 10 N/m, stretched x0 = 1.00 m, μs 0.15, μk 0.10, g 9.8.
 const flat = presets[6];
@@ -100,6 +100,14 @@ describe("a released block on a spring", () => {
     }
     // The answer drawn at t carries d²x/dt² as its `a`.
     expect(answerAt(flat, moving, half).acceleration).toBeCloseTo(7.06, 9);
+  });
+
+  it("draws a spring run's arrows on one scale, so Fs visibly grows and shrinks", () => {
+    const run = springRun(flat, moving)!, length = (t: number) => aiForceSegments(springSceneAt(flat, run, t), answerAt(flat, moving, t)).find(({ force }) => force.type === "spring")!.length;
+    // The largest force of the run is the 10 N release pull, drawn 96 long (9.6 per newton).
+    expect(length(0)).toBeCloseTo(96, 9);
+    expect(length(half)).toBeCloseTo(8.04 * 9.6, 6);
+    expect(length(half / 2)).toBe(14);
   });
 
   it("ends the run, still, where a limit stops a swing", () => {

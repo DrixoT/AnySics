@@ -3,7 +3,7 @@ import type { Body, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
-import { answerAt, springRun, springSceneAt } from "./oscillation";
+import { answerAt, springRun, springSceneAt, type ShownAnalysis } from "./oscillation";
 import { RUN_SECONDS } from "./displacement";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
@@ -29,13 +29,14 @@ const segment = (a: Point, b: Point): Segment => ({ x1: a.x, y1: a.y, x2: b.x, y
 const unit = (x: number, y: number) => { const length = Math.hypot(x, y) || 1; return { x: x / length, y: y / length }; };
 
 /** Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, screen length from the magnitude. */
-export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
+export function aiForceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
   return answer.forces.flatMap((force, index) => {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     // A force that is momentarily zero (a spring crossing its natural length) has no arrow.
     if (!body || !(force.magnitude > 1e-9)) return [];
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    const length = Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
+    // A spring run shares one scale over the run (a short arrow still keeps 14 units, so its head reads); others 3 units per newton.
+    const length = answer.newtonLength ? Math.max(14, force.magnitude * answer.newtonLength) : Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });

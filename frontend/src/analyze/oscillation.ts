@@ -98,12 +98,23 @@ export function springForcesAt(run: SpringRun, answer: Analysis, t: number) {
   return { forces, a, aStretch: run.sign * a + 0, resting: !swing };
 }
 
-/** The answer as drawn at `t`: live forces and `acceleration` = d²x/dt² for a spring run, the answer itself otherwise. */
-export function answerAt(scene: Scene, answer: Analysis, t: number): Analysis {
+/** World length of a spring run's largest force: every arrow of the run shares this one scale. */
+export const SPRING_ARROW_MAX = 96;
+
+/** An answer as drawn at one instant; `newtonLength` (world units per newton) sets its arrows' scale when given. */
+export type ShownAnalysis = Analysis & { newtonLength?: number };
+
+/**
+ * The answer as drawn at `t`: for a spring run, live forces, `acceleration` = d²x/dt², and one arrow scale for the
+ * whole run (its largest force, at release or at a turning point, is SPRING_ARROW_MAX long), so Fs visibly grows,
+ * shrinks and vanishes; the answer itself otherwise.
+ */
+export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalysis {
   const run = springRun(scene, answer);
   if (!run) return answer;
   const live = springForcesAt(run, answer, t);
-  return { ...answer, forces: live.forces, acceleration: live.aStretch };
+  const largest = Math.max(...answer.forces.map(({ magnitude }) => magnitude), ...[0, ...run.swings.map(({ start }) => start), run.duration].flatMap((time) => springForcesAt(run, answer, time).forces.map(({ magnitude }) => magnitude)));
+  return { ...answer, forces: live.forces, acceleration: live.aStretch, newtonLength: SPRING_ARROW_MAX / Math.max(1e-9, largest) };
 }
 
 /**

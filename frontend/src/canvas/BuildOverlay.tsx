@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { elementBounds, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, elementBounds, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
@@ -81,9 +81,10 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
     })}
     {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
+      // Just clear of the coil on the side away from the surface, as the rope's chip clears the rope.
       const layout = springGeometry(scene, spring); if (!layout) return null;
-      const point = transform.worldToScreen((layout.post.x + layout.face.x) / 2, (layout.post.y + layout.face.y) / 2);
-      return <span key={`ideal-${spring.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
+      const lift = SPRING_WIDTH + 4, point = transform.worldToScreen((layout.post.x + layout.face.x) / 2 + layout.normal.x * lift, (layout.post.y + layout.face.y) / 2 + layout.normal.y * lift);
+      return <span key={`ideal-${spring.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y, transform: "translate(-50%, -100%)" }}>m 0 kg</span>;
     })}
   </>;
 }
