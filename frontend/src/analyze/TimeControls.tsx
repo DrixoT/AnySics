@@ -92,7 +92,10 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
   // The time axis runs through zero: the bottom for a run from rest, mid-plot when v swings negative.
   const axes = (plot: { top: number; bottom: number }, zero = plot.bottom) => <path d={`M${PLOT.left} ${plot.top - 4} V${plot.bottom} M${PLOT.left} ${zero} H${PLOT.right + 6}`} fill="none" stroke="var(--muted)" strokeWidth="1" opacity=".55" />;
   const header = (y: number, symbol: string, number: string, unit: string, color: string) => <text x={20} y={y} className="font-mono tabular-nums" fontSize="13" fill="var(--ink)">{symbol}<tspan fill="var(--muted)"> = </tspan><tspan fill={color}>{number}</tspan><tspan fill="var(--muted)"> {unit}</tspan></text>;
-  const scale = (x: number, y: number, text: string, anchor: "start" | "end") => <text x={x} y={y} textAnchor={anchor} className="font-mono tabular-nums" fontSize="10" fill="var(--muted)">{text}</text>;
+  // A top-value mark sits on the side its curve leaves free: the left for a run from rest (it ends at the top), the
+  // right for a swing (it peaks early and settles lower).
+  const markAt = (plot: { top: number }, key: "x" | "v", { max }: { max: number }): [number, number, "start" | "end"] => motion(travel)[key] >= max * .75 ? [PLOT.left + 5, plot.top + 11, "start"] : [PLOT.right - 2, plot.top + 11, "end"];
+  const scale = (x: number, y: number, anchor: "start" | "end", text: string) => <text x={x} y={y} textAnchor={anchor} className="font-mono tabular-nums" fontSize="10" fill="var(--muted)">{text}</text>;
   return <div title="Motion" aria-hidden="true" className="analyze-graphs analyze-time-in absolute z-20 touch-none select-none rounded-control border border-hairline bg-panel" style={{ left: graphs.x, top: graphs.y, width: graphs.width, height: graphs.height }}
     onPointerDown={(event) => scrub.onPointerDown(event)} onPointerMove={scrub.onPointerMove} onPointerUp={scrub.release} onPointerCancel={scrub.release} onLostPointerCapture={scrub.release}>
     <svg width={graphs.width} height={graphs.height} viewBox={`0 0 ${GRAPH_SIZE.width} ${GRAPH_SIZE.height}`} className="block overflow-visible">
@@ -104,9 +107,9 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
       <text x={PLOT.right + 9} y={V_PLOT.bottom + 4} className="font-mono" fontSize="13" fill="var(--ink)">t</text>
       {/* Scale: each axis's top value under the dashed guide (the end value for a run from rest, the widest swing for a
           spring), the run's length under the t-axis's end. */}
-      {scale(PLOT.left + 5, X_PLOT.top + 11, `${xRange.max.toFixed(2)} m`, "start")}
-      {scale(PLOT.left + 5, V_PLOT.top + 11, `${vRange.max.toFixed(2)} m/s`, "start")}
-      {scale(PLOT.right + 2, V_PLOT.bottom + 17, `${seconds(travel)} s`, "end")}
+      {scale(...markAt(X_PLOT, "x", xRange), `${xRange.max.toFixed(2)} m`)}
+      {scale(...markAt(V_PLOT, "v", vRange), `${vRange.max.toFixed(2)} m/s`)}
+      {scale(PLOT.right + 2, V_PLOT.bottom + 17, "end", `${seconds(travel)} s`)}
       {/* Top-value guides: a run from rest finishes on these levels. */}
       {[X_PLOT, V_PLOT].map((plot) => <path key={`guide-${plot.top}`} d={`M${PLOT.left} ${plot.top} H${PLOT.right}`} stroke="var(--hairline)" strokeWidth="1" strokeDasharray="2 3" />)}
       <path d={`M${PLOT.right} ${V_PLOT.bottom} V${V_PLOT.bottom + 4}`} stroke="var(--muted)" strokeWidth="1" opacity=".55" />

@@ -5,7 +5,7 @@ import { bodyPose, ropePath, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats, overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBoxes, surfaceBox, type LabelRect } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBox, surfaceBox, type LabelRect } from "./labels";
 import { firstTurn, springRun, springSceneAt } from "./oscillation";
 import { actionBand, graphPlacement, progressAt, roundTime, trackPlacement, travelTime, union } from "./timeline";
 import type { Analysis } from "./api";
@@ -45,8 +45,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       ...scene.surfaces.map(surfaceBox),
       ...scene.pulleys.map((pulley) => ({ x: pulley.x - 40, y: pulley.y - 40, width: 80, height: 80 })),
       ...scene.bodies.map((_, index) => sweep((frame) => bodyBox(frame, frame.bodies[index]))),
-      // The coil stretches with the block; the `x` readout under its tick stays put.
-      ...scene.springs.flatMap((spring) => springBoxes(scene, spring).length ? [sweep((frame) => springBoxes(frame, spring)[0]), ...springBoxes(scene, spring).slice(1)] : []),
+      // The coil stretches and squeezes with the block.
+      ...scene.springs.flatMap((spring) => springBox(scene, spring) ? [sweep((frame) => springBox(frame, spring)!)] : []),
       ...(() => {
         const frames = [scene, ...(turnScene ? [turnScene] : []), endScene].map((frame) => aiForceSegments(frame, answer, settled.scale));
         return frames[0].map((_, index) => frames.map((segments) => lineBox({ x1: segments[index].start.x, y1: segments[index].start.y, x2: segments[index].end.x, y2: segments[index].end.y })).reduce(union));

@@ -38,14 +38,13 @@ export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
   });
 }
 
-/** A spring as drawn (its post and coil) and the `x = …` readout under its tick, as boxes. */
-export function springBoxes(scene: Scene, spring: Spring): LabelRect[] {
+/** A spring as drawn in Analyze, its post and coil, as one box (Analyze shows no `x` readout). */
+export function springBox(scene: Scene, spring: Spring): LabelRect | null {
   const layout = springGeometry(scene, spring);
-  if (!layout) return [];
+  if (!layout) return null;
   const points = [...springPoints(layout), layout.base.x, layout.base.y, layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE];
   const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
-  const readout = { x: layout.tick.x - layout.normal.x * 22, y: layout.tick.y - layout.normal.y * 22 };
-  return [{ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }, { x: readout.x - 48, y: readout.y - 9, width: 96, height: 18 }];
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
 /** Axis-aligned box around a (possibly rotated) body. */
@@ -202,7 +201,7 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
   }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
-  rects.push(...scene.springs.flatMap((spring) => springBoxes(scene, spring)));
+  rects.push(...scene.springs.flatMap((spring) => springBox(scene, spring) ?? []));
   return { segments, rects };
 }
 

@@ -161,7 +161,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   spread or bunch as the spring stretches or squeezes (24px at the
   shortest). Its natural length is a 1.5px Muted ruler tick across the
   surface line, with the signed stretch `x = 1.50 m` (positive stretched)
-  in mono Ink 22px under it, on the side away from the block. Selected or
+  in mono Ink 22px under it, on the side away from the block (in Build and
+  Exercise; Analyze keeps the tick only, since the block swings across it
+  and the graphs carry the motion). Selected or
   previewed it turns Cobalt (dashed while previewed); `k 20 N/m` is its
   one scrubber, and hovering or selecting it shows `m 0 kg` like the
   rope. The force it exerts, `Fs`, is drawn in the Spring colour; the
@@ -225,7 +227,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   card is not shown. Bodies, thumb, readouts and both cursors read one
   rounded clock. For a spring the `x` curve rises and settles, the `v`
   curve swings through a mid-plot time axis at `v = 0`, and the scale marks
-  read each plot's top value.
+  read each plot's top value at the right, where a settling curve leaves room.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
