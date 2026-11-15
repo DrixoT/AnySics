@@ -4,7 +4,7 @@ import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
-import { primaryAction, seekClock, tickClock, type PlaybackStatus } from "./clock";
+import { holdClock, nextInstant, primaryAction, seekClock, tickClock, type PlaybackStatus } from "./clock";
 import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
@@ -31,7 +31,21 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   const cancel = useRef<(() => void) | null>(null), sceneRef = useRef(scene), runId = useRef(0), travelRef = useRef(travelFor);
   travelRef.current = travelFor;
   const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  useEffect(() => { const media = window.matchMedia("(prefers-reduced-motion: reduce)"), update = () => setReduced(media.matches); update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  // Reduced motion switched on mid-run stops the animation and holds the answer at its current rounded t.
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      setReduced(media.matches);
+      const current = answerRef.current;
+      if (!media.matches || !cancel.current || !current) return;
+      cancel.current(); cancel.current = null;
+      const motionStart = beats(current).motionStart;
+      setElapsed((elapsed) => holdClock(elapsed, motionStart).elapsed); setStatus("paused");
+    };
+    update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update);
+  }, []);
   const clear = useCallback(() => {
     runId.current++;
     cancel.current?.(); cancel.current = null;
@@ -57,10 +71,11 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   const play = useCallback((result: Analysis) => {
     cancel.current?.(); cancel.current = null; setElapsed(0);
     if (!result.supported) { setStatus("unsupported"); return; }
-    // Reduced motion: no autoplay; the answer rests at t = 0 with its end ghost, and the student scrubs time.
-    if (reduced) { setRunMs(endOf(result)); setElapsed(beats(result).motionStart); setStatus("done"); return; }
+    // Reduced motion, read now rather than when the request began: no autoplay; the answer rests at t = 0 with its end
+    // ghost, held, so the primary action offers Play (one equal-time step at a time) and the student can scrub.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setRunMs(endOf(result)); setElapsed(beats(result).motionStart); setStatus("paused"); return; }
     runFrom(result, 0);
-  }, [reduced]);
+  }, []);
   const run = useCallback(async () => {
     if (status === "loading") return;
     cancel.current?.(); cancel.current = null; runId.current++;
@@ -86,9 +101,10 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   const resume = useCallback((t: number) => {
     if (!answer?.supported) return;
     cancel.current?.(); cancel.current = null;
+    if (reduced) { const clock = seekClock(beats(answer).motionStart, nextInstant(t, travelRef.current(answer))); setElapsed(clock.elapsed); setStatus(clock.status); return; }
     const from = seekClock(beats(answer).motionStart, t).elapsed;
     if (from < endOf(answer)) runFrom(answer, from);
-  }, [answer]);
+  }, [answer, reduced]);
   return { answer, status, elapsed, reduced, error, runMs, run, replay, seek, resume };
 }
 
