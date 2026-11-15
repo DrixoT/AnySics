@@ -3,7 +3,8 @@ import { presets } from "../scene/presets";
 import { bodyPose } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
-import { labelsNow, sceneAt } from "./labels";
+import { arrowBelowByBody, labelsNow, sceneAt } from "./labels";
+import { setPlayfieldBottom } from "./displacement";
 import { GRAPH_SIZE, PX_PER_METRE, THUMB_WIDTH, actionBand, RUN_SECONDS, graphPlacement, kinematics, progressAt, roundTime, trackPlacement, travelTime } from "./timeline";
 
 /** Preset 3 (block A on a 30° incline, block B hanging over the pulley) as the stub answers it. */
@@ -54,6 +55,18 @@ describe("uniformly accelerated motion from the AI's answer", () => {
     expect(kinematics(incline.acceleration, end).x).toBeLessThanOrEqual(travelled(full, "b2") + 1e-9);
     expect(kinematics(incline.acceleration, end + 0.01).x).toBeGreaterThan(travelled(full, "b2"));
     expect(travelTime(scene, { ...incline, acceleration: 0.5 })).toBe(RUN_SECONDS);
+  });
+
+  it("follows the layout: a lower playfield floor gives a falling block a longer run, ending on the floor", () => {
+    const atwood = presets[3], answer: Analysis = { ...incline, forces: [{ bodyId: "b2", type: "gravity", magnitude: 29.4, angleDeg: 270, exertedBy: "Earth", regime: null }], acceleration: 1.96, motion: [{ bodyId: "b1", directionDeg: 90 }, { bodyId: "b2", directionDeg: 270 }] };
+    const runs = [500, 540].map((floor) => {
+      setPlayfieldBottom(floor);
+      const run = travelTime(atwood, answer), end = sceneAt(atwood, answer, 1), b2 = end.bodies.find(({ id }) => id === "b2")!;
+      expect(b2.y + 28 + arrowBelowByBody(atwood, answer).b2).toBeCloseTo(floor, 6); // stopped by the floor, not the 2 s run
+      return run;
+    });
+    setPlayfieldBottom(680);
+    expect(runs[1]).toBeGreaterThan(runs[0]);
   });
 
   it("has no run for a static answer", () => {

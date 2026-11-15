@@ -55,6 +55,7 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await page.mouse.up();
   const t = Number(await slider.getAttribute("aria-valuenow"));
   expect(t).toBeCloseTo(end / 2, 1);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^t = [\d.]+ s, x = [\d.]+ m, v = [\d.]+ m\/s$/);
   const a = Number((await page.getByRole("status", { name: "Analysis result" }).innerText()).match(/a\s+([\d.]+)/)![1]);
   const speeds = await page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva.stages[0].find("Text").map((node) => node.text()).filter((text) => text.startsWith("v = ")));
   expect(speeds).toHaveLength(2); // both linked bodies
@@ -73,6 +74,19 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await page.keyboard.press("End");
   await expect(slider).toHaveAttribute("aria-valuenow", String(end));
   await assertTextCensus(page);
+
+  // After a resize the run follows the new layout: the last step of the track still moves the bodies.
+  const blocks = () => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { width: () => number; height: () => number; dash: () => number[] | undefined; getClientRect: () => { x: number; y: number } }[] }[] } }).Konva.stages[0].find("Rect")
+    .filter((rect) => rect.width() === 56 && rect.height() === 56 && !rect.dash()?.length).map((rect) => rect.getClientRect()));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.waitForTimeout(800);
+  await slider.focus();
+  await page.keyboard.press("End");
+  const last = await blocks();
+  await page.keyboard.press("ArrowLeft");
+  const previous = await blocks();
+  expect(last.some((rect, index) => Math.hypot(rect.x - previous[index].x, rect.y - previous[index].y) > 0.5)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("radio", { name: "Exercise" }).click();
   const blockA = page.getByRole("button", { name: "Block A" });
