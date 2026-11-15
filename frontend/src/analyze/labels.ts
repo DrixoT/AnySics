@@ -213,7 +213,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
     const text = `a = ${answer.acceleration.toFixed(2)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
     const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
-    const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale]), obstacles, need);
+    const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
     obstacles.rects.push(badge);
     labels.push({ x: badge.x, y: badge.y, width, height: line, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity });
     labels.push({ x: badge.x, y: badge.y + line + gap, width, height: line, kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
