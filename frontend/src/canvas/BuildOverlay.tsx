@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, elementBounds, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, elementBounds, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
@@ -27,13 +27,16 @@ export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: numb
   if (!body || !surface) return undefined;
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
   const box = (id: string) => { const b = elementBounds(scene, id)!, min = toScreen(b.minX, b.minY), max = toScreen(b.maxX, b.maxY); return { x: min.x, y: min.y, width: max.x - min.x, height: max.y - min.y }; };
+  const dimensions = scene.springs.flatMap((spring) => { const layout = springGeometry(scene, spring); return layout ? [springDimension(layout)] : []; });
   return {
     normal: surfaceNormal(surface),
     segments: [
       ...scene.ropes.flatMap((rope) => { const path = ropePath(scene, rope); return Array.from({ length: Math.max(0, path.length / 2 - 1) }, (_, i) => segment({ x: path[i * 2], y: path[i * 2 + 1] }, { x: path[i * 2 + 2], y: path[i * 2 + 3] })); }),
       ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
+      // A spring's x dimension line.
+      ...dimensions.map((dim) => segment(dim.from, dim.to)),
     ],
-    rects: [...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)),
+    rects: [...[...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
   };
 }
 

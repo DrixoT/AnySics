@@ -1,9 +1,9 @@
-import { Line, Text } from "react-konva";
+import { Line, Rect, Text } from "react-konva";
 import type { Scene, Spring as SpringType } from "../../scene/types";
-import { BODY_SIZE, signed, springGeometry, springPoints } from "../../scene/geometry";
+import { BODY_SIZE, signed, springDimension, springGeometry, springPoints } from "../../scene/geometry";
 import type { ThemeTokens } from "../../theme";
 
-export function SpringElement({ spring, scene, tokens, selected = false, invalid = false, highlighted = false, preview = false, opacity = 1, readout = true, onSelect, onHover }: { spring: SpringType; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; preview?: boolean; opacity?: number; readout?: boolean; onSelect?: () => void; onHover?: (hovered: boolean) => void }) {
+export function SpringElement({ spring, scene, tokens, selected = false, invalid = false, highlighted = false, preview = false, opacity = 1, readout = true, dimension = true, onSelect, onHover }: { spring: SpringType; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; preview?: boolean; opacity?: number; readout?: boolean; dimension?: boolean; onSelect?: () => void; onHover?: (hovered: boolean) => void }) {
   const layout = springGeometry(scene, spring);
   if (!layout) return null;
   const stroke = invalid ? tokens.signal : selected || highlighted || preview ? tokens.accent : tokens.muted;
@@ -19,6 +19,15 @@ export function SpringElement({ spring, scene, tokens, selected = false, invalid
     <Line points={hatch} stroke={tokens.hairline} strokeWidth={1.5} strokeScaleEnabled={false} opacity={opacity} listening={false} />
     <Line points={springPoints(layout)} stroke={stroke} strokeWidth={2} strokeScaleEnabled={false} lineJoin="round" dash={preview ? [6, 4] : undefined} hitStrokeWidth={44} opacity={opacity} onClick={onSelect} onTap={onSelect} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} />
     <Line points={[layout.tick.x - layout.normal.x * 6, layout.tick.y - layout.normal.y * 6, layout.tick.x + layout.normal.x * 10, layout.tick.y + layout.normal.y * 10]} stroke={tokens.muted} strokeWidth={1.5} strokeScaleEnabled={false} opacity={opacity} listening={false} />
-    {readout && <Text x={layout.tick.x - layout.normal.x * 22} y={layout.tick.y - layout.normal.y * 22} width={96} height={16} offsetX={48} offsetY={8} align="center" verticalAlign="middle" text={`x = ${signed(layout.x)} m`} fontFamily="Geist Mono Variable" fontSize={12} fill={tokens.ink} opacity={opacity} listening={false} />}
+    {dimension && (() => {
+      // x as a textbook dimension: natural length to the block's face, with end ticks; its value centred on the span.
+      const dim = springDimension(layout), line = { stroke: tokens.muted, strokeWidth: 1, strokeScaleEnabled: false, opacity, listening: false };
+      const pts = (points: readonly { x: number; y: number }[]) => points.flatMap(({ x, y }) => [x, y]);
+      return <>
+        <Line points={pts(dim.restExtension)} {...line} dash={[3, 3]} />
+        {dim.span && <><Line points={pts(dim.faceExtension)} {...line} /><Line points={pts([dim.from, dim.to])} {...line} />{dim.ends.map((end, index) => <Line key={index} points={pts(end)} {...line} />)}</>}
+        {readout && <><Rect x={dim.value.x} y={dim.value.y} width={88} height={16} offsetX={44} offsetY={8} cornerRadius={2} fill={tokens.paper} opacity={opacity} listening={false} /><Text x={dim.value.x} y={dim.value.y} width={96} height={16} offsetX={48} offsetY={8} align="center" verticalAlign="middle" text={`x = ${signed(layout.x)} m`} fontFamily="Geist Mono Variable" fontSize={12} fill={tokens.ink} opacity={opacity} listening={false} /></>}
+      </>;
+    })()}
   </>;
 }

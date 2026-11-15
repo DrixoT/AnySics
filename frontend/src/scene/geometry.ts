@@ -86,6 +86,25 @@ export function springPoints(layout: NonNullable<ReturnType<typeof springGeometr
   return [...at(0), ...at(SPRING_LEAD), ...zig, ...at(length - SPRING_LEAD), ...at(length)];
 }
 
+/** Height of the `x` dimension line above the surface line: clear of the block (56) and the spring's post. */
+export const DIMENSION_LIFT = BODY_SIZE + 28;
+
+/**
+ * The textbook dimension for `x`: a line at DIMENSION_LIFT from the natural length to the block's attachment face (on
+ * the compressed side when x < 0), its two end ticks, a dashed extension down to the natural-length tick, a short one
+ * up from the block's top corner, and where its value sits, centred on the span. At x = 0 there is no span.
+ */
+export function springDimension(layout: NonNullable<ReturnType<typeof springGeometry>>) {
+  const { base, along, normal, tick } = layout, at = (distance: number, height: number) => ({ x: base.x + along.x * distance + normal.x * height, y: base.y + along.y * distance + normal.y * height });
+  const rest = (tick.x - base.x) * along.x + (tick.y - base.y) * along.y, face = layout.length, lift = DIMENSION_LIFT;
+  const end = (distance: number) => [at(distance, lift - 5), at(distance, lift + 5)] as const;
+  return {
+    from: at(rest, lift), to: at(face, lift), span: Math.abs(face - rest) > 1, ends: [end(rest), end(face)],
+    restExtension: [at(rest, 10), at(rest, lift + 5)] as const, faceExtension: [at(face, BODY_SIZE + 4), at(face, lift + 5)] as const,
+    value: at((rest + face) / 2, lift + 15),
+  };
+}
+
 /** `s` kept where the block's spring (if any) is at least SPRING_MIN long. */
 export function springClamp(scene: Scene, body: Body, s: number) {
   const spring = scene.springs.find(({ bodyId }) => bodyId === body.id), surface = scene.surfaces.find(({ id }) => id === body.surfaceId);

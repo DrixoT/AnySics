@@ -114,7 +114,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {preview && mode === "build" && build.blocked && tool === "block" && <BlockElement body={{ id: "ghost", label: "A", mass: 2, surfaceId: null, s: 0, ...preview }} scene={scene} tokens={tokens} preview invalid />}
     {preview && mode === "build" && build.blocked && tool === "pulley" && <PulleyElement pulley={{ id: "ghost", ...preview }} scene={scene} tokens={tokens} preview invalid />}
     {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={build.blocked ? tokens.signal : tokens["force-applied"]} fill={build.blocked ? tokens.signal : tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
-    {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} />; })()}
+    {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} dimension={false} />; })()}
     {tool === "rope" && ropePicks.length > 0 && <Line points={[...ropeDraftStart(scene, ropePicks), ...(preview ? [preview.x, preview.y] : [])]} stroke={tokens.accent} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {forceStart && preview && (() => {
       const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg);

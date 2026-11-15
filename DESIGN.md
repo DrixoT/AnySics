@@ -160,11 +160,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   near face at the block's centre height. The coils never multiply: they
   spread or bunch as the spring stretches or squeezes (24px at the
   shortest). Its natural length is a 1.5px Muted ruler tick across the
-  surface line, with the signed stretch `x = 1.00 m` (positive stretched)
-  in mono Ink at the block's value size, 22px under it on the side away
-  from the block; an open force ring hides it. In Analyze the readout is a
-  label like the others: it reads the stretch at the shown instant and is
-  placed by the tick, clear of every arrow and label. `x` is the stretch
+  surface line. `x` is drawn the textbook way, as a dimension: a 1px
+  Muted line 84 units above the surface (clear of the block and the post)
+  from the natural length to the block's attachment face, with 5-unit end
+  ticks, a dashed extension down to the tick and a short one up from the
+  block's top corner; on the compressed side when x < 0, and at x = 0 only
+  the tick and the value. The signed value `x = 1.00 m` (mono Ink at the
+  block's value size, on a Paper knockout) is centred on the span just
+  above the line; an open force ring hides the value. In Analyze the line
+  follows the swing and the value is a label like the others, at the same
+  spot unless an arrow claims it, placed before every other label. `x` is the stretch
   everywhere in a spring scene: the readout, the `x`(t) plot and the time
   slider's value give the same digits. Selected or previewed it turns
   Cobalt (dashed while previewed); `k 10 N/m` is its one scrubber (a new
@@ -280,7 +285,23 @@ AI glow. Shadows are tinted from Ink at low alpha.
   follow the swing, gone and `a = 0.00 m/s²` at rest. `N` and `mg` do not
   change. A spring run's arrows share one scale for the whole run (its
   largest force is 96 units long, a nonzero force at least 14), so `Fs`
-  visibly grows and shrinks; a shorter arrow on the same line draws on top. Scrubbing time shows the same frame the playback would.
+  visibly grows and shrinks; a shorter arrow on the same line draws on top.
+  Two arrows on one body that share a line of action and a direction
+  (friction along a squeezed spring's push near a turning point) are
+  spread 6 units apart across that line, so each keeps its shaft and head.
+  An arrow shorter than its label keeps the label just beyond its head,
+  lifted off the line on the side away from the surface (past the coil).
+  The net-pull gauge is live for a spring run too: `F∥` is the pull along
+  the surface at the shown instant (spring, gravity's component and any
+  push, before friction) against the same `μsN`, on a scale held for the
+  whole run so the capacity never jumps; the excess pulses only at
+  release, and at the final rest the pull sits inside the capacity with
+  the lock glyph. The feedback line is the AI's sentence at release and
+  during the swing; at the final rest it becomes one sentence on why the
+  block stopped, from the run's own numbers (`At x = -0.02 m the spring's
+  0.2 N push is under friction's 1.5 N limit, so the block stops.`, pull
+  when stretched, push when squeezed), or names the post or surface end
+  that stopped it. Scrubbing time shows the same frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
   answer rests at `t = 0` with a ghost outline at the end position, and the
