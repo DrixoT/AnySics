@@ -4,14 +4,14 @@ import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
-import { roundTime } from "./timeline";
+import { primaryAction, seekClock, tickClock, type PlaybackStatus } from "./clock";
 import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
 
 export type PlaybackState = {
   answer: Analysis | null;
-  status: "idle" | "loading" | "playing" | "done" | "error" | "unsupported";
+  status: PlaybackStatus;
   elapsed: number;
   reduced: boolean;
   error: string;
@@ -21,6 +21,8 @@ export type PlaybackState = {
   replay: () => void;
   /** Pause and show the answer at `t` seconds into its motion (scrubbing; never a scene edit). */
   seek: (t: number) => void;
+  /** Play the motion on from `t` seconds to the end of the run, in real time (the arrows and gauge stay drawn). */
+  resume: (t: number) => void;
 };
 
 /** `travelFor` gives the seconds an answer's bodies move in the current layout; the motion beat lasts that long. */
@@ -41,19 +43,23 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   useEffect(() => { if (mode !== "analyze") clear(); }, [mode, clear]);
   useEffect(() => () => { runId.current++; cancel.current?.(); }, []);
 
+  /** Where the run ends now, in ms: read on every frame, since a resize can change the run's length mid-play. */
+  const endOf = (result: Analysis) => { const timing = beats(result, travelRef.current(result)); return timing.motionStart + timing.motion; };
+  /** Run the clock from `from` ms until the current end; the animation is open-ended and stops when the clock is done. */
+  const runFrom = (result: Analysis, from: number) => {
+    setStatus("playing"); setRunMs(endOf(result));
+    cancel.current = start(Infinity, (time) => {
+      const end = endOf(result), clock = tickClock(from + time, end);
+      setRunMs(end); setElapsed(clock.elapsed);
+      if (clock.status === "done") { cancel.current?.(); cancel.current = null; setStatus("done"); }
+    });
+  };
   const play = useCallback((result: Analysis) => {
     cancel.current?.(); cancel.current = null; setElapsed(0);
     if (!result.supported) { setStatus("unsupported"); return; }
-    setStatus("playing");
-    const timing = beats(result, travelRef.current(result)), duration = timing.motionStart + timing.motion;
-    setRunMs(duration);
     // Reduced motion: no autoplay; the answer rests at t = 0 with its end ghost, and the student scrubs time.
-    if (reduced) { setElapsed(timing.motionStart); setStatus("done"); return; }
-    cancel.current = start(duration, (time) => {
-      // A finished run rests at its end, even if the layout (and with it the run's length) changes afterwards.
-      if (time >= duration) { setElapsed(Infinity); cancel.current = null; setStatus("done"); }
-      else setElapsed(time);
-    });
+    if (reduced) { setRunMs(endOf(result)); setElapsed(beats(result).motionStart); setStatus("done"); return; }
+    runFrom(result, 0);
   }, [reduced]);
   const run = useCallback(async () => {
     if (status === "loading") return;
@@ -74,22 +80,31 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   const seek = useCallback((t: number) => {
     if (!answer?.supported) return;
     cancel.current?.(); cancel.current = null;
-    setElapsed(beats(answer).motionStart + roundTime(Math.max(0, t)) * 1000); setStatus("done");
+    const clock = seekClock(beats(answer).motionStart, t);
+    setElapsed(clock.elapsed); setStatus(clock.status);
   }, [answer]);
-  return { answer, status, elapsed, reduced, error, runMs, run, replay, seek };
+  const resume = useCallback((t: number) => {
+    if (!answer?.supported) return;
+    cancel.current?.(); cancel.current = null;
+    const from = seekClock(beats(answer).motionStart, t).elapsed;
+    if (from < endOf(answer)) runFrom(answer, from);
+  }, [answer]);
+  return { answer, status, elapsed, reduced, error, runMs, run, replay, seek, resume };
 }
 
-export function AnalyzeAction({ playback }: { playback: PlaybackState }) {
+/** The primary action: Analyze, Play on from a held `t`, Replay at the end, or Retry; `t` and `travel` are the answer's clock. */
+export function AnalyzeAction({ playback, t = 0, travel = 0 }: { playback: PlaybackState; t?: number; travel?: number }) {
+  const action = primaryAction({ status: playback.status, t, travel, reduced: playback.reduced });
   const loading = playback.status === "loading";
   const animating = playback.status === "playing";
-  const replaying = playback.status === "done";
-  const retry = playback.status === "error";
+  const replaying = action === "replay", resuming = action === "play";
+  const retry = action === "retry";
   // Unsupported: the same scene gives the same answer, so the action rests until the scene changes (which resets to idle).
   const blocked = playback.status === "unsupported";
   // While the answer plays, a thin Cobalt ring traces its progress around the resting button (none under reduced motion).
   const timing = animating && playback.runMs > 0, progress = timing ? Math.min(1, playback.elapsed / playback.runMs) : 0;
   return <span className="relative block">
-  <button type="button" aria-disabled={loading || animating || blocked} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked || animating ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || animating || blocked) { event.preventDefault(); return; } (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
+  <button type="button" aria-disabled={loading || animating || blocked} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked || animating ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || animating || blocked) { event.preventDefault(); return; } if (resuming) playback.resume(t); else (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
     <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>
     {loading && <span role="status" aria-label="Analyzing" className="absolute inset-0 animate-pulse rounded-[8px] bg-hairline" />}
   </button>

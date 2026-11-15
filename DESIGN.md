@@ -104,7 +104,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   the canvas shows the real element as a dashed ghost with its snap target.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
-  Exercise, play glyph in Analyze, becomes replay or retry by state.
+  Exercise, play glyph in Analyze, becomes play (on from a held `t`), replay or retry by state.
 - **Scrubber:** 44px tall inline chip next to the selected element: mono
   symbol + mono value + muted unit. Drag horizontally to change, click to
   type. Panel fill, hairline border, Cobalt border when active.
@@ -174,23 +174,36 @@ AI glow. Shadows are tinted from Ink at low alpha.
   claim). Every analyze label keeps clear of arrows, ropes and bodies.
 - Velocity: beside each `a` marker, a solid Cobalt arrow with a filled head
   grows with `v = a·t` and reaches the marker's 44px at the end of the run;
-  its `v` label stacks on the `a` label. Solid and filled against dashed and
+  `v` and `a` read as one two-line badge, `v` always on top (the pair moves
+  as a whole when space is short), both lines one width, each starting with
+  a 12px line sample of its arrow. Solid and filled against dashed and
   open, so `v` and `a` differ by shape, not only by colour.
 - Action band: in Analyze the bottom 96px of the canvas belong to the
-  primary action and the time track. The camera frames the scene above the
-  band, a falling body stops above it, and no label, gauge or hint enters.
+  primary action, the time track and, in its corner, the `g` chip (fixed
+  chrome, not a canvas label). The camera frames the scene above the band,
+  a falling body stops above it, and no other label, gauge or hint enters,
+  even when the layout is crowded.
 - Time track: for an answer that moves, a 6px rail on the primary action's
-  baseline, always to its right. The thumb is an 88px Panel chip, 44px
-  tall, reading `t = 0.64 s` in mono; the rail fills in Cobalt up to it and
-  carries a tick for each of the eight equal time steps. It travels with
-  the playback; dragging it, pressing the rail or using the arrow keys
-  pauses and sets `t`. A static answer has no track.
+  baseline, always to its right, starting by the button. The thumb is a
+  100px Panel chip, 44px tall, reading `t = 0.64 s` in mono, with a grip of
+  two hairlines at each edge; under reduced motion a still Cobalt ring
+  holds on it until the first scrub. The rail fills in Cobalt up to the
+  thumb's centre and carries a tick, seated on its top edge, for each of
+  the eight equal time steps. It travels with the playback; dragging it,
+  pressing the rail or using the arrow keys pauses and sets `t`. Held part
+  way through, the primary action is Play and runs the motion on from `t`;
+  at the end it is Replay. A static answer has no track.
 - Motion graphs: a 216 by 192 Panel card in the first free canvas corner
   (top right first) with `x`(t) in Ink over `v`(t) in Cobalt on one time
-  axis. Curves are solid up to `t` and dashed after it, one Cobalt cursor
-  runs through both, and the equal-time dots repeat on the `x` curve. The
-  only numbers are the end values with units. Dragging anywhere on the card
-  scrubs `t`. Bodies, thumb and both cursors read one clock.
+  axis. Each plot's header reads its value at the cursor (`x = 0.49 m`,
+  `v = 1.68 m/s`), the same numbers as the body label and the slider; the
+  end values are small Muted scale marks at the top of each axis and under
+  the t-axis's end. Curves are solid up to `t` and dashed after it, one
+  full-strength Cobalt cursor runs through both with an 8px grab handle on
+  the t-axis, and the equal-time dots repeat on the `x` curve. Dragging
+  anywhere on the card scrubs `t`. With no corner clear of the scene the
+  card is not shown. Bodies, thumb, readouts and both cursors read one
+  rounded clock.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
@@ -229,7 +242,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
   answer rests at `t = 0` with a ghost outline at the end position, and the
-  student moves time by hand on the track or the graphs.
+  student moves time by hand on the track or the graphs. The primary action
+  stays Replay there (back to `t = 0`); it never offers Play.
 
 ## 8. Anti-Patterns (Banned)
 

@@ -3,7 +3,7 @@ import { presets } from "../scene/presets";
 import { bodyPose } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
-import { arrowBelowByBody, labelsNow, sceneAt } from "./labels";
+import { arrowBelowByBody, gaugePlacement, labelsNow, sceneAt } from "./labels";
 import { setPlayfieldBottom } from "./displacement";
 import { GRAPH_SIZE, PX_PER_METRE, THUMB_WIDTH, actionBand, RUN_SECONDS, graphPlacement, kinematics, progressAt, roundTime, trackPlacement, travelTime } from "./timeline";
 
@@ -108,8 +108,24 @@ describe("time track and graph placement", () => {
   it("puts the graphs in the first free corner, top right first", () => {
     const first = graphPlacement({ canvas });
     expect(first).toEqual({ x: canvas.width - 16 - GRAPH_SIZE.width, y: 16, ...GRAPH_SIZE });
-    const second = graphPlacement({ canvas, avoid: [first] });
-    expect(second.x).toBe(16);
-    expect(second.y).toBe(16);
+    const second = graphPlacement({ canvas, avoid: [first!] });
+    expect(second).toMatchObject({ x: 16, y: 16 });
+  });
+
+  // A crowded 768x600 canvas: everything below is taken by the scene.
+  const small = { width: 768, height: 600 }, scene = { x: 0, y: 0, width: 768, height: 480 };
+  it("hides the graphs rather than cover the scene when no corner is free", () => {
+    expect(graphPlacement({ canvas: small, avoid: [scene] })).toBeNull();
+  });
+
+  it("keeps a crowded gauge and hint inside the canvas and out of the action band", () => {
+    const band = actionBand(small);
+    const { gauge, hint } = gaugePlacement({ anchor: { x: 384, y: 450 }, canvas: small, hint: { width: 320, height: 60 }, avoid: [scene], reserve: band.height });
+    for (const rect of [gauge, hint]) {
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(small.width);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(band.y);
+    }
+    expect(overlaps(gauge, hint)).toBe(false);
   });
 });
