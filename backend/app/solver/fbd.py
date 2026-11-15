@@ -83,7 +83,16 @@ def build_analysis(scene: Scene, solution: Solution) -> Analysis:
         squeezed = solution.spring_force * (1 if solution.spring.end == 0 else -1) > 1e-9
         word = "push" if squeezed else "pull"
         if static:
-            hint = f"Friction can hold up to {solution.max_static:.1f} N, more than the {abs(solution.drive):.1f} N {word} of the spring and gravity, so the block stays put."
+            # Name the net the spring leaves with gravity and any push, and its direction, before friction holds it.
+            sigma = 1 if solution.spring.end == 0 else -1
+            agents = ["The spring", *(["gravity"] if float(surface.angleDeg) > 0 else []), *(["the push"] if solution.applied is not None else [])]
+            who = agents[0] if len(agents) == 1 else ", ".join(agents[:-1]) + " and " + agents[-1]
+            verb = "leaves" if len(agents) == 1 else "leave"
+            if float(surface.angleDeg) > 0:
+                way = "up the slope" if solution.drive > 0 else "down the slope"
+            else:
+                way = "toward the post" if solution.drive * sigma < 0 else "away from the post"
+            hint = f"{who} {verb} {abs(solution.drive):.1f} N {way}; friction can hold up to {solution.max_static:.1f} N, so the block stays put."
         else:
             hint = f"The {abs(solution.drive):.1f} N {word} beats friction's {solution.max_static:.1f} N limit, so the block starts at {solution.acceleration:.2f} m/s²."
     elif static:
