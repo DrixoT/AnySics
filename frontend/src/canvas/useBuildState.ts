@@ -9,7 +9,7 @@ import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget, spring
 import { issue as makeIssue, validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
-import { canSpring, createPlacement, createSpring, toolIssue } from "./placement";
+import { canPush, canSpring, createPlacement, createSpring, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 import type { StageTransform } from "./camera";
 import { newId } from "../scene/id";
@@ -86,6 +86,16 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     }
     if (tool === "applied") return;
     useSceneStore.getState().select(body.id);
+  };
+  /**
+   * A block's hidden button with a pick tool armed: what a pointer click does (a spring or a rope pick), and for the
+   * push the same 10 N at 0° a tap without a drag gives; a block it cannot take says why on the status line.
+   */
+  const pickBody = (body: Body) => {
+    if (tool !== "applied") { clickBody(body); return; }
+    const store = useSceneStore.getState();
+    if (!canPush(store.scene, body)) { setLiveIssue(toolIssue(store.scene, "applied") ?? makeIssue("unknown_surface")); return; }
+    store.add("appliedForce", { id: id("f"), bodyId: body.id, magnitude: 10, angleDeg: 0 }); setLiveIssue(null);
   };
   const clickPulley = (pulley: Pulley) => {
     if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
@@ -184,7 +194,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   }, [scene, liveIssue]);
 
   return {
-    tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
+    pickBody, tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
     issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
   };
 }
