@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { Button } from "../components/ui/button";
-import { AppliedGlyph, BlockGlyph, PulleyGlyph, RopeGlyph, SurfaceGlyph } from "../glyphs/tools";
+import { AppliedGlyph, BlockGlyph, PulleyGlyph, RopeGlyph, SpringGlyph, SurfaceGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
 import { useRef } from "react";
 import { beginGesture, useHistory } from "../scene/history";
@@ -10,6 +10,7 @@ const tools = [
   { value: "surface", label: "Surface", Glyph: SurfaceGlyph },
   { value: "pulley", label: "Pulley", Glyph: PulleyGlyph },
   { value: "rope", label: "Rope", Glyph: RopeGlyph },
+  { value: "spring", label: "Spring", Glyph: SpringGlyph },
   { value: "applied", label: "Push", Glyph: AppliedGlyph },
 ] as const;
 
@@ -27,7 +28,7 @@ export function GlyphRail() {
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={(event) => {
       const start = press.current;
-      if (!start || start.dragged && !useHistory.getState().gesture || value === "rope" || value === "applied" || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return;
+      if (!start || start.dragged && !useHistory.getState().gesture || value === "rope" || value === "spring" || value === "applied" || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return;
       if (!start.dragged) { start.dragged = true; beginGesture(); setTool(value); }
       useSceneStore.getState().setRailDrag({ tool: value, x: event.clientX, y: event.clientY, pointerId: event.pointerId });
     }} onPointerUp={() => { suppressClick.current = press.current?.dragged ?? false; press.current = null; }} onPointerCancel={() => { suppressClick.current = true; press.current = null; }} onClick={() => { if (!suppressClick.current) setTool(tool === value ? null : value); suppressClick.current = false; }}><Glyph className="h-7 w-7" /></Button></TooltipTrigger><TooltipContent side="right" sideOffset={8}>{label}</TooltipContent></Tooltip>)}

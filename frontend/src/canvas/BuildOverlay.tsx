@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { elementBounds, pulleyRadius, ropePath, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { elementBounds, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
@@ -78,6 +78,11 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       const path = ropePath(scene, rope), index = Math.max(0, Math.floor(path.length / 4)), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
     })}
+    {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
+      const layout = springGeometry(scene, spring); if (!layout) return null;
+      const point = transform.worldToScreen((layout.post.x + layout.face.x) / 2, (layout.post.y + layout.face.y) / 2);
+      return <span key={`ideal-${spring.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
+    })}
   </>;
 }
 
@@ -93,6 +98,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing }: {
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: "Rope" })),
+    ...scene.springs.map((item) => ({ id: item.id, label: "Spring" })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
   ];

@@ -1,5 +1,5 @@
-import { snapTarget, surfaceEnd } from "../scene/geometry";
-import type { Body, Scene, Surface, ValidationIssue } from "../scene/types";
+import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, snapTarget, surfaceEnd } from "../scene/geometry";
+import type { Body, Scene, Spring, Surface, ValidationIssue } from "../scene/types";
 import type { Tool } from "../scene/store";
 import { issue } from "../scene/validate";
 import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
@@ -7,6 +7,17 @@ import { newId } from "../scene/id";
 
 /** A block can take the push only while it sits on a surface and the scene has no push yet. */
 export const canPush = (scene: Scene, body: Body) => body.surfaceId !== null && scene.appliedForces.length === 0;
+export const canSpring = (scene: Scene, body: Body) => body.surfaceId !== null && scene.springs.length === 0;
+
+export function createSpring(scene: Scene, body: Body): Spring | null {
+  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!surface || !canSpring(scene, body)) return null;
+  const nearer: (0 | 1) = body.s <= .5 ? 0 : 1, ends: (0 | 1)[] = [nearer, nearer === 0 ? 1 : 0];
+  const end = ends.find((value) => Math.abs(body.s - value) * surface.length - BODY_SIZE / 2 >= SPRING_MIN);
+  if (end === undefined) return null;
+  const length = Math.abs(body.s - end) * surface.length - BODY_SIZE / 2;
+  return { id: newId("k"), bodyId: body.id, end, k: 20, rest: length / PX_PER_METRE };
+}
 
 /** A full scene's line: what is already there and how to make room, anchored to that element. */
 const full = (code: string, message: string, elementId: string): ValidationIssue => ({ code, message, elementId });
@@ -19,6 +30,10 @@ export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []):
     if (scene.appliedForces.length) return full("too_many_forces", "This scene already has its push, so delete it to add a new one.", scene.appliedForces[0].id);
     if (!scene.bodies.length) return issue("force_unknown_body");
     return scene.bodies.some((body) => canPush(scene, body)) ? null : issue("unknown_surface");
+  }
+  if (tool === "spring") {
+    if (scene.springs.length) return full("too_many_springs", "This scene already has its spring, so delete it to add a new one.", scene.springs[0].id);
+    return scene.bodies.some((body) => canSpring(scene, body)) ? null : issue("spring_unknown_ref");
   }
   if (tool !== "rope") return null;
   if (scene.ropes.length) return full("too_many_ropes", "This scene already has its rope, so delete it to draw a new one.", scene.ropes[0].id);
