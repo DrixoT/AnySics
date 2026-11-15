@@ -171,7 +171,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   pose. Dots never paint over a body.
 - Acceleration: a 44px dashed Cobalt arrow with an open head beside each
   moving body, parallel to its travel, carries the `a` label (the AI's
-  claim). Every analyze label keeps clear of arrows, ropes and bodies.
+  claim). Every analyze label keeps clear of arrows, ropes, bodies and the start ghost.
 - Velocity: beside each `a` marker, a solid Cobalt arrow with a filled head
   grows with `v = a·t` and reaches the marker's 44px at the end of the run;
   `v` and `a` read as one two-line badge, `v` always on top (the pair moves
@@ -187,20 +187,22 @@ AI glow. Shadows are tinted from Ink at low alpha.
   baseline, always to its right, starting by the button. The thumb is a
   100px Panel chip, 44px tall, reading `t = 0.64 s` in mono, with a grip of
   two hairlines at each edge; under reduced motion a still Cobalt ring
-  holds on it until the first scrub. The rail fills in Cobalt up to the
+  holds on it at `t = 0` until time first moves. The rail fills in Cobalt up to the
   thumb's centre and carries a tick, seated on its top edge, for each of
   the eight equal time steps. It travels with the playback; dragging it,
   pressing the rail or using the arrow keys pauses and sets `t`. Held part
-  way through, the primary action is Play and runs the motion on from `t`;
-  at the end it is Replay. A static answer has no track.
-- Motion graphs: a 216 by 192 Panel card in the first free canvas corner
+  way through, the primary action is Play and runs the motion on from `t`
+  (under reduced motion it steps `t` to the next equal-time instant); at
+  the end it is Replay. A static answer has no track.
+- Motion graphs: a 216 by 188 Panel card in the first free canvas corner
   (top right first) with `x`(t) in Ink over `v`(t) in Cobalt on one time
   axis. Each plot's header reads its value at the cursor (`x = 0.49 m`,
-  `v = 1.68 m/s`), the same numbers as the body label and the slider; the
+  `v = 1.68 m/s`), the same numbers as the body label and the slider, and
+  the `x` header starts with the trail's equal-time dot; the
   end values are small Muted scale marks at the top of each axis and under
-  the t-axis's end. Curves are solid up to `t` and dashed after it, one
-  full-strength Cobalt cursor runs through both with an 8px grab handle on
-  the t-axis, and the equal-time dots repeat on the `x` curve. Dragging
+  the t-axis's end. Curves are solid up to `t` and dashed after it (the
+  dashed future at 3:1 or more against Panel), one full-strength Cobalt
+  cursor runs through both with an 8px grab handle 4px below the t-axis, and the equal-time dots repeat on the `x` curve. Dragging
   anywhere on the card scrubs `t`. With no corner clear of the scene the
   card is not shown. Bodies, thumb, readouts and both cursors read one
   rounded clock.
@@ -243,7 +245,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
   answer rests at `t = 0` with a ghost outline at the end position, and the
   student moves time by hand on the track or the graphs. The primary action
-  stays Replay there (back to `t = 0`); it never offers Play.
+  is Play while `t` is before the end: each press steps `t` to the next of
+  the eight equal-time instants, with no animation. At the end it is Replay,
+  back to `t = 0`. The preference is read when the answer arrives; turning
+  it on mid-run stops the motion and holds it at the current `t`.
 
 ## 8. Anti-Patterns (Banned)
 
