@@ -17,7 +17,8 @@ import "./analyze.css";
 export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScene; mode: Mode; tokens: ThemeTokens }) {
   const { playback, timing, barStart, analyzeLayout, onHintMeasured } = analyze;
   if (!(mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart)) return null;
-  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+  // `drive` is signed along the surface axis; the gauge compares its size with the friction limit.
+  return <NetPullBar drive={Math.abs(playback.answer.drive)} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", motion: "Motion", air: "Air resistance" } as const;
