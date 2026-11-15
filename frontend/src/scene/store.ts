@@ -1,23 +1,25 @@
 import { create } from "zustand";
 import { presets } from "./presets";
+import { upgradeScene, validScene } from "./validate";
+export { upgradeScene, validScene };
 import { bodyPose } from "./geometry";
-import type { AppliedForce, Body, Pulley, Rope, Scene, Surface } from "./types";
+import type { AppliedForce, Body, Pulley, Rope, Scene, Spring, Surface } from "./types";
 import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
 
 export type Mode = "build" | "exercise" | "analyze";
-export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | null;
+export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | "spring" | null;
 export const editGesture = { active: false };
 function logEdit(payload: Record<string, unknown>) { if (!editGesture.active) logEvent("edit", payload); }
 export type RailDrag = { tool: Exclude<Tool, null>; x: number; y: number; pointerId: number };
-type Element = Surface | Body | Pulley | Rope | AppliedForce;
+type Element = Surface | Body | Pulley | Rope | AppliedForce | Spring;
 type SceneStore = {
   scene: Scene; mode: Mode; tool: Tool; selectionId: string | null;
   railDrag: RailDrag | null; setRailDrag: (drag: RailDrag | null) => void;
   studentForces: StudentForce[]; studentForcesRevision: number; sceneEpoch: number; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
   setMode: (mode: Mode) => void; setTool: (tool: Tool) => void; select: (id: string | null) => void;
   addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void; setFindings: (findings: Finding[]) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
-  loadScene: (scene: Scene, presetIndex?: number) => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce", element: Element) => void;
+  loadScene: (scene: Scene, presetIndex?: number) => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring", element: Element) => void;
   update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
   applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void;
 };
@@ -28,22 +30,8 @@ function persist(scene: Scene) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem("anysics.scene", JSON.stringify(scene)); } catch { /* storage can be unavailable */ } }, 300);
 }
-export function validScene(value: unknown): value is Scene {
-  if (!value || typeof value !== "object") return false;
-  try {
-    const scene = value as Scene;
-    const finite = (item: object, keys: string[]) => keys.every((key) => Number.isFinite((item as Record<string, unknown>)[key]));
-    const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
-    return scene.version === 1 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces].every(Array.isArray)
-      && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]))
-      && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string"))
-      && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]))
-      && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId", "pulleyId"]))
-      && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]));
-  } catch { return false; }
-}
 export function restoreScene(raw: string | null): Scene {
-  try { if (raw) { const parsed: unknown = JSON.parse(raw); if (validScene(parsed)) return parsed; } } catch { /* use preset */ }
+  try { if (raw) { const scene = upgradeScene(JSON.parse(raw)); if (scene) return scene; } } catch { /* use preset */ }
   return structuredClone(presets[2]);
 }
 function initialScene(): Scene {
@@ -72,13 +60,13 @@ export const useSceneStore = create<SceneStore>((set) => ({
   applyForcesSnapshot: (forces) => { set((state) => ({ studentForces: forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); logEdit({ action: "undo", elementType: "forces" }); },
   loadScene: (scene, presetIndex) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, tool: null, selectionId: null, studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
   add: (kind, element) => { set((state) => {
-    const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes";
+    const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs";
     const scene = { ...state.scene, [key]: [...state.scene[key], element] } as Scene;
     return { ...sceneChange(state, scene), selectionId: element.id, tool: null };
   }); logEdit({ action: "add", elementType: kind }); },
   update: (id, patch) => {
     const before = useSceneStore.getState().scene;
-    const keys = ["surfaces", "bodies", "pulleys", "ropes", "appliedForces"] as const;
+    const keys = ["surfaces", "bodies", "pulleys", "ropes", "appliedForces", "springs"] as const;
     const key = keys.find((key) => before[key].some((element) => element.id === id));
     const element = key && before[key].find((element) => element.id === id);
     if (!key || !element || Object.entries(patch).every(([key, value]) => (element as Record<string, unknown>)[key] === value)) return;
@@ -93,18 +81,19 @@ export const useSceneStore = create<SceneStore>((set) => ({
     logEdit({ action: "update", elementType: key === "bodies" ? "body" : key === "appliedForces" ? "appliedForce" : key.slice(0, -1) });
   },
   setGravity: (gravity) => { if (useSceneStore.getState().scene.g === gravity) return; set((state) => sceneChange(state, { ...state.scene, g: gravity })); logEdit({ action: "update", elementType: "gravity" }); },
-  remove: (id) => { const before = useSceneStore.getState().scene; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces].some((item) => item.id === id)) return; set((state) => {
+  remove: (id) => { const before = useSceneStore.getState().scene; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : before.springs.some((item) => item.id === id) ? "spring" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces, ...before.springs].some((item) => item.id === id)) return; set((state) => {
     const scene = structuredClone(state.scene);
     if (scene.bodies.some((body) => body.id === id)) {
       scene.ropes = scene.ropes.filter((rope) => rope.fromBodyId !== id && rope.toBodyId !== id);
       scene.appliedForces = scene.appliedForces.filter((force) => force.bodyId !== id);
+      scene.springs = scene.springs.filter((spring) => spring.bodyId !== id);
       scene.bodies = scene.bodies.filter((body) => body.id !== id);
     } else if (scene.surfaces.some((surface) => surface.id === id)) {
-      for (const body of scene.bodies.filter((item) => item.surfaceId === id)) { const pose = bodyPose(scene, body); body.surfaceId = null; body.x = pose.x; body.y = pose.y; }
+      for (const body of scene.bodies.filter((item) => item.surfaceId === id)) { const pose = bodyPose(scene, body); body.surfaceId = null; body.x = pose.x; body.y = pose.y; scene.springs = scene.springs.filter((spring) => spring.bodyId !== body.id); }
       scene.surfaces = scene.surfaces.filter((surface) => surface.id !== id);
     } else if (scene.pulleys.some((pulley) => pulley.id === id)) {
       scene.ropes = scene.ropes.filter((rope) => rope.pulleyId !== id); scene.pulleys = scene.pulleys.filter((item) => item.id !== id);
-    } else { scene.ropes = scene.ropes.filter((item) => item.id !== id); scene.appliedForces = scene.appliedForces.filter((item) => item.id !== id); }
+    } else { scene.ropes = scene.ropes.filter((item) => item.id !== id); scene.appliedForces = scene.appliedForces.filter((item) => item.id !== id); scene.springs = scene.springs.filter((item) => item.id !== id); }
     return { ...sceneChange(state, scene), selectionId: state.selectionId === id ? null : state.selectionId };
   }); logEdit({ action: "remove", elementType }); },
 }));

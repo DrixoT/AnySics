@@ -4,13 +4,14 @@ import { validate } from "./validate";
 import type { Scene } from "./types";
 
 const clean: Scene = {
-  version: 1,
+  version: 2,
   g: 9.8,
   surfaces: [{ id: "s1", x: 200, y: 480, length: 500, angleDeg: 0, muS: 0.5, muK: 0.4 }],
   bodies: [{ id: "b1", label: "A", mass: 2, surfaceId: "s1", s: 0.5, x: 0, y: 0 }],
   pulleys: [],
   ropes: [],
   appliedForces: [],
+  springs: [],
 };
 
 const twoBodies: Scene = {
@@ -34,11 +35,14 @@ const cases: [string, (scene: Scene) => void][] = [
   ["friction_order", (s) => { s.surfaces[0].muK = 0.6; }],
   ["unknown_surface", (s) => { s.bodies[0].surfaceId = "missing"; }],
   ["force_unknown_body", (s) => s.appliedForces.push({ id: "f1", bodyId: "missing", magnitude: 1, angleDeg: 0 })],
+  ["too_many_springs", (s) => s.springs.push({ id: "k1", bodyId: "b1", end: 0, k: 20, rest: 3 }, { id: "k2", bodyId: "b1", end: 1, k: 20, rest: 3 })],
+  ["spring_unknown_ref", (s) => s.springs.push({ id: "k1", bodyId: "missing", end: 0, k: 20, rest: 3 })],
+  ["spring_k", (s) => s.springs.push({ id: "k1", bodyId: "b1", end: 0, k: 0, rest: 3 })],
 ];
 
 describe("scene validation", () => {
-  it("loads all six presets and validates each", () => {
-    expect(presets).toHaveLength(6);
+  it("loads all eight presets and validates each", () => {
+    expect(presets).toHaveLength(8);
     for (const scene of presets) expect(validate(scene)).toEqual([]);
   });
 

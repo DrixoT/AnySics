@@ -1,12 +1,11 @@
-import { BODY_SIZE, bodyPose, pulleyRadius, slopeUnit } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, bodyPose, pulleyRadius, slopeUnit } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
 // ponytail: one stage per page, so the visible bottom is module state; pass it explicitly if a second stage appears
 let playfieldBottom = 680;
 export function setPlayfieldBottom(y: number) { playfieldBottom = y; }
 
-/** World units per metre of travel. */
-export const PX_PER_METRE = 40;
+export { PX_PER_METRE };
 /** The run the animation plays: progress 0..1 covers these seconds. */
 export const RUN_SECONDS = 2;
 

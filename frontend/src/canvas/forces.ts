@@ -2,7 +2,7 @@ import type { StudentForce } from "../analyze/api";
 import type { ThemeTokens } from "../theme";
 
 export function forceSymbol(type: StudentForce["type"]): string | undefined {
-  return { gravity: "mg", normal: "N", friction: "f", tension: "T", applied: "F", motion: undefined, air: undefined }[type];
+  return { gravity: "mg", normal: "N", friction: "f", tension: "T", applied: "F", spring: "Fs", motion: undefined, air: undefined }[type];
 }
 
 export function forceColor(type: StudentForce["type"], tokens: ThemeTokens): string {
