@@ -20,7 +20,12 @@ ANALYSIS_SYSTEM = (
     "You are solving a 2D Newtonian mechanics problem described as a JSON scene graph. "
     "Angles are measured from +x counter-clockwise, y points up, the surface rises to the right at angleDeg, "
     "s is position along the surface, and g is given. Return every force on every body, drive, maxStaticFriction, "
-    "regime, acceleration, tension, motion and a one-sentence hint for a high school student, with no dashes."
+    "regime, acceleration, tension, motion and a one-sentence hint for a high school student, with no dashes. "
+    "A spring ties a block to a post at one end of its surface (end 0 is the start, 1 the far end). There are 40 canvas units "
+    "per metre and blocks are 56 units wide, so the spring's length is |s - end| * surface length - 28 units and its stretch "
+    "x = length / 40 - rest metres, positive when stretched. Its force is k|x| along the surface, toward the post when "
+    "stretched and away from it when compressed; report it as type spring exerted by the spring id, and give acceleration "
+    "at the instant of release."
 )
 HINT_SYSTEM = (
     "The solver has already established that the student is wrong about each listed force. Do not contradict it. "

@@ -3,7 +3,7 @@ from math import cos, radians, sin
 
 import sympy as sp
 
-from app.schemas import Analysis, AppliedForce, Body, Scene, Surface, validate_scene
+from app.schemas import Analysis, AppliedForce, Body, Scene, Spring, Surface, validate_scene
 
 
 EPSILON = 1e-9
@@ -26,6 +26,8 @@ class Solution:
     acceleration: float = 0.0
     tension: float | None = None
     friction: float = 0.0
+    spring: Spring | None = None
+    spring_force: float = 0.0
 
 
 def _unsupported(reason: str) -> Analysis:
@@ -44,10 +46,22 @@ def _classify(scene: Scene) -> tuple[Solution | None, Analysis | None]:
     bodies = scene.bodies
     ropes = scene.ropes
     forces = scene.appliedForces
+    if scene.springs and ropes:
+        return None, _unsupported("A spring works with one block and no rope, so remove the rope.")
     if len(forces) > 0 and next((body for body in bodies if body.id == forces[0].bodyId), None).surfaceId is None:
         return None, _unsupported(HANGING_FORCE_REASON)
 
-    if len(bodies) == 1 and not ropes and bodies[0].surfaceId is not None:
+    if len(bodies) == 1 and len(scene.springs) == 1 and not ropes and bodies[0].surfaceId is not None:
+        body = bodies[0]
+        spring = scene.springs[0]
+        surface = _surface_for(scene, body)
+        length = abs(float(body.s) - spring.end) * float(surface.length) - 28
+        stretch = length / 40 - float(spring.rest)
+        sigma = 1 if spring.end == 0 else -1
+        spring_force = -float(spring.k) * stretch * sigma
+        return Solution("S", body, surface, None, forces[0] if forces else None, spring=spring, spring_force=spring_force), None
+
+    if len(bodies) == 1 and not ropes and not scene.springs and bodies[0].surfaceId is not None:
         body = bodies[0]
         return Solution("A", body, _surface_for(scene, body), None, forces[0] if forces else None), None
 
@@ -107,7 +121,7 @@ def _solve_a(scene: Scene, solution: Solution) -> None:
     if normal <= 0:
         solution.normal = normal
         return
-    drive = -float(body.mass) * float(scene.g) * sin(theta) + along
+    drive = -float(body.mass) * float(scene.g) * sin(theta) + along + (solution.spring_force if solution.family == "S" else 0.0)
     max_static = float(surface.muS) * normal
     solution.normal, solution.drive, solution.max_static = normal, drive, max_static
     eps = EPSILON * max(1.0, max_static)
@@ -184,7 +198,7 @@ def solve_family(scene: Scene) -> tuple[Solution | None, Analysis | None]:
     if failure is not None:
         return None, failure
     assert solution is not None
-    if solution.family == "A":
+    if solution.family in {"A", "S"}:
         _solve_a(scene, solution)
     elif solution.family == "B1":
         _solve_b1(scene, solution)
