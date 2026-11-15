@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { logEvent } from "../events";
-import { GRAPH_SIZE, THUMB_WIDTH, kinematics } from "./timeline";
+import { GRAPH_SIZE, THUMB_WIDTH, kinematics, roundTime } from "./timeline";
 import type { AnalyzeScene } from "./useAnalyzeScene";
 
 type Source = "thumb" | "plot";
@@ -31,10 +31,12 @@ const seconds = (t: number) => t.toFixed(2);
  * `t = 1.20 s`. It travels with the playback, and dragging it (or pressing anywhere on the track) pauses and sets `t`.
  */
 function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
-  const { t, travel, analyzeLayout: { track } } = analyze, length = (track?.width ?? 0) - THUMB_WIDTH;
+  const { t, travel, playback: { answer }, analyzeLayout: { track } } = analyze, length = (track?.width ?? 0) - THUMB_WIDTH;
   const scrub = useScrub(analyze, "thumb", (event, grab) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - THUMB_WIDTH / 2 - grab) / length) * travel);
   if (!track) return null;
   const at = clamp01(t / travel) * length;
+  // Screen readers hear where the bodies are and how fast they go, since the graphs and the v labels are not in the page text.
+  const now = kinematics(answer?.acceleration ?? 0, roundTime(t)), valueText = `t = ${seconds(t)} s, x = ${now.x.toFixed(2)} m, v = ${now.v.toFixed(2)} m/s`;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? STEP * 5 : STEP;
     const next = { ArrowRight: t + step, ArrowUp: t + step, ArrowLeft: t - step, ArrowDown: t - step, PageUp: t + step * 5, PageDown: t - step * 5, Home: 0, End: travel }[event.key];
@@ -50,7 +52,7 @@ function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
       <div className="absolute inset-y-[-1px] left-[-1px] rounded-[3px] bg-accent" style={{ width: at + 2 }} />
       {Array.from({ length: 7 }, (_, index) => <span key={index} className={`absolute top-[-6px] h-[4px] w-px ${(index + 1) / 8 <= t / travel ? "bg-accent" : "bg-muted opacity-60"}`} style={{ left: (index + 1) / 8 * length - 1.5 }} />)}
     </div>
-    <div role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={`t = ${seconds(t)} s`}
+    <div role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-[8px] border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
       style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)` }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       <span>t</span><span className="text-muted">=</span><span>{seconds(t)}</span><span className="text-muted">s</span>
