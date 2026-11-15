@@ -57,7 +57,7 @@ function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
     </div>
     <div role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-[8px] border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
-      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed ? { boxShadow: "0 0 0 3px var(--panel), 0 0 0 5px var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
+      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed && t === 0 ? { boxShadow: "0 0 0 3px var(--panel), 0 0 0 5px var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       {/* Grip: two hairlines at each edge say the chip slides. */}
       {[6, 9, THUMB_WIDTH - 10, THUMB_WIDTH - 7].map((left) => <span key={left} aria-hidden="true" className="absolute top-[17px] h-[10px] w-px bg-muted opacity-45" style={{ left }} />)}
       <span>t</span><span className="text-muted">=</span><span>{seconds(t)}</span><span className="text-muted">s</span>
@@ -81,32 +81,35 @@ function TimeGraphs({ analyze }: { analyze: AnalyzeScene }) {
   const vPath = (from: number, to: number) => `M${X(from)} ${Y(V_PLOT, a * from, end.v)} L${X(to)} ${Y(V_PLOT, a * to, end.v)}`;
   const now = kinematics(a, roundTime(t)), cursor = X(t);
   const axes = (plot: { top: number; bottom: number }) => <path d={`M${PLOT.left} ${plot.top - 4} V${plot.bottom} H${PLOT.right + 6}`} fill="none" stroke="var(--muted)" strokeWidth="1" opacity=".55" />;
-  const header = (y: number, symbol: string, number: string, unit: string, color: string) => <text x={12} y={y} className="font-mono tabular-nums" fontSize="13" fill="var(--ink)">{symbol}<tspan fill="var(--muted)"> = </tspan><tspan fill={color}>{number}</tspan><tspan fill="var(--muted)"> {unit}</tspan></text>;
+  const header = (y: number, symbol: string, number: string, unit: string, color: string) => <text x={20} y={y} className="font-mono tabular-nums" fontSize="13" fill="var(--ink)">{symbol}<tspan fill="var(--muted)"> = </tspan><tspan fill={color}>{number}</tspan><tspan fill="var(--muted)"> {unit}</tspan></text>;
   const scale = (x: number, y: number, text: string, anchor: "start" | "end") => <text x={x} y={y} textAnchor={anchor} className="font-mono tabular-nums" fontSize="10" fill="var(--muted)">{text}</text>;
   return <div title="Motion" aria-hidden="true" className="analyze-graphs analyze-time-in absolute z-20 touch-none select-none rounded-[8px] border border-hairline bg-panel" style={{ left: graphs.x, top: graphs.y, width: graphs.width, height: graphs.height }}
     onPointerDown={(event) => scrub.onPointerDown(event)} onPointerMove={scrub.onPointerMove} onPointerUp={scrub.release} onPointerCancel={scrub.release} onLostPointerCapture={scrub.release}>
     <svg width={graphs.width} height={graphs.height} viewBox={`0 0 ${GRAPH_SIZE.width} ${GRAPH_SIZE.height}`} className="block overflow-visible">
       {axes(X_PLOT)}{axes(V_PLOT)}
+      {/* The equal-time dot of the canvas trail: x is the distance those dots trace along the travel. */}
+      <circle cx={12} cy={X_PLOT.top - 14} r="2.5" fill="var(--muted)" stroke="var(--panel)" strokeWidth="1" />
       {header(X_PLOT.top - 10, "x", now.x.toFixed(2), "m", "var(--ink)")}
       {header(V_PLOT.top - 10, "v", now.v.toFixed(2), "m/s", "var(--accent)")}
       <text x={PLOT.right + 9} y={V_PLOT.bottom + 4} className="font-mono" fontSize="13" fill="var(--ink)">t</text>
       {/* Scale: each end value at the top of its axis under the dashed guide, the run's length under the t-axis's end. */}
       {scale(PLOT.left + 5, X_PLOT.top + 11, `${end.x.toFixed(2)} m`, "start")}
       {scale(PLOT.left + 5, V_PLOT.top + 11, `${end.v.toFixed(2)} m/s`, "start")}
-      {scale(PLOT.right + 2, V_PLOT.bottom + 14, `${seconds(travel)} s`, "end")}
+      {scale(PLOT.right + 2, V_PLOT.bottom + 17, `${seconds(travel)} s`, "end")}
       {/* End-value guides: the curves finish on these levels. */}
       {[X_PLOT, V_PLOT].map((plot) => <path key={`guide-${plot.top}`} d={`M${PLOT.left} ${plot.top} H${PLOT.right}`} stroke="var(--hairline)" strokeWidth="1" strokeDasharray="2 3" />)}
       <path d={`M${PLOT.right} ${V_PLOT.bottom} V${V_PLOT.bottom + 4}`} stroke="var(--muted)" strokeWidth="1" opacity=".55" />
       {/* Ghosted future, then the solid past. */}
-      <path d={xPath(t, travel)} fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="3 3" opacity=".35" />
-      <path d={vPath(t, travel)} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="3 3" opacity=".4" />
+      {/* Opacities keep the dashed future at 3:1 or more against Panel in both themes (x: 3.7 light, 5.1 dark; v: 3.4, 4.0). */}
+      <path d={xPath(t, travel)} fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="3 3" opacity=".55" />
+      <path d={vPath(t, travel)} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="3 3" opacity=".7" />
       {t > 0 && <path d={xPath(0, t)} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" />}
       {t > 0 && <path d={vPath(0, t)} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />}
       {/* The canvas's equal-time dots, on the x(t) curve: growing rises for equal steps of t. */}
       {Array.from({ length: 8 }, (_, index) => { const time = (index + 1) / 8 * travel; return time <= t + 1e-6 ? <circle key={index} cx={X(time)} cy={Y(X_PLOT, kinematics(a, time).x, end.x)} r="2.5" fill="var(--muted)" stroke="var(--panel)" strokeWidth="1" /> : null; })}
       {/* The cursor: one full-strength line through both plots, with a grab handle where it meets the t-axis. */}
       {[X_PLOT, V_PLOT].map((plot) => <path key={`cursor-${plot.top}`} d={`M${cursor} ${plot.top - 4} V${plot.bottom}`} stroke="var(--accent)" strokeWidth="1.5" />)}
-      <rect x={cursor - 4} y={V_PLOT.bottom - 4} width="8" height="8" rx="2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
+      <rect x={cursor - 4} y={V_PLOT.bottom} width="8" height="8" rx="2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
       <circle cx={cursor} cy={Y(X_PLOT, now.x, end.x)} r="4.5" fill="var(--ink)" stroke="var(--panel)" strokeWidth="2" />
       <circle cx={cursor} cy={Y(V_PLOT, now.v, end.v)} r="4.5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="2" />
     </svg>
