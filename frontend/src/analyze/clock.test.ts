@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { primaryAction, seekClock, tickClock } from "./clock";
+import { holdClock, nextInstant, primaryAction, seekClock, tickClock } from "./clock";
 
 const motionStart = 980, travel = 1.28, endMs = motionStart + travel * 1000;
 const action = (clock: { status: Parameters<typeof primaryAction>[0]["status"]; elapsed: number }, reduced = false) =>
@@ -31,8 +31,18 @@ describe("the answer's clock and the primary action", () => {
     expect(action(seekClock(motionStart, travel))).toBe("replay");
   });
 
-  it("under reduced motion a held clock always offers Replay (back to t = 0), never Play", () => {
-    expect(action(seekClock(motionStart, 0.5), true)).toBe("replay");
+  it("under reduced motion: Play at t = 0, each press lands on the next equal-time instant, Replay only at the end", () => {
+    expect(action(seekClock(motionStart, 0), true)).toBe("play");
+    expect(nextInstant(0, travel)).toBe(0.16);
+    expect(nextInstant(0.16, travel)).toBe(0.32);
+    expect(nextInstant(0.5, travel)).toBe(0.64); // from between two instants, to the next one
+    expect(nextInstant(1.12, travel)).toBe(travel);
+    expect(action(seekClock(motionStart, travel), true)).toBe("replay");
+  });
+
+  it("reduced motion switched on mid-run holds the clock at its rounded t", () => {
+    expect(holdClock(motionStart + 523.4, motionStart)).toEqual({ status: "paused", elapsed: motionStart + 520 });
+    expect(holdClock(300, motionStart)).toEqual({ status: "paused", elapsed: motionStart }); // still drawing arrows: t = 0
   });
 
   it("a run whose length changes mid-play ends at the new end, read on each frame", () => {
