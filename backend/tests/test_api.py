@@ -59,7 +59,9 @@ def test_analyze_stretched_spring_stub(client):
     assert response.status_code == 200
     answer = response.json()["answer"]
     assert answer["supported"] and answer["regime"] == "moving"
-    assert any(force["type"] == "spring" and force["magnitude"] == pytest.approx(30) for force in answer["forces"])
+    # Preset 7 by hand: k·x = 10 N/m × 1.00 m = 10 N toward the post, f = 0.10 × 9.8 = 0.98 N, a = (10 − 0.98)/1.0.
+    assert any(force["type"] == "spring" and force["magnitude"] == pytest.approx(10) and force["angleDeg"] == 180 for force in answer["forces"])
+    assert answer["acceleration"] == pytest.approx(9.02)
 
 
 def test_analyze_requires_key_outside_stub(client, monkeypatch):
