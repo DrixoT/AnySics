@@ -35,6 +35,14 @@ describe("the answer's clock and the primary action", () => {
     expect(action(seekClock(motionStart, 0.5), true)).toBe("replay");
   });
 
+  it("a run whose length changes mid-play ends at the new end, read on each frame", () => {
+    // Started as a 1.00 s run (end 1980 ms); a resize makes it 1.30 s: at 1.00 s it keeps playing instead of jumping to the end.
+    expect(tickClock(1980, motionStart + 1300)).toEqual({ status: "playing", elapsed: 1980 });
+    expect(tickClock(2280, motionStart + 1300).status).toBe("done");
+    // Shrunk to 0.50 s while at 0.60 s: the run ends on this frame instead of waiting, busy, for the old end.
+    expect(tickClock(1580, motionStart + 500).status).toBe("done");
+  });
+
   it("keeps the other states", () => {
     for (const [status, expected] of [["idle", "analyze"], ["loading", "busy"], ["error", "retry"], ["unsupported", "blocked"]] as const) expect(primaryAction({ status, t: 0, travel, reduced: false })).toBe(expected);
   });
