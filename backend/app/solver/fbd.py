@@ -77,10 +77,15 @@ def build_analysis(scene: Scene, solution: Solution) -> Analysis:
 
     if solution.family == "B2":
         hint = "The two masses balance, so nothing moves." if static else f"The heavier mass wins, so the system accelerates at {solution.acceleration:.2f} m/s²."
-    elif solution.family == "S" and static:
-        hint = f"Friction can hold up to {solution.max_static:.1f} N, more than the {abs(solution.drive):.1f} N pull of the spring and gravity, so the block stays put."
     elif solution.family == "S":
-        hint = f"The {abs(solution.drive):.1f} N pull beats friction's {solution.max_static:.1f} N limit, so the block starts at {solution.acceleration:.2f} m/s²."
+        # A stretched spring pulls the block toward its post; a squeezed one pushes it away.
+        assert solution.spring is not None
+        squeezed = solution.spring_force * (1 if solution.spring.end == 0 else -1) > 1e-9
+        word = "push" if squeezed else "pull"
+        if static:
+            hint = f"Friction can hold up to {solution.max_static:.1f} N, more than the {abs(solution.drive):.1f} N {word} of the spring and gravity, so the block stays put."
+        else:
+            hint = f"The {abs(solution.drive):.1f} N {word} beats friction's {solution.max_static:.1f} N limit, so the block starts at {solution.acceleration:.2f} m/s²."
     elif static:
         hint = f"Friction can hold up to {solution.max_static:.1f} N, more than the {abs(solution.drive):.1f} N pull, so nothing moves."
     else:

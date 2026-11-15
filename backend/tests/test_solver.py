@@ -311,3 +311,12 @@ def test_rope_and_spring_are_unsupported():
     ))
     assert not result.supported
     assert result.reason == "A spring works with one block and no rope, so remove the rope."
+
+
+def test_spring_hint_says_pull_when_stretched_and_push_when_squeezed():
+    stretched = solve(spring_scene())
+    squeezed = solve(spring_scene(s=136 / 600, rest=3.2))
+    held = solve(spring_scene(s=0.672, end=1, k=25, rest=3, angle=30, length=500, mu_s=0.3, mu_k=0.25, mass=2))
+    assert stretched.hint == "The 30.0 N pull beats friction's 3.4 N limit, so the block starts at 27.06 m/s²."
+    assert squeezed.hint == "The 10.0 N push beats friction's 3.4 N limit, so the block starts at 7.06 m/s²."
+    assert held.hint == "Friction can hold up to 5.1 N, more than the 0.2 N pull of the spring and gravity, so the block stays put."
