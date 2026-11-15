@@ -48,14 +48,10 @@ export const ACTION_BAND = ACTION_BOTTOM + ACTION + 16;
 /** The band as a canvas rect. */
 export const actionBand = (canvas: { width: number; height: number }): LabelRect => ({ x: 0, y: canvas.height - ACTION_BAND, width: canvas.width, height: ACTION_BAND });
 /** Width of the time thumb chip (`t = 1.20 s`). */
-export const THUMB_WIDTH = 88;
+export const THUMB_WIDTH = 100;
 /** Most travel the thumb gets: over four thumb widths. */
 export const TRACK_TRAVEL = 368;
 
-const overlapArea = (rect: LabelRect, avoid: LabelRect[]) => avoid.reduce((sum, item) => sum + (overlaps(rect, item) ? (Math.min(rect.x + rect.width, item.x + item.width) - Math.max(rect.x, item.x)) * (Math.min(rect.y + rect.height, item.y + item.height) - Math.max(rect.y, item.y)) : 0), 0);
-/** The first candidate touching nothing in `avoid`, else the one covering the least of it. */
-const firstFree = <T extends LabelRect>(candidates: T[], avoid: LabelRect[]) =>
-  candidates.find((rect) => !avoid.some((item) => overlaps(rect, item))) ?? candidates.reduce((best, rect) => overlapArea(rect, avoid) < overlapArea(best, avoid) ? rect : best);
 
 /**
  * The time track, in canvas px: inside the action band, on the primary action's baseline, right beside it, so time
@@ -66,15 +62,15 @@ export function trackPlacement({ canvas }: { canvas: { width: number; height: nu
   return { x: canvas.width / 2 + ACTION / 2 + GAP, y: canvas.height - ACTION_BOTTOM - ACTION, width, height: ACTION };
 }
 
-export const GRAPH_SIZE = { width: 216, height: 192 };
+export const GRAPH_SIZE = { width: 216, height: 188 };
 
-/** The linked x(t) and v(t) card, in canvas px: the first canvas corner clear of `avoid` (top right first). */
+/** The linked x(t) and v(t) card, in canvas px: the first canvas corner clear of `avoid` (top right first), or none, so it never covers the scene. */
 export function graphPlacement({ canvas, avoid = [] }: { canvas: { width: number; height: number }; avoid?: LabelRect[] }) {
   const { width, height } = GRAPH_SIZE, right = canvas.width - MARGIN - width, bottom = canvas.height - ACTION_BAND - height;
-  return firstFree([
+  return [
     { x: right, y: MARGIN, width, height },
     { x: MARGIN, y: MARGIN, width, height },
     { x: right, y: bottom, width, height },
     { x: MARGIN, y: bottom, width, height },
-  ], avoid);
+  ].find((rect) => rect.y >= MARGIN && !avoid.some((item) => overlaps(rect, item))) ?? null;
 }
