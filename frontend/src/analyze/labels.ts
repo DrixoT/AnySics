@@ -42,8 +42,8 @@ function forceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
   });
 }
 
-/** Spacing (world units) between collinear arrows on one body that point the same way. */
-export const COLLINEAR_GAP = 6;
+/** Spacing (world units) between collinear arrows on one body that point the same way: a full head (11) plus its stroke (3). */
+export const COLLINEAR_GAP = 14;
 
 /**
  * Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, length from the magnitude. Arrows on one body
