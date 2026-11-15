@@ -6,7 +6,7 @@ import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats, overlaps } from "./beats";
 import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBox, surfaceBox, type LabelRect } from "./labels";
-import { firstTurn, springRun, springSceneAt } from "./oscillation";
+import { answerAt, firstTurn, springRun, springSceneAt } from "./oscillation";
 import { actionBand, graphPlacement, progressAt, roundTime, trackPlacement, travelTime, union } from "./timeline";
 import type { Analysis } from "./api";
 
@@ -39,6 +39,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const endScene = answer ? endSceneForAnswer(scene, answer, settled.scale) : scene;
     // A spring swings past its end pose: its widest reach is the first turning point, so that frame is swept too.
     const run = answer && springRun(scene, answer), turnScene = run ? springSceneAt(scene, run, firstTurn(run)) : null;
+    // A spring run redraws its arrows and labels at every t, so it is sampled at its start, first turn and 24 steps.
+    const samples = run ? [0, firstTurn(run), ...Array.from({ length: 24 }, (_, index) => run.duration * (index + 1) / 24)].map((time) => ({ time, frame: springSceneAt(scene, run, time) })) : [];
     const sweep = (box: (frame: Scene) => LabelRect) => [scene, ...(turnScene ? [turnScene] : []), endScene].map(box).reduce(union);
     // Everything that slides is kept out as the box it sweeps from t = 0 to the end of the run (one box for a static answer).
     const swept = answer ? [
@@ -48,7 +50,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       // The coil stretches and squeezes with the block.
       ...scene.springs.flatMap((spring) => springBox(scene, spring) ? [sweep((frame) => springBox(frame, spring)!)] : []),
       ...(() => {
-        const frames = [scene, ...(turnScene ? [turnScene] : []), endScene].map((frame) => aiForceSegments(frame, answer, settled.scale));
+        if (run) return samples.flatMap(({ time, frame }) => aiForceSegments(frame, answerAt(scene, answer, time), settled.scale).map((item) => lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y })));
+        const frames = [scene, endScene].map((frame) => aiForceSegments(frame, answer, settled.scale));
         return frames[0].map((_, index) => frames.map((segments) => lineBox({ x1: segments[index].start.x, y1: segments[index].start.y, x2: segments[index].end.x, y2: segments[index].end.y })).reduce(union));
       })(),
       ...scene.ropes.flatMap((rope) => {
@@ -67,8 +70,9 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       const overlay = [gaugeKeepOut, ...(answer?.hint ? [placed.hint] : []), ...edges].map(toWorld);
       // Each label as the box it sweeps from t = 0 to the end, since labels ride along with their body.
       const boxes = answer ? (() => {
-        const frames = [scene, ...(turnScene ? [turnScene] : []), endScene].map((frame) => labelsNow(frame, scene, answer, settled.scale, overlay));
-        // Each label, `a` marker and `v` lane as the box it sweeps over every frame (start, a spring's first turn, end).
+        if (run) return samples.flatMap(({ time, frame }) => labelsNow(frame, scene, answer, settled.scale, overlay, time).flatMap((label) => [label as LabelRect, ...[label.marker, label.vector].flatMap((line) => line ? [lineBox(line)] : [])])).map(toScreen);
+        const frames = [scene, endScene].map((frame) => labelsNow(frame, scene, answer, settled.scale, overlay));
+        // Each label, `a` marker and `v` lane as the box it sweeps from the first frame to the last.
         const across = (pick: (labels: (typeof frames)[number], index: number) => LabelRect | null) => (index: number) => { const boxes = frames.map((labels) => pick(labels, index)); return boxes.every(Boolean) ? [(boxes as LabelRect[]).reduce(union)] : []; };
         const label = across((labels, index) => labels[index]), marker = across((labels, index) => labels[index].marker ? lineBox(labels[index].marker!) : null), vector = across((labels, index) => labels[index].vector ? lineBox(labels[index].vector!) : null);
         return frames[0].flatMap((_, index) => [...label(index), ...marker(index), ...vector(index)]).map(toScreen);

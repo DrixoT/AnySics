@@ -16,7 +16,7 @@ export function createSpring(scene: Scene, body: Body): Spring | null {
   const end = ends.find((value) => Math.abs(body.s - value) * surface.length - BODY_SIZE / 2 >= SPRING_MIN);
   if (end === undefined) return null;
   const length = Math.abs(body.s - end) * surface.length - BODY_SIZE / 2;
-  return { id: newId("k"), bodyId: body.id, end, k: 20, rest: length / PX_PER_METRE };
+  return { id: newId("k"), bodyId: body.id, end, k: 10, rest: length / PX_PER_METRE };
 }
 
 /** A full scene's line: what is already there and how to make room, anchored to that element. */

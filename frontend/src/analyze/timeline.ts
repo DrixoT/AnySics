@@ -4,7 +4,7 @@ import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { sceneAt, type LabelRect } from "./labels";
 import { PX_PER_METRE, RUN_SECONDS } from "./displacement";
-import { springKinematics, springRun } from "./oscillation";
+import { springKinematics, springLaneSpeed, springRun } from "./oscillation";
 
 export { PX_PER_METRE, RUN_SECONDS };
 
@@ -18,12 +18,18 @@ export function kinematics(acceleration: number, t: number) {
 
 /**
  * Where the answer puts its moving body `t` seconds into the motion: `x` in metres along the way it set off, `v` in
- * m/s the same way. Uniform acceleration for most scenes, the spring's oscillation for a block on a spring. The bodies,
+ * m/s the same way; for a block on a spring, `x` is the spring's stretch (as in Build) and `v = dx/dt`. Uniform acceleration for most scenes, the spring's oscillation for a block on a spring. The bodies,
  * the thumb and both graphs all read this one function.
  */
 export function motionAt(scene: Scene, answer: Analysis, t: number) {
   const run = springRun(scene, answer);
   return run ? springKinematics(run, t) : kinematics(answer.acceleration, t);
+}
+
+/** Speed along the way the body set off at `t`: the `v` arrow's lane (for uniform acceleration it is `v` itself). */
+export function laneSpeedAt(scene: Scene, answer: Analysis, t: number) {
+  const run = springRun(scene, answer);
+  return run ? springLaneSpeed(run, t) : kinematics(answer.acceleration, t).v;
 }
 
 /** Seconds the answer's bodies move before their clamped travel stops them (at most the run), 0 when nothing moves. */

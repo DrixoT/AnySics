@@ -137,7 +137,7 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
   await page.getByRole("button", { name: "Preset 7" }).click();
   // Build: the spring's own scrubber sets k, and the stretch reads x by its tick.
   await page.locator('.canvas-element-button[aria-label="Spring"]').focus();
-  await expect(page.getByRole("button", { name: "Spring constant in newtons per metre" })).toContainText("20");
+  await expect(page.getByRole("button", { name: "Spring constant in newtons per metre" })).toContainText("10");
   await expect(page.getByLabel("Massless")).toHaveCount(1);
   await assertTextCensus(page);
 
@@ -157,7 +157,7 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
   await page.getByRole("radio", { name: "Analyze" }).click();
   await page.getByRole("button", { name: "Analyze" }).click();
   const time = page.getByRole("slider", { name: "Time" });
-  await expect(time).toHaveAttribute("aria-valuemax", "3.52");
+  await expect(time).toHaveAttribute("aria-valuemax", "4.97");
   await time.focus();
   await page.keyboard.press("End");
   await expect(time).toHaveAttribute("aria-valuetext", /v = -?0\.00 m\/s/);

@@ -38,7 +38,7 @@ it("creates a zero-stretch spring at the nearer surface end", () => {
   body.s = .3;
   const spring = createSpring(scene, body)!;
   expect(spring.end).toBe(0);
-  expect(spring.k).toBe(20);
+  expect(spring.k).toBe(10);
   expect(springGeometry({ ...scene, springs: [spring] }, spring)?.x).toBeCloseTo(0);
 });
 

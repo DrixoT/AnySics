@@ -79,7 +79,8 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
   // One sampled curve per plot, from the same motion the bodies follow (a parabola and a line, or a decaying swing).
   const motion = (time: number) => motionAt(analyze.scene, answer, time);
   const samples = Array.from({ length: 97 }, (_, index) => ({ time: travel * index / 96, ...motion(travel * index / 96) }));
-  const range = (key: "x" | "v") => ({ min: Math.min(0, ...samples.map((item) => item[key])), max: Math.max(0, ...samples.map((item) => item[key])) });
+  // Each plot spans its own values (a run from rest starts at 0; a spring's stretch starts where it was released).
+  const range = (key: "x" | "v") => ({ min: Math.min(...samples.map((item) => item[key])), max: Math.max(...samples.map((item) => item[key])) });
   const xRange = range("x"), vRange = range("v");
   const X = (time: number) => PLOT.left + (PLOT.right - PLOT.left) * time / travel;
   const Y = (plot: { top: number; bottom: number }, value: number, { min, max }: { min: number; max: number }) => plot.bottom - (plot.bottom - plot.top) * (max > min ? (value - min) / (max - min) : 0);
@@ -89,7 +90,8 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
   };
   const xPath = (from: number, to: number) => path(X_PLOT, "x", from, to), vPath = (from: number, to: number) => path(V_PLOT, "v", from, to);
   const now = motion(roundTime(t)), cursor = X(t);
-  // The time axis runs through zero: the bottom for a run from rest, mid-plot when v swings negative.
+  // The time axis runs through zero (for a spring's x, its natural length) when zero is in range, else along the bottom.
+  const zero = (plot: { top: number; bottom: number }, { min, max }: { min: number; max: number }) => min <= 1e-9 && max >= -1e-9 ? Y(plot, 0, { min, max }) : plot.bottom;
   const axes = (plot: { top: number; bottom: number }, zero = plot.bottom) => <path d={`M${PLOT.left} ${plot.top - 4} V${plot.bottom} M${PLOT.left} ${zero} H${PLOT.right + 6}`} fill="none" stroke="var(--muted)" strokeWidth="1" opacity=".55" />;
   const header = (y: number, symbol: string, number: string, unit: string, color: string) => <text x={20} y={y} className="font-mono tabular-nums" fontSize="13" fill="var(--ink)">{symbol}<tspan fill="var(--muted)"> = </tspan><tspan fill={color}>{number}</tspan><tspan fill="var(--muted)"> {unit}</tspan></text>;
   // A top-value mark sits on the side its curve leaves free: the left for a run from rest (it ends at the top), the
@@ -99,7 +101,7 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
   return <div title="Motion" aria-hidden="true" className="analyze-graphs analyze-time-in absolute z-20 touch-none select-none rounded-control border border-hairline bg-panel" style={{ left: graphs.x, top: graphs.y, width: graphs.width, height: graphs.height }}
     onPointerDown={(event) => scrub.onPointerDown(event)} onPointerMove={scrub.onPointerMove} onPointerUp={scrub.release} onPointerCancel={scrub.release} onLostPointerCapture={scrub.release}>
     <svg width={graphs.width} height={graphs.height} viewBox={`0 0 ${GRAPH_SIZE.width} ${GRAPH_SIZE.height}`} className="block overflow-visible">
-      {axes(X_PLOT)}{axes(V_PLOT, Y(V_PLOT, 0, vRange))}
+      {axes(X_PLOT, zero(X_PLOT, xRange))}{axes(V_PLOT, zero(V_PLOT, vRange))}
       {/* The equal-time dot of the canvas trail: x is the distance those dots trace along the travel. */}
       <circle cx={12} cy={X_PLOT.top - 14} r="2.5" fill="var(--muted)" stroke="var(--panel)" strokeWidth="1" />
       {header(X_PLOT.top - 10, "x", now.x.toFixed(2), "m", "var(--ink)")}
