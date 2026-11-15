@@ -204,7 +204,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   const labels: AnalyzeLabel[] = [];
   const place = (anchor: Point, text: string, along: Point, across: Point, need: number) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale;
-    const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale]), obstacles, need);
+    const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale, need + 40 / scale, need + 56 / scale]), obstacles, need);
     obstacles.rects.push(rect);
     return rect;
   };
