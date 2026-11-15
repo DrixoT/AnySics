@@ -207,7 +207,12 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
   // A spring's natural-length tick, across the surface line.
   for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) segments.push(segment({ x: layout.tick.x - layout.normal.x * 6, y: layout.tick.y - layout.normal.y * 6 }, { x: layout.tick.x + layout.normal.x * 10, y: layout.tick.y + layout.normal.y * 10 }));
-  rects.push(...scene.springs.flatMap((spring) => springBox(scene, spring) ?? []));
+  // A spring as drawn: its post and the zigzag itself, so a label may sit just above or below the coil.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
+    const coil = springPoints(layout);
+    for (let index = 0; index + 3 < coil.length; index += 2) segments.push({ x1: coil[index], y1: coil[index + 1], x2: coil[index + 2], y2: coil[index + 3] });
+    segments.push(segment(layout.base, { x: layout.base.x + layout.normal.x * BODY_SIZE, y: layout.base.y + layout.normal.y * BODY_SIZE }));
+  }
   return { segments, rects };
 }
 
@@ -233,17 +238,23 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     return rect;
   };
   const placeForce = (anchor: Point, text: string, along: Point, across: Point) => {
-    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale, maxDistance = 32 / scale;
-    const candidates = [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => [need, need + 10 / scale, need + 20 / scale, need + 26 / scale].map((gap) => {
+    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
+    const ring = (gaps: number[], maxDistance: number) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => gaps.map((gap) => {
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
+    const candidates = ring([need, need + 10 / scale, need + 20 / scale, need + 26 / scale], 32 / scale);
     const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
     const clear = candidates.find((candidate) => fits(candidate, obstacles));
     if (clear) { obstacles.rects.push(clear); return clear; }
     // Let a force label touch the faint start ghost before sending it far from its arrow tip.
-    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels] };
-    const near = candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
+    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels, ...boxes.map(({ rect }) => rect)] };
+    // Then everything but the ghost (markers included), then only the hard obstacles.
+    const noGhost = { segments: obstacles.segments, rects: [...hardWithLabels.rects, ...obstacles.rects.filter((rect) => !softOverlay.includes(rect))] };
+    // In a spring scene a short arrow's tip can sit between the coil and an `a` marker; there the label may look a
+    // little further out (52px) for a clear spot before it would touch the marker. Other scenes keep the 32px rule.
+    const wide = scene.springs.length ? ring([need + 34 / scale, need + 44 / scale], 52 / scale) : [];
+    const near = candidates.find((candidate) => fits(candidate, noGhost)) ?? wide.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
     obstacles.rects.push(near);
     return near;
   };
