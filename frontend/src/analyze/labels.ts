@@ -245,7 +245,9 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
 /** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
 export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
   const endScene = endSceneForAnswer(origin, answer, scale);
-  return layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
+  // Labels also keep off each moving body's dashed start ghost.
+  const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
+  return layoutAnalyzeLabels(endScene, answer, scale, [...overlay, ...ghosts]).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
     const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
