@@ -4,6 +4,7 @@ import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
+import { roundTime, travelTime } from "./timeline";
 import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
@@ -14,19 +15,23 @@ export type PlaybackState = {
   elapsed: number;
   reduced: boolean;
   error: string;
+  /** Seconds the answer's bodies move (the time track's range); 0 when nothing moves. */
+  travel: number;
   run: () => void;
   replay: () => void;
+  /** Pause and show the answer at `t` seconds into its motion (scrubbing; never a scene edit). */
+  seek: (t: number) => void;
 };
 
-export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
-  const [answer, setAnswer] = useState<Analysis | null>(null), [status, setStatus] = useState<PlaybackState["status"]>("idle"), [elapsed, setElapsed] = useState(0), [error, setError] = useState("");
+export function useAnalyzePlayback(scene: Scene, mode: Mode, scale = 1): PlaybackState {
+  const [answer, setAnswer] = useState<Analysis | null>(null), [status, setStatus] = useState<PlaybackState["status"]>("idle"), [elapsed, setElapsed] = useState(0), [error, setError] = useState(""), [travel, setTravel] = useState(0);
   const cancel = useRef<(() => void) | null>(null), sceneRef = useRef(scene), runId = useRef(0);
   const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => { const media = window.matchMedia("(prefers-reduced-motion: reduce)"), update = () => setReduced(media.matches); update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
   const clear = useCallback(() => {
     runId.current++;
     cancel.current?.(); cancel.current = null;
-    setAnswer(null); setStatus("idle"); setElapsed(0); setError("");
+    setAnswer(null); setStatus("idle"); setElapsed(0); setError(""); setTravel(0);
   }, []);
   useEffect(() => {
     if (sceneRef.current !== scene) { sceneRef.current = scene; clear(); }
@@ -38,13 +43,15 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
     cancel.current?.(); cancel.current = null; setElapsed(0);
     if (!result.supported) { setStatus("unsupported"); return; }
     setStatus("playing");
-    const timing = beats(result), duration = timing.motionStart + timing.motion;
-    if (reduced) { setElapsed(duration); setStatus("done"); return; }
+    const seconds = travelTime(scene, result, scale), timing = beats(result, seconds), duration = timing.motionStart + timing.motion;
+    setTravel(seconds);
+    // Reduced motion: no autoplay; the answer rests at t = 0 with its end ghost, and the student scrubs time.
+    if (reduced) { setElapsed(timing.motionStart); setStatus("done"); return; }
     cancel.current = start(duration, (time) => {
       setElapsed(time);
       if (time >= duration) { cancel.current = null; setStatus("done"); }
     });
-  }, [reduced]);
+  }, [reduced, scene, scale]);
   const run = useCallback(async () => {
     if (status === "loading") return;
     cancel.current?.(); cancel.current = null; runId.current++;
@@ -60,7 +67,12 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode): PlaybackState {
     }
   }, [mode, play, scene, status]);
   const replay = useCallback(() => { if (answer?.supported) play(answer); }, [answer, play]);
-  return { answer, status, elapsed, reduced, error, run, replay };
+  const seek = useCallback((t: number) => {
+    if (!answer?.supported || travel <= 0) return;
+    cancel.current?.(); cancel.current = null;
+    setElapsed(beats(answer, travel).motionStart + roundTime(Math.max(0, Math.min(travel, t))) * 1000); setStatus("done");
+  }, [answer, travel]);
+  return { answer, status, elapsed, reduced, error, travel, run, replay, seek };
 }
 
 export function AnalyzeAction({ playback }: { playback: PlaybackState }) {
@@ -71,7 +83,7 @@ export function AnalyzeAction({ playback }: { playback: PlaybackState }) {
   // Unsupported: the same scene gives the same answer, so the action rests until the scene changes (which resets to idle).
   const blocked = playback.status === "unsupported";
   // While the answer plays, a thin Cobalt ring traces its progress around the resting button (none under reduced motion).
-  const timing = animating && playback.answer ? beats(playback.answer) : null, progress = timing ? Math.min(1, playback.elapsed / (timing.motionStart + timing.motion)) : 0;
+  const timing = animating && playback.answer ? beats(playback.answer, playback.travel) : null, progress = timing ? Math.min(1, playback.elapsed / (timing.motionStart + timing.motion)) : 0;
   return <span className="relative block">
   <button type="button" aria-disabled={loading || animating || blocked} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked || animating ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || animating || blocked) { event.preventDefault(); return; } (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
     <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>

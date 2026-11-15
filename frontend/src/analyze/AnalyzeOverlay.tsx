@@ -5,6 +5,7 @@ import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { forceSymbol } from "../canvas/forces";
 import { AnalyzeAction } from "./Playback";
 import { NetPullBar } from "./NetPullBar";
+import { TimeControls } from "./TimeControls";
 import { easeOutExpo } from "./animate";
 import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
 import { aiForceSegments, forceChipRect } from "./labels";
@@ -61,11 +62,12 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
   </>;
 }
 
-/** The Analyze button slot and the screen-reader announcement of the finished answer. */
+/** The Analyze button slot with the time track beside it, the linked graphs, and the screen-reader announcement of the finished answer. */
 export function AnalyzeControls({ analyze, mode }: { analyze: AnalyzeScene; mode: Mode }) {
   const { playback } = analyze;
   return <>
     {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
+    {mode === "analyze" && <TimeControls analyze={analyze} />}
     <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && playback.status === "done" ? analyzeLiveText(playback.answer) : ""}</div>
   </>;
 }
