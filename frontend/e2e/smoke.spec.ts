@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "="]);
-const allowedUnits = new Set(["kg", "N", "m/s²", "°"]);
+const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v"]);
+const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -41,6 +41,52 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+\d+(?:\.\d+)?\s+m\/s²/);
   await expect(page.locator("[data-feedback]")).toBeVisible();
   await assertTextCensus(page);
+
+  // Time scrubber: dragging the thumb to the middle pauses at t, the v label reads a·t, and both graph cursors follow.
+  const slider = page.getByRole("slider", { name: "Time" });
+  await expect(slider).toBeVisible();
+  const end = Number(await slider.getAttribute("aria-valuemax"));
+  expect(end).toBeGreaterThan(0);
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBeCloseTo(end, 2); // playback carried the thumb to the end
+  const rail = await slider.evaluate((element) => { const track = element.parentElement!.getBoundingClientRect(), thumb = element.getBoundingClientRect(); return { left: track.left + thumb.width / 2, right: track.right - thumb.width / 2, y: track.top + track.height / 2, x: thumb.left + thumb.width / 2 }; });
+  await page.mouse.move(rail.x, rail.y);
+  await page.mouse.down();
+  await page.mouse.move((rail.left + rail.right) / 2, rail.y, { steps: 8 });
+  await page.mouse.up();
+  const t = Number(await slider.getAttribute("aria-valuenow"));
+  expect(t).toBeCloseTo(end / 2, 1);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^t = [\d.]+ s, x = [\d.]+ m, v = [\d.]+ m\/s$/);
+  const a = Number((await page.getByRole("status", { name: "Analysis result" }).innerText()).match(/a\s+([\d.]+)/)![1]);
+  const speeds = await page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva.stages[0].find("Text").map((node) => node.text()).filter((text) => text.startsWith("v = ")));
+  expect(speeds).toHaveLength(2); // both linked bodies
+  for (const speed of speeds) expect(Math.abs(Number(speed.split(" ")[2]) - a * t)).toBeLessThan(0.02);
+  const cursors = await page.locator(".analyze-graphs circle[r='4.5']").evaluateAll((circles) => circles.map((circle) => circle.getAttribute("cx")));
+  expect(cursors).toHaveLength(2);
+  expect(cursors[0]).toBe(cursors[1]);
+  // Dragging on a plot scrubs the same t.
+  const card = (await page.locator(".analyze-graphs").boundingBox())!;
+  await page.mouse.move(card.x + card.width - 30, card.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 50, card.y + 60, { steps: 6 });
+  await page.mouse.up();
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBeLessThan(t);
+  await slider.focus();
+  await page.keyboard.press("End");
+  await expect(slider).toHaveAttribute("aria-valuenow", String(end));
+  await assertTextCensus(page);
+
+  // After a resize the run follows the new layout: the last step of the track still moves the bodies.
+  const blocks = () => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { width: () => number; height: () => number; dash: () => number[] | undefined; getClientRect: () => { x: number; y: number } }[] }[] } }).Konva.stages[0].find("Rect")
+    .filter((rect) => rect.width() === 56 && rect.height() === 56 && !rect.dash()?.length).map((rect) => rect.getClientRect()));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.waitForTimeout(800);
+  await slider.focus();
+  await page.keyboard.press("End");
+  const last = await blocks();
+  await page.keyboard.press("ArrowLeft");
+  const previous = await blocks();
+  expect(last.some((rect, index) => Math.hypot(rect.x - previous[index].x, rect.y - previous[index].y) > 0.5)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("radio", { name: "Exercise" }).click();
   const blockA = page.getByRole("button", { name: "Block A" });

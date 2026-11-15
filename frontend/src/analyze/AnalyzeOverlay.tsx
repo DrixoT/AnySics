@@ -5,6 +5,7 @@ import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { forceSymbol } from "../canvas/forces";
 import { AnalyzeAction } from "./Playback";
 import { NetPullBar } from "./NetPullBar";
+import { TimeControls } from "./TimeControls";
 import { easeOutExpo } from "./animate";
 import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
 import { aiForceSegments, forceChipRect } from "./labels";
@@ -16,7 +17,8 @@ import "./analyze.css";
 export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScene; mode: Mode; tokens: ThemeTokens }) {
   const { playback, timing, barStart, analyzeLayout, onHintMeasured } = analyze;
   if (!(mode === "analyze" && playback.answer?.supported && playback.elapsed >= barStart)) return null;
-  return <NetPullBar drive={playback.answer.drive} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+  // `drive` is signed along the surface axis; the gauge compares its size with the friction limit.
+  return <NetPullBar drive={Math.abs(playback.answer.drive)} friction={playback.answer.maxStaticFriction} regime={playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", motion: "Motion", air: "Air resistance" } as const;
@@ -61,11 +63,12 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
   </>;
 }
 
-/** The Analyze button slot and the screen-reader announcement of the finished answer. */
+/** The Analyze button slot with the time track beside it, the linked graphs, and the screen-reader announcement of the finished answer. */
 export function AnalyzeControls({ analyze, mode }: { analyze: AnalyzeScene; mode: Mode }) {
   const { playback } = analyze;
   return <>
     {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
+    {mode === "analyze" && <TimeControls analyze={analyze} />}
     <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && playback.status === "done" ? analyzeLiveText(playback.answer) : ""}</div>
   </>;
 }

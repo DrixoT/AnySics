@@ -1,36 +1,74 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
-import { bodyPose, surfaceEnd } from "../scene/geometry";
+import { bodyPose, ropePath, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
-import { beats } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, sceneAt, surfaceBox, type LabelRect } from "./labels";
+import { beats, overlaps } from "./beats";
+import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, surfaceBox, type LabelRect } from "./labels";
+import { actionBand, graphPlacement, progressAt, trackPlacement, travelTime, union } from "./timeline";
+import type { Analysis } from "./api";
 
-/** Analyze playback plus the moving copy of the scene and where its gauge and hint sit. */
+/** Analyze playback plus the moving copy of the scene and where its gauge, hint, time track and graphs sit. */
 export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene; mode: Mode; transform: StageTransform; size: { width: number; height: number } }) {
-  const playback = useAnalyzePlayback(scene, mode);
+  // The run's length follows the live layout (the camera's scale and the playfield floor move with the window), so after
+  // a resize the end of the track is still where the bodies stop. The playfield floor is set by Stage before this runs.
+  const playback = useAnalyzePlayback(scene, mode, (answer: Analysis) => travelTime(scene, answer, transform.scale));
   const [hintSize, setHintSize] = useState({ width: 320, height: 60 });
   const [editHint, setEditHint] = useState<{ x: number; y: number } | null>(null), editHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const timing = playback.answer ? beats(playback.answer) : null;
+  const travel = useMemo(() => playback.answer ? travelTime(scene, playback.answer, transform.scale) : 0, [scene, playback.answer, transform, size]);
+  const timing = playback.answer ? beats(playback.answer, travel) : null;
   const barStart = timing?.barStart ?? 0, movementStart = timing?.motionStart ?? 0;
   const moving = playback.status === "playing" || playback.status === "done";
-  const motionProgress = playback.reduced || !timing?.motion ? 0 : Math.max(0, Math.min(1, (playback.elapsed - movementStart) / timing.motion));
-  const analysisScene = useMemo(() => playback.answer && motionProgress ? sceneAt(scene, playback.answer, motionProgress, transform.scale) : scene, [scene, playback.answer, motionProgress, transform.scale]);
+  /** Seconds into the motion: the one clock the bodies, the thumb and both graph cursors read. */
+  const t = Math.max(0, Math.min(travel, (playback.elapsed - movementStart) / 1000));
+  const analysisScene = useMemo(() => playback.answer && t ? sceneAt(scene, playback.answer, progressAt(t), transform.scale) : scene, [scene, playback.answer, t, transform.scale]);
   const analyzeLayout = useMemo(() => {
     const answer = playback.answer, body = scene.bodies.find(({ id }) => id === answer?.motion[0]?.bodyId) ?? scene.bodies[0];
     const lowest = scene.surfaces.length ? Math.max(...scene.surfaces.flatMap((item) => [item.y, surfaceEnd(item).y])) + 18 : body ? bodyPose(scene, body).y + 46 : 0;
     const anchor = body ? transform.worldToScreen(bodyPose(scene, body).x, lowest) : { x: size.width / 2, y: size.height / 2 };
     const toScreen = (rect: LabelRect) => ({ ...transform.worldToScreen(rect.x, rect.y), width: rect.width * transform.scale, height: rect.height * transform.scale });
     const toWorld = (rect: LabelRect) => ({ ...transform.screenToWorld(rect.x, rect.y), width: rect.width / transform.scale, height: rect.height / transform.scale });
-    // The hint avoids surfaces with their hatching, and bodies and arrows at the start and end of the motion (not labels: they avoid the hint).
-    const avoid = answer ? [...scene.surfaces.map(surfaceBox), ...[scene, endSceneForAnswer(scene, answer, transform.scale)].flatMap((item) => [
-      ...item.bodies.map((each) => bodyBox(item, each)),
-      ...aiForceSegments(item, answer, transform.scale).map(({ start, end }) => ({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) })),
-    ])].map(toScreen) : [];
-    const placement = gaugePlacement({ anchor, canvas: size, hint: hintSize, avoid });
-    return { ...placement, overlayWorld: [placement.gauge, ...(answer?.hint ? [placement.hint] : [])].map(toWorld) };
-  }, [scene, playback.answer, transform, size, hintSize]);
+    // An arrow's box is padded by half its head, so a vertical or horizontal one still has area.
+    const pad = 6 / transform.scale, lineBox = ({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) => ({ x: Math.min(x1, x2) - pad, y: Math.min(y1, y2) - pad, width: Math.abs(x2 - x1) + 2 * pad, height: Math.abs(y2 - y1) + 2 * pad });
+    const endScene = answer ? endSceneForAnswer(scene, answer, transform.scale) : scene;
+    // Everything that slides is kept out as the box it sweeps from t = 0 to the end of the run (one box for a static answer).
+    const swept = answer ? [
+      ...scene.surfaces.map(surfaceBox),
+      ...scene.pulleys.map((pulley) => ({ x: pulley.x - 40, y: pulley.y - 40, width: 80, height: 80 })),
+      ...scene.bodies.map((each, index) => union(bodyBox(scene, each), bodyBox(endScene, endScene.bodies[index]))),
+      ...(() => {
+        const last = aiForceSegments(endScene, answer, transform.scale);
+        return aiForceSegments(scene, answer, transform.scale).map((item, index) => union(lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y }), lineBox({ x1: last[index].start.x, y1: last[index].start.y, x2: last[index].end.x, y2: last[index].end.y })));
+      })(),
+      ...scene.ropes.flatMap((rope) => {
+        const from = ropePath(scene, rope), to = ropePath(endScene, rope), boxes: LabelRect[] = [];
+        for (let index = 0; index + 3 < from.length; index += 2) boxes.push(union(lineBox({ x1: from[index], y1: from[index + 1], x2: from[index + 2], y2: from[index + 3] }), lineBox({ x1: to[index], y1: to[index + 1], x2: to[index + 2], y2: to[index + 3] })));
+        return boxes;
+      }),
+    ].map(toScreen) : [];
+    // The action band holds the primary button and, for an answer that moves, the time track; nothing else enters it.
+    const timed = answer && travel > 0 ? answer : null, band = actionBand(size);
+    const track = timed ? trackPlacement({ canvas: size }) : null;
+    // Labels keep clear of the gauge, its hint and the band, and 8px inside the canvas edges.
+    const far = 5000, edges = [{ x: -far, y: -far, width: far + 8, height: size.height + 2 * far }, { x: size.width - 8, y: -far, width: far, height: size.height + 2 * far }, { x: -far, y: -far, width: size.width + 2 * far, height: far + 8 }, { x: -far, y: band.y, width: size.width + 2 * far, height: far }];
+    const layout = (placed: ReturnType<typeof gaugePlacement>) => {
+      const overlay = [placed.gauge, ...(answer?.hint ? [placed.hint] : []), ...edges].map(toWorld);
+      // Each label as the box it sweeps from t = 0 to the end, since labels ride along with their body.
+      const boxes = answer ? (() => {
+        const first = labelsNow(scene, scene, answer, transform.scale, overlay), last = labelsNow(endScene, scene, answer, transform.scale, overlay);
+        return first.flatMap((label, index) => [union(label, last[index]), ...[label.marker, label.vector, last[index].marker, last[index].vector].flatMap((line) => line ? [lineBox(line)] : [])]).map(toScreen);
+      })() : [];
+      return { placed, overlay, boxes };
+    };
+    // The gauge goes where the run never reaches; labels then keep clear of it. If a label still had to sweep across
+    // it (it rides with its body), place the gauge again around the labels too.
+    let { placed: placement, overlay: overlayWorld, boxes: labelBoxes } = layout(gaugePlacement({ anchor, canvas: size, hint: hintSize, avoid: swept, reserve: band.height }));
+    const crossed = (rect: LabelRect) => labelBoxes.some((item) => overlaps(rect, item));
+    if (crossed(placement.gauge) || (answer?.hint && crossed(placement.hint))) ({ placed: placement, overlay: overlayWorld, boxes: labelBoxes } = layout(gaugePlacement({ anchor, canvas: size, hint: hintSize, avoid: [...swept, ...labelBoxes], reserve: band.height })));
+    const graphs = timed ? graphPlacement({ canvas: size, avoid: [...swept, ...labelBoxes, band, placement.gauge, ...(answer?.hint ? [placement.hint] : [])] }) : null;
+    return { ...placement, track, graphs, overlayWorld };
+  }, [scene, playback.answer, travel, transform, size, hintSize]);
   const onHintMeasured = useCallback((measured: { width: number; height: number }) => {
     setHintSize((current) => current.width === measured.width && current.height === measured.height ? current : measured);
   }, []);
@@ -40,7 +78,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     if (editHintTimer.current) clearTimeout(editHintTimer.current);
     editHintTimer.current = setTimeout(() => setEditHint(null), 2500);
   };
-  return { playback, timing, barStart, moving, analysisScene, analyzeLayout, onHintMeasured, editHint, showEditHint, scene, transform };
+  return { playback, timing, barStart, moving, t, travel, analysisScene, analyzeLayout, onHintMeasured, editHint, showEditHint, scene, transform };
 }
 
 export type AnalyzeScene = ReturnType<typeof useAnalyzeScene>;
