@@ -27,7 +27,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const transform = useStageCamera(scene, size, mode === "analyze" ? ACTION_BAND : 0);
   // A falling block stops with its weight arrow and that arrow's label still above the action band.
-  setPlayfieldBottom(size.height ? transform.screenToWorld(0, size.height - ACTION_BAND - 24).y : 680);
+  setPlayfieldBottom(size.height ? (transform.target ?? transform).screenToWorld(0, size.height - ACTION_BAND - 24).y : 680);
   const analyze = useAnalyzeScene({ scene, mode, transform, size });
   const exercise = useExerciseState({ scene, mode, hostRef });
   const build = useBuildState({
@@ -65,7 +65,7 @@ export function Stage({ children }: { children?: ReactNode }) {
       <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={build.selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <BuildLayer
         build={build} scene={scene} motionScene={mode === "analyze" && analyze.moving ? analyze.analysisScene : scene} mode={mode} tokens={tokens} transform={transform} size={size}
         analyzePush={playback.answer?.supported && playback.elapsed > 0 ? false : playback.status === "unsupported" ? "pulse" : "show"}
-        analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} travel={analyze.travel} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
+        analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} time={analyze.t} travel={analyze.travel} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
         exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} />}
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}

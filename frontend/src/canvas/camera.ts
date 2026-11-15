@@ -8,7 +8,7 @@ import { easeOutExpo } from "../analyze/animate";
 const WORLD_W = 1100, WORLD_H = 640;
 /** World room Analyze leaves under a hanging block, so it has somewhere to fall above the action band. */
 const FALL_ROOM = 160;
-export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number } };
+export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number }; target?: StageTransform };
 type CameraFrame = Pick<StageTransform, "scale" | "offsetX" | "offsetY">;
 type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
@@ -74,5 +74,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     media.addEventListener("change", update);
     return () => { cancel?.(); media.removeEventListener("change", update); };
   }, [target, gesture, size.width, size.height]);
-  return transform;
+  // The frame the ease is heading for: layout that need not move with every eased frame is placed against it once.
+  const settled = useMemo(() => easeCamera(target, target, 1), [target]);
+  return useMemo(() => ({ ...transform, target: settled }), [transform, settled]);
 }
