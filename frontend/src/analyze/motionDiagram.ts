@@ -5,11 +5,11 @@ import { sceneAt } from "./labels";
 
 export type MotionDot = { bodyId: string; x: number; y: number; progress: number; opacity: number };
 
-/** Eight equal-time samples of each moving body, taken from the same clamped scene the animation draws. */
-export function motionDiagram(scene: Scene, answer: Analysis, scale = 1): MotionDot[] {
+/** Eight equal-time samples over the `travel` seconds each moving body moves, from the same clamped scene the animation draws. */
+export function motionDiagram(scene: Scene, answer: Analysis, scale = 1, travel = 2): MotionDot[] {
   if (answer.regime === "static") return [];
   return Array.from({ length: 8 }, (_, sample) => {
-    const progress = (sample + 1) / 8, at = sceneAt(scene, answer, progress, scale);
+    const progress = (sample + 1) / 8, at = sceneAt(scene, answer, progress * travel / 2, scale);
     return answer.motion.flatMap(({ bodyId }) => {
       const body = at.bodies.find(({ id }) => id === bodyId);
       if (!body) return [];
