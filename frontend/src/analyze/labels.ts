@@ -1,12 +1,14 @@
-import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Scene, Surface } from "../scene/types";
+import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, springGeometry, springPoints, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import type { Body, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
+import { springRun, springSceneAt } from "./oscillation";
+import { RUN_SECONDS } from "./displacement";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
-export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity"; marker?: Segment; vector?: Segment };
+export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment };
 type Point = { x: number; y: number };
 type Obstacles = { segments: Segment[]; rects: LabelRect[] };
 
@@ -34,6 +36,16 @@ export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });
+}
+
+/** A spring as drawn (its post and coil) and the `x = …` readout under its tick, as boxes. */
+export function springBoxes(scene: Scene, spring: Spring): LabelRect[] {
+  const layout = springGeometry(scene, spring);
+  if (!layout) return [];
+  const points = [...springPoints(layout), layout.base.x, layout.base.y, layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE];
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  const readout = { x: layout.tick.x - layout.normal.x * 22, y: layout.tick.y - layout.normal.y * 22 };
+  return [{ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }, { x: readout.x - 48, y: readout.y - 9, width: 96, height: 18 }];
 }
 
 /** Axis-aligned box around a (possibly rotated) body. */
@@ -108,6 +120,9 @@ export function arrowBelowByBody(scene: Scene, answer: Analysis, scale = 1) {
 
 /** The scene after `progress` (0..1) of the answer's motion, with the same clamps the animation uses. */
 export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale = 1): Scene {
+  // A block on a spring oscillates instead: progress reads as RUN_SECONDS per unit, so it may pass 1.
+  const run = springRun(scene, answer);
+  if (run) return springSceneAt(scene, run, progress * RUN_SECONDS);
   const limits = arrowBelowByBody(scene, answer, scale);
   const moves = answer.motion.flatMap((motion) => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId);
@@ -134,7 +149,8 @@ export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale 
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
-  return sceneAt(scene, answer, 1, scale);
+  const run = springRun(scene, answer);
+  return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : 1, scale);
 }
 
 /** Screen-space unit vector the body actually travels along: the slope for a body on a surface. */
@@ -186,6 +202,7 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
   }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
+  rects.push(...scene.springs.flatMap((spring) => springBoxes(scene, spring)));
   return { segments, rects };
 }
 
@@ -241,7 +258,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
   for (const segment of segments) {
     const { force, end, direction } = segment;
-    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
+    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
     if (!symbol) continue;
     const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
     labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
