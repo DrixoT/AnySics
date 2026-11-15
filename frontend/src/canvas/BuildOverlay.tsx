@@ -20,7 +20,9 @@ type Point = { x: number; y: number };
 export type ClusterAvoid = { normal: Point; segments: Segment[]; rects: LabelRect[] };
 
 /** For a block on a surface (screen px): the surface's outward normal, plus the ropes, slopes, pulleys and blocks the cluster must clear. */
-export function clusterAvoid(scene: Scene, bodyId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
+  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
   const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!body || !surface) return undefined;
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };

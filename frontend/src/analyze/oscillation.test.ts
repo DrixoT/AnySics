@@ -50,7 +50,8 @@ describe("a released block on a spring", () => {
     expect(motionAt(flat, moving, 0.3)).toEqual(springKinematics(run, 0.3));
     // The run is a property of the scene, not the window: the same at any camera scale.
     expect(travelTime(flat, moving, 0.5)).toBe(travelTime(flat, moving, 2));
-    expect(travelTime(flat, moving)).toBe(Math.floor(run.duration * 100) / 100);
+    expect(travelTime(flat, moving)).toBe(Math.ceil(run.duration * 100) / 100);
+    expect(motionAt(flat, moving, travelTime(flat, moving)).v).toBe(0);
     // sceneAt reads progress as RUN_SECONDS per unit, past 1 for a run longer than 2 s.
     expect(sceneAt(flat, moving, 1.5).bodies[0].s).toBeCloseTo(springSceneAt(flat, run, 3).bodies[0].s, 9);
     // x(t) stays between the release and the first turn, so the graph never dips below its axis.

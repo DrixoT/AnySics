@@ -30,7 +30,8 @@ export function motionAt(scene: Scene, answer: Analysis, t: number) {
 export function travelTime(scene: Scene, answer: Analysis, scale = 1) {
   if (!answer.supported || answer.regime === "static" || !answer.motion.length || !(answer.acceleration > 0)) return 0;
   const run = springRun(scene, answer);
-  if (run) return Math.floor(run.duration * 100 + 1e-9) / 100;
+  // Rounded up, so the last hundredth on the thumb shows the block at rest.
+  if (run) return Math.ceil(run.duration * 100 - 1e-9) / 100;
   const end = sceneAt(scene, answer, 1, scale);
   const distance = Math.max(0, ...answer.motion.map(({ bodyId }) => {
     const from = scene.bodies.find(({ id }) => id === bodyId), to = end.bodies.find(({ id }) => id === bodyId);
