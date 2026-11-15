@@ -4,10 +4,9 @@ import { useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
 import { BODY_SIZE, sceneBounds } from "../scene/geometry";
 import { easeOutExpo } from "../analyze/animate";
+import { FALL_ROOM } from "../analyze/displacement";
 
 const WORLD_W = 1100, WORLD_H = 640;
-/** World room Analyze leaves under a hanging block, so it has somewhere to fall above the action band. */
-const FALL_ROOM = 160;
 export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number }; target?: StageTransform };
 type CameraFrame = Pick<StageTransform, "scale" | "offsetX" | "offsetY">;
 type Box = { minX: number; minY: number; maxX: number; maxY: number };

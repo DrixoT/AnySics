@@ -4,7 +4,7 @@ import { bodyPose } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { arrowBelowByBody, gaugePlacement, labelsNow, sceneAt } from "./labels";
-import { setPlayfieldBottom } from "./displacement";
+import { FALL_ROOM } from "./displacement";
 import { GRAPH_SIZE, PX_PER_METRE, THUMB_WIDTH, actionBand, RUN_SECONDS, graphPlacement, kinematics, progressAt, roundTime, trackPlacement, travelTime } from "./timeline";
 
 /** Preset 3 (block A on a 30° incline, block B hanging over the pulley) as the stub answers it. */
@@ -23,8 +23,8 @@ const incline: Analysis = {
   hint: "",
 };
 const scene = presets[2];
-const travelled = (at: typeof scene, id: string) => {
-  const from = bodyPose(scene, scene.bodies.find((body) => body.id === id)!), to = bodyPose(at, at.bodies.find((body) => body.id === id)!);
+const travelled = (at: typeof scene, id: string, origin: typeof scene = scene) => {
+  const from = bodyPose(origin, origin.bodies.find((body) => body.id === id)!), to = bodyPose(at, at.bodies.find((body) => body.id === id)!);
   return Math.hypot(to.x - from.x, to.y - from.y) / PX_PER_METRE;
 };
 
@@ -57,16 +57,29 @@ describe("uniformly accelerated motion from the AI's answer", () => {
     expect(travelTime(scene, { ...incline, acceleration: 0.5 })).toBe(RUN_SECONDS);
   });
 
-  it("follows the layout: a lower playfield floor gives a falling block a longer run, ending on the floor", () => {
+  it("keeps each preset's run in world units at every camera scale", () => {
+    const answers = [
+      { ...incline, acceleration: 2, motion: [{ bodyId: "b1", directionDeg: 0 }] },
+      { ...incline, acceleration: 2, motion: [{ bodyId: "b1", directionDeg: 210 }] },
+      incline,
+      { ...incline, forces: incline.forces.filter(({ bodyId }) => bodyId === "b2"), acceleration: 1.96, motion: [{ bodyId: "b1", directionDeg: 90 }, { bodyId: "b2", directionDeg: 270 }] },
+    ] satisfies Analysis[];
+    for (const [index, answer] of answers.entries()) {
+      const scene = presets[index];
+      const runs = [0.6, 1, 1.6].map((scale) => travelTime(scene, answer, scale));
+      expect(runs[0]).toBe(runs[1]);
+      expect(runs[1]).toBe(runs[2]);
+      const end = sceneAt(scene, answer, 1, 0.6);
+      const distance = Math.max(...answer.motion.map(({ bodyId }) => travelled(end, bodyId, scene)));
+      expect(distance.toFixed(1)).toBe(kinematics(answer.acceleration, runs[0]).x.toFixed(1));
+    }
+  });
+
+  it("reserves the shared world fall room independently of the canvas", () => {
     const atwood = presets[3], answer: Analysis = { ...incline, forces: [{ bodyId: "b2", type: "gravity", magnitude: 29.4, angleDeg: 270, exertedBy: "Earth", regime: null }], acceleration: 1.96, motion: [{ bodyId: "b1", directionDeg: 90 }, { bodyId: "b2", directionDeg: 270 }] };
-    const runs = [500, 540].map((floor) => {
-      setPlayfieldBottom(floor);
-      const run = travelTime(atwood, answer), end = sceneAt(atwood, answer, 1), b2 = end.bodies.find(({ id }) => id === "b2")!;
-      expect(b2.y + 28 + arrowBelowByBody(atwood, answer).b2).toBeCloseTo(floor, 6); // stopped by the floor, not the 2 s run
-      return run;
-    });
-    setPlayfieldBottom(680);
-    expect(runs[1]).toBeGreaterThan(runs[0]);
+    const fall = arrowBelowByBody(atwood, answer).b2;
+    const b2 = sceneAt(atwood, answer, 1).bodies.find(({ id }) => id === "b2")!;
+    expect(b2.y + 28 + fall).toBeLessThanOrEqual(atwood.bodies[1].y + 28 + FALL_ROOM);
   });
 
   it("has no run for a static answer", () => {

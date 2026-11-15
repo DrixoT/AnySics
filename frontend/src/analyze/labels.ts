@@ -1,7 +1,7 @@
 import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
-import { displacementAt, ropeDisplacements } from "./displacement";
+import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
@@ -30,7 +30,7 @@ export function aiForceSegments(scene: Scene, answer: Analysis, scale = 1) {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     if (!body) return [];
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    const length = Math.max(24, Math.min(160, force.magnitude * 3)) / scale, angle = -force.angleDeg * Math.PI / 180;
+    const length = Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });

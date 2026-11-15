@@ -239,7 +239,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Tool placement: scale-in from 0.92 with 140ms.
 - Analyze beats: arrows grow from body centres with 80ms stagger, then the
   net-pull bar fills over 500ms, then bodies move with x = ½at² in real
-  time until their travel ends (2s at most). Scrubbing time shows the same
+  time until their scene-defined travel ends (2s at most). Scrubbing time shows the same
   frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
