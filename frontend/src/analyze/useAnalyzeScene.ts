@@ -26,7 +26,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const anchor = body ? transform.worldToScreen(bodyPose(scene, body).x, lowest) : { x: size.width / 2, y: size.height / 2 };
     const toScreen = (rect: LabelRect) => ({ ...transform.worldToScreen(rect.x, rect.y), width: rect.width * transform.scale, height: rect.height * transform.scale });
     const toWorld = (rect: LabelRect) => ({ ...transform.screenToWorld(rect.x, rect.y), width: rect.width / transform.scale, height: rect.height / transform.scale });
-    const lineBox = ({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) => ({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
+    // An arrow's box is padded by half its head, so a vertical or horizontal one still has area.
+    const pad = 6 / transform.scale, lineBox = ({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) => ({ x: Math.min(x1, x2) - pad, y: Math.min(y1, y2) - pad, width: Math.abs(x2 - x1) + 2 * pad, height: Math.abs(y2 - y1) + 2 * pad });
     const endScene = answer ? endSceneForAnswer(scene, answer, transform.scale) : scene;
     // The hint avoids surfaces with their hatching, and bodies and arrows at the start and end of the motion (not labels: they avoid the hint).
     const avoid = answer ? [...scene.surfaces.map(surfaceBox), ...[scene, endScene].flatMap((item) => [

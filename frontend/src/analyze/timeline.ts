@@ -47,9 +47,9 @@ export const THUMB_WIDTH = 104;
 export const TRACK_MAX = 312;
 
 const overlapArea = (rect: LabelRect, avoid: LabelRect[]) => avoid.reduce((sum, item) => sum + (overlaps(rect, item) ? (Math.min(rect.x + rect.width, item.x + item.width) - Math.max(rect.x, item.x)) * (Math.min(rect.y + rect.height, item.y + item.height) - Math.max(rect.y, item.y)) : 0), 0);
-/** The first candidate clear of `avoid`, else the one covering the least of it. */
+/** The first candidate touching nothing in `avoid`, else the one covering the least of it. */
 const firstFree = <T extends LabelRect>(candidates: T[], avoid: LabelRect[]) =>
-  candidates.find((rect) => overlapArea(rect, avoid) === 0) ?? candidates.reduce((best, rect) => overlapArea(rect, avoid) < overlapArea(best, avoid) ? rect : best);
+  candidates.find((rect) => !avoid.some((item) => overlaps(rect, item))) ?? candidates.reduce((best, rect) => overlapArea(rect, avoid) < overlapArea(best, avoid) ? rect : best);
 
 /**
  * The time track, in canvas px: on the primary action's baseline, right beside it (time runs left to right

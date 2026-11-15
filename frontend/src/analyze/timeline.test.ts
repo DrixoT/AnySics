@@ -90,6 +90,8 @@ describe("time track and graph placement", () => {
     const left = trackPlacement({ canvas, avoid: [{ ...right }] });
     expect(left.side).toBe("left");
     expect(left.x + left.width).toBe(canvas.width / 2 - 28 - 12);
+    // A hairline-thin obstacle (a vertical arrow's box) still pushes the track to the other side.
+    expect(trackPlacement({ canvas, avoid: [{ x: right.x + 100, y: right.y - 20, width: 0, height: 60 }] }).side).toBe("left");
   });
 
   it("puts the graphs in the first free corner, top right first", () => {
