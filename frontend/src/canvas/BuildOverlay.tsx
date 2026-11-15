@@ -130,7 +130,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
     if (body) build!.pickBody(body); else if (pulley) build!.clickPulley(pulley);
   };
   return <div className="sr-only">
-    {scene.springs.map((spring) => <span key={spring.id} id={`spring-state-${spring.id}`}>{springSpeech(scene, spring)}</span>)}
+    {scene.springs.map((spring) => <span key={spring.id} id={`spring-state-${spring.id}`} hidden>{springSpeech(scene, spring)}</span>)}
     {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} aria-describedby={item.describedBy}
       onFocus={() => { if (picking) build!.setHoverId(item.id); else useSceneStore.getState().select(item.id); }} onBlur={() => { if (picking) build!.setHoverId(null); }}
       onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
@@ -158,5 +158,5 @@ export function SpringAnnouncer({ scene }: { scene: Scene }) {
     last.current = next;
     if (said) setText(said);
   }, [scene, gesture]);
-  return <div aria-live="polite" className="sr-only">{text}</div>;
+  return <div aria-live="polite" data-spring-state className="sr-only">{text}</div>;
 }
