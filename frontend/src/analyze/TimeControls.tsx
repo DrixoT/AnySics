@@ -57,7 +57,7 @@ function TimeTrack({ analyze, sliderRef }: { analyze: AnalyzeScene; sliderRef: R
       {Array.from({ length: 7 }, (_, index) => <span key={index} className={`absolute top-[-5px] h-[4px] w-px ${(index + 1) / 8 <= t / travel ? "bg-accent" : "bg-muted opacity-60"}`} style={{ left: THUMB_WIDTH / 2 + (index + 1) / 8 * length - 1.5 }} />)}
     </div>
     <div ref={sliderRef} role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
-      className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-[8px] border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
+      className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-control border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
       style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed && t === 0 ? { boxShadow: "0 0 0 3px var(--panel), 0 0 0 5px var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       {/* Grip: two hairlines at each edge say the chip slides. */}
       {[6, 9, THUMB_WIDTH - 10, THUMB_WIDTH - 7].map((left) => <span key={left} aria-hidden="true" className="absolute top-[17px] h-[10px] w-px bg-muted opacity-45" style={{ left }} />)}
@@ -84,7 +84,7 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
   const axes = (plot: { top: number; bottom: number }) => <path d={`M${PLOT.left} ${plot.top - 4} V${plot.bottom} H${PLOT.right + 6}`} fill="none" stroke="var(--muted)" strokeWidth="1" opacity=".55" />;
   const header = (y: number, symbol: string, number: string, unit: string, color: string) => <text x={20} y={y} className="font-mono tabular-nums" fontSize="13" fill="var(--ink)">{symbol}<tspan fill="var(--muted)"> = </tspan><tspan fill={color}>{number}</tspan><tspan fill="var(--muted)"> {unit}</tspan></text>;
   const scale = (x: number, y: number, text: string, anchor: "start" | "end") => <text x={x} y={y} textAnchor={anchor} className="font-mono tabular-nums" fontSize="10" fill="var(--muted)">{text}</text>;
-  return <div title="Motion" aria-hidden="true" className="analyze-graphs analyze-time-in absolute z-20 touch-none select-none rounded-[8px] border border-hairline bg-panel" style={{ left: graphs.x, top: graphs.y, width: graphs.width, height: graphs.height }}
+  return <div title="Motion" aria-hidden="true" className="analyze-graphs analyze-time-in absolute z-20 touch-none select-none rounded-control border border-hairline bg-panel" style={{ left: graphs.x, top: graphs.y, width: graphs.width, height: graphs.height }}
     onPointerDown={(event) => scrub.onPointerDown(event)} onPointerMove={scrub.onPointerMove} onPointerUp={scrub.release} onPointerCancel={scrub.release} onLostPointerCapture={scrub.release}>
     <svg width={graphs.width} height={graphs.height} viewBox={`0 0 ${GRAPH_SIZE.width} ${GRAPH_SIZE.height}`} className="block overflow-visible">
       {axes(X_PLOT)}{axes(V_PLOT)}
