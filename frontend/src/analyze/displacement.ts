@@ -5,6 +5,11 @@ import type { Body, Scene } from "../scene/types";
 let playfieldBottom = 680;
 export function setPlayfieldBottom(y: number) { playfieldBottom = y; }
 
+/** World units per metre of travel. */
+export const PX_PER_METRE = 40;
+/** The run the animation plays: progress 0..1 covers these seconds. */
+export const RUN_SECONDS = 2;
+
 /** A moving body stops at least one block length short of its pulley, so the end pose never jams the block into the wheel. */
 export const PULLEY_GAP = BODY_SIZE;
 
@@ -33,12 +38,12 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
 
 export function displacement(scene: Scene, body: Body, directionDeg: number, acceleration: number, seconds: number, limit = 220, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180, dx = Math.cos(angle), dy = -Math.sin(angle);
-  const distance = Math.min(Math.max(0, limit), Math.max(0, allowedDistance(scene, body, directionDeg, arrowBelow)), Math.max(0, 0.5 * acceleration * seconds * seconds * 40));
+  const distance = Math.min(Math.max(0, limit), Math.max(0, allowedDistance(scene, body, directionDeg, arrowBelow)), Math.max(0, 0.5 * acceleration * seconds * seconds * PX_PER_METRE));
   return { x: dx * distance, y: dy * distance };
 }
 
 export function ropeDisplacements(scene: Scene, members: { body: Body; directionDeg: number }[], acceleration: number, seconds: number, arrowBelowByBody: Record<string, number> = {}) {
-  const requested = Math.max(0, 0.5 * acceleration * seconds * seconds * 40);
+  const requested = Math.max(0, 0.5 * acceleration * seconds * seconds * PX_PER_METRE);
   const common = Math.min(220, requested, ...members.map(({ body, directionDeg }) => allowedDistance(scene, body, directionDeg, arrowBelowByBody[body.id] ?? 0)));
   return members.map(({ directionDeg }) => {
     const angle = directionDeg * Math.PI / 180;
@@ -47,5 +52,5 @@ export function ropeDisplacements(scene: Scene, members: { body: Body; direction
 }
 
 export function displacementAt(scene: Scene, body: Body, directionDeg: number, acceleration: number, progress: number, arrowBelow = 0) {
-  return displacement(scene, body, directionDeg, acceleration, Math.max(0, Math.min(1, progress)) * 2, 220, arrowBelow);
+  return displacement(scene, body, directionDeg, acceleration, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, 220, arrowBelow);
 }

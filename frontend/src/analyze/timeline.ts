@@ -3,11 +3,9 @@ import type { Scene } from "../scene/types";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { sceneAt, type LabelRect } from "./labels";
+import { PX_PER_METRE, RUN_SECONDS } from "./displacement";
 
-/** The clock `displacementAt` runs on: progress 0..1 covers these seconds. */
-export const RUN_SECONDS = 2;
-/** World units per metre, as `displacement.ts` draws travel. */
-export const PX_PER_METRE = 40;
+export { PX_PER_METRE, RUN_SECONDS };
 
 /** Animation progress (for `sceneAt`) at `t` seconds. */
 export const progressAt = (t: number) => Math.max(0, Math.min(1, t / RUN_SECONDS));

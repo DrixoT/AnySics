@@ -2,14 +2,15 @@ import { BODY_SIZE, bodyPose } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis } from "./api";
 import { sceneAt } from "./labels";
+import { RUN_SECONDS } from "./displacement";
 
 export type MotionDot = { bodyId: string; x: number; y: number; progress: number; opacity: number };
 
 /** Eight equal-time samples over the `travel` seconds each moving body moves, from the same clamped scene the animation draws. */
-export function motionDiagram(scene: Scene, answer: Analysis, scale = 1, travel = 2): MotionDot[] {
+export function motionDiagram(scene: Scene, answer: Analysis, scale = 1, travel = RUN_SECONDS): MotionDot[] {
   if (answer.regime === "static") return [];
   return Array.from({ length: 8 }, (_, sample) => {
-    const progress = (sample + 1) / 8, at = sceneAt(scene, answer, progress * travel / 2, scale);
+    const progress = (sample + 1) / 8, at = sceneAt(scene, answer, progress * travel / RUN_SECONDS, scale);
     return answer.motion.flatMap(({ bodyId }) => {
       const body = at.bodies.find(({ id }) => id === bodyId);
       if (!body) return [];
