@@ -186,8 +186,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Time track: for an answer that moves, a 6px rail on the primary action's
   baseline, always to its right, starting by the button. The thumb is a
   100px Panel chip, 44px tall, reading `t = 0.64 s` in mono, with a grip of
-  two hairlines at each edge; under reduced motion a still Cobalt ring
-  holds on it at `t = 0` until time first moves. The rail fills in Cobalt up to the
+  two hairlines at each edge; under reduced motion a soft accent tint and
+  border mark it at `t = 0` until time first moves. Its 2px accent outline
+  is reserved for keyboard focus. The rail fills in Cobalt up to the
   thumb's centre and carries a tick, seated on its top edge, for each of
   the eight equal time steps. It travels with the playback; dragging it,
   pressing the rail or using the arrow keys pauses and sets `t`. Held part

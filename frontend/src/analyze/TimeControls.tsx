@@ -58,7 +58,7 @@ function TimeTrack({ analyze, sliderRef }: { analyze: AnalyzeScene; sliderRef: R
     </div>
     <div ref={sliderRef} role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-control border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
-      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed && t === 0 ? { boxShadow: "0 0 0 3px var(--panel), 0 0 0 5px var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
+      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed && t === 0 ? { backgroundColor: "color-mix(in srgb, var(--accent) 12%, var(--panel))", borderColor: "var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       {/* Grip: two hairlines at each edge say the chip slides. */}
       {[6, 9, THUMB_WIDTH - 10, THUMB_WIDTH - 7].map((left) => <span key={left} aria-hidden="true" className="absolute top-[17px] h-[10px] w-px bg-muted opacity-45" style={{ left }} />)}
       <span>t</span><span className="text-muted">=</span><span>{seconds(t)}</span><span className="text-muted">s</span>
