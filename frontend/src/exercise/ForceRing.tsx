@@ -4,7 +4,7 @@ import type { StudentForce } from "../analyze/api";
 import { ForceGlyph, forceNames } from "../glyphs/forces";
 import "./exercise.css";
 
-export const FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "motion", "air"];
+export const FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "spring", "motion", "air"];
 export function forceRingPoints(radius = 96) {
   return FORCE_TYPES.map((_, index) => { const angle = -Math.PI / 2 + index * Math.PI * 2 / FORCE_TYPES.length; return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }; });
 }
