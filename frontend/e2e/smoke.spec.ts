@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v"]);
-const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s"]);
+const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
+const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -127,4 +127,46 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await assertTextCensus(page);
 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
+});
+
+test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 7" }).click();
+  // Build: the spring's own scrubber sets k, and the stretch reads x by its tick.
+  await page.locator('.canvas-element-button[aria-label="Spring"]').focus();
+  await expect(page.getByRole("button", { name: "Spring constant in newtons per metre" })).toContainText("20");
+  await expect(page.getByLabel("Massless")).toHaveCount(1);
+  await assertTextCensus(page);
+
+  // Exercise: the ring always offers Fs; a spring force drawn the wrong way is flagged.
+  await page.getByRole("radio", { name: "Exercise" }).click();
+  const block = page.getByRole("button", { name: "Block A" });
+  await block.focus();
+  await block.press("Enter");
+  await expect(page.locator("[data-force-ring] button")).toHaveCount(8);
+  await page.getByRole("button", { name: "Spring force" }).click();
+  await page.locator('button[title="Spring"]').click();
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("button", { name: /^Flag: Spring force/ })).toHaveCount(1);
+  await assertTextCensus(page);
+
+  // Analyze: the block swings and comes to rest; the time track ends with it still.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  const time = page.getByRole("slider", { name: "Time" });
+  await expect(time).toHaveAttribute("aria-valuemax", "3.52");
+  await time.focus();
+  await page.keyboard.press("End");
+  await expect(time).toHaveAttribute("aria-valuetext", /v = -?0\.00 m\/s/);
+  await assertTextCensus(page);
+
+  // Held at rest on the incline: nothing moves, so there is no time track.
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 8" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await expect(page.getByRole("button", { name: "Replay" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Time" })).toHaveCount(0);
 });
