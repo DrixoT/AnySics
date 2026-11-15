@@ -88,6 +88,19 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   expect(last.some((rect, index) => Math.hypot(rect.x - previous[index].x, rect.y - previous[index].y) > 0.5)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  // Held part way, the primary action plays on; at the end it replays.
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await slider.focus();
+  await page.keyboard.press("End");
+  // A resize during playback: the run follows the new layout and ends with the thumb at the end of the new track.
+  await page.getByRole("button", { name: "Replay" }).click();
+  await page.waitForTimeout(1300);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.getByRole("button", { name: "Replay" }).waitFor({ timeout: 5000 });
+  await expect(slider).toHaveAttribute("aria-valuenow", (await slider.getAttribute("aria-valuemax"))!);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(500);
+
   await page.getByRole("radio", { name: "Exercise" }).click();
   const blockA = page.getByRole("button", { name: "Block A" });
   await blockA.focus();
