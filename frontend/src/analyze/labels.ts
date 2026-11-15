@@ -253,7 +253,10 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     // Its own side of the line, clear of the 5-unit end ticks (labels are sized in screen px, the line in world units).
     const mid = { x: (dim.from.x + dim.to.x) / 2, y: (dim.from.y + dim.to.y) / 2 }, reach = Math.max(4 / scale, 7) + (Math.abs(layout.normal.x) * width + Math.abs(layout.normal.y) * height) / 2;
     const centre = { x: mid.x + layout.normal.x * reach, y: mid.y + layout.normal.y * reach };
-    const rect = placeLabel([{ x: centre.x - width / 2, y: centre.y - height / 2, width, height }, ...candidatesAround(centre, width, height, layout.normal, layout.along, [8 / scale, 20 / scale, 36 / scale])], obstacles, need);
+    // Centred, else slid along its own line (toward the post first, where no arrow is), else lifted further.
+    const at = (slide: number, lift = 0) => ({ x: centre.x + layout.along.x * slide + layout.normal.x * lift - width / 2, y: centre.y + layout.along.y * slide + layout.normal.y * lift - height / 2, width, height });
+    const slides = [0.25, 0.5, 0.75, 1].flatMap((k) => [-k * width, k * width]);
+    const rect = placeLabel([at(0), ...slides.map((slide) => at(slide)), ...[12, 28].flatMap((lift) => [0, ...slides].map((slide) => at(slide, lift / scale)))], obstacles, need);
     obstacles.rects.push(rect);
     labels.push({ ...rect, kind: "stretch", text, color: "ink" });
   }
