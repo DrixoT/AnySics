@@ -87,6 +87,34 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   const previous = await blocks();
   expect(last.some((rect, index) => Math.hypot(rect.x - previous[index].x, rect.y - previous[index].y) > 0.5)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(600);
+
+  // Held part way, the primary action plays on; at the end it replays.
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await slider.focus();
+  await page.keyboard.press("End");
+  // A resize during playback: the run follows the new layout and ends with the thumb at the end of the new track.
+  await page.getByRole("button", { name: "Replay" }).click();
+  await page.waitForTimeout(1300);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.getByRole("button", { name: "Replay" }).waitFor({ timeout: 5000 });
+  await expect(slider).toHaveAttribute("aria-valuenow", (await slider.getAttribute("aria-valuemax"))!);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(500);
+
+  // Reduced motion switched on mid-run holds the answer; Play then steps to the next equal-time instant, without animating.
+  await page.getByRole("button", { name: "Replay" }).click();
+  await page.waitForTimeout(1300);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await expect(play).toBeVisible();
+  const held = Number(await slider.getAttribute("aria-valuenow")), runEnd = Number(await slider.getAttribute("aria-valuemax"));
+  await page.waitForTimeout(300);
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBe(held);
+  await play.click();
+  const instants = Array.from({ length: 8 }, (_, step) => Math.round((step + 1) / 8 * runEnd * 100) / 100);
+  await expect(slider).toHaveAttribute("aria-valuenow", String(instants.find((instant) => instant > held + 1e-9) ?? runEnd));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 
   await page.getByRole("radio", { name: "Exercise" }).click();
   const blockA = page.getByRole("button", { name: "Block A" });

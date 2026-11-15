@@ -10,7 +10,7 @@ import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
 import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
-import { aiForceSegments, endSceneForAnswer, labelsNow, type LabelRect } from "./labels";
+import { aiForceSegments, endSceneForAnswer, labelsNow, LINE_SAMPLE, type LabelRect } from "./labels";
 import { motionDiagram, visibleDots } from "./motionDiagram";
 import { kinematics, roundTime } from "./timeline";
 
@@ -27,9 +27,9 @@ function setCursor(event: Konva.KonvaEventObject<Event>, cursor: string) {
   if (container) container.style.cursor = cursor;
 }
 
-export function AnalyzeLayer({ scene, origin, answer, elapsed, travel = 2, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; travel?: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
+export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; time?: number; travel?: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
   const timing = beats(answer, travel), order = [...new Set(answer.forces.map(({ bodyId }) => bodyId))];
-  const t = Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = kinematics(answer.acceleration, roundTime(t)).v;
+  const t = time ?? Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = kinematics(answer.acceleration, roundTime(t)).v;
   const arrows = aiForceSegments(scene, answer, scale).map(({ index, force, start, end, length }) => {
     const bodyIndex = Math.max(0, order.indexOf(force.bodyId)), progress = reduced ? 1 : easeOutExpo((elapsed - bodyIndex * timing.stagger) / timing.arrows);
     const open = (event: Konva.KonvaEventObject<Event>) => { event.cancelBubble = true; useForceChip.setState({ index }); };
@@ -77,6 +77,7 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, travel = 2, scale
   return <>{shownDots.map((dot) => <Circle key={`dot-${dot.bodyId}-${dot.progress}`} x={dot.x} y={dot.y} radius={3 / scale} fill={tokens.muted} stroke={tokens.panel} strokeWidth={1 / scale} opacity={dot.opacity} listening={false} />)}{ghosts}{arrows}{markers}{velocities}{labels.filter((label) => label.kind !== "velocity" || travel > 0).map((label, index) => <Group key={`label-${label.kind}-${index}`} listening={false}>
     {/* Panel knockout: no label is read through a ghost outline, a motion dot or a rope. */}
     <Rect x={label.x - 2 / scale} y={label.y - 1 / scale} width={label.width + 4 / scale} height={label.height + 2 / scale} cornerRadius={2 / scale} fill={tokens.panel} />
-    <Text x={label.x} y={label.y} width={label.width} height={label.height} text={label.kind === "velocity" ? `v = ${speed.toFixed(2)} m/s` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
+    {(label.kind === "velocity" || label.kind === "acceleration") && <Line points={[label.x + 1 / scale, label.y + label.height / 2 - 2 / scale, label.x + 13 / scale, label.y + label.height / 2 - 2 / scale]} stroke={tokens.accent} strokeWidth={2 / scale} dash={label.kind === "acceleration" ? [4 / scale, 3 / scale] : undefined} lineCap="round" />}
+    <Text x={label.x + (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} y={label.y} width={label.width - (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} height={label.height} text={label.kind === "velocity" ? `v = ${speed.toFixed(2)} m/s` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
   </Group>)}{masses}</>;
 }

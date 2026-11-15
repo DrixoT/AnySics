@@ -1,7 +1,7 @@
 import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
-import { displacementAt, ropeDisplacements } from "./displacement";
+import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
@@ -18,17 +18,19 @@ export const MARKER_LENGTH = 44;
 export const VELOCITY_LANE = 14;
 /** The `v` label reserves room for its widest reading; AnalyzeLayer writes the value at the current time. */
 export const VELOCITY_TEMPLATE = "v = 00.00 m/s";
+/** Screen px a `v` or `a` label starts with: a 12px line sample of its arrow and 6px of air. */
+export const LINE_SAMPLE = 18;
 
 const segment = (a: Point, b: Point): Segment => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
 const unit = (x: number, y: number) => { const length = Math.hypot(x, y) || 1; return { x: x / length, y: y / length }; };
 
 /** Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, screen length from the magnitude. */
-export function aiForceSegments(scene: Scene, answer: Analysis, scale = 1) {
+export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
   return answer.forces.flatMap((force, index) => {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     if (!body) return [];
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    const length = Math.max(24, Math.min(160, force.magnitude * 3)) / scale, angle = -force.angleDeg * Math.PI / 180;
+    const length = Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });
@@ -187,8 +189,10 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   return { segments, rects };
 }
 
-export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
-  const obstacles = sceneObstacles(scene, answer, scale, overlay), boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
+export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
+  const obstacles = sceneObstacles(scene, answer, scale, overlay), hardObstacles = { segments: [...obstacles.segments], rects: [...obstacles.rects] };
+  obstacles.rects.push(...softOverlay);
+  const boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
   const moving = answer.regime === "static" ? [] : answer.motion.flatMap((motion) => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId);
     return body ? [{ body, motion }] : [];
@@ -202,21 +206,36 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   const labels: AnalyzeLabel[] = [];
   const place = (anchor: Point, text: string, along: Point, across: Point, need: number) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale;
-    const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale]), obstacles, need);
+    const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale, need + 40 / scale, need + 56 / scale]), obstacles, need);
     obstacles.rects.push(rect);
     return rect;
   };
+  const placeForce = (anchor: Point, text: string, along: Point, across: Point) => {
+    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale, maxDistance = 32 / scale;
+    const candidates = [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => [need, need + 10 / scale, need + 20 / scale, need + 26 / scale].map((gap) => {
+      const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
+      return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
+    })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
+    const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
+    const clear = candidates.find((candidate) => fits(candidate, obstacles));
+    if (clear) { obstacles.rects.push(clear); return clear; }
+    // Let a force label touch the faint start ghost before sending it far from its arrow tip.
+    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels] };
+    const near = candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
+    obstacles.rects.push(near);
+    return near;
+  };
   for (const { body, marker, velocity, along, side } of markers) {
-    const text = `a = ${answer.acceleration.toFixed(2)} m/s²`, accel = place({ x: marker.x2, y: marker.y2 }, text, along, side, LABEL_CLEARANCE / scale);
-    labels.push({ ...accel, kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
-    // `v` stacks on its `a` label as one two-line readout (same width, so the `=` signs line up), else sits beside its lane;
-    // either way it stays put while the arrow grows along the lane.
-    const width = (VELOCITY_TEMPLATE.length * 8 + 4) / scale, height = 18 / scale, gap = 2 / scale, need = 6 / scale, mid = { x: (velocity.x1 + velocity.x2) / 2, y: (velocity.y1 + velocity.y2) / 2 };
-    obstacles.rects.pop(); // the `a` label: the stacked spots touch it on purpose
-    const speed = placeLabel([{ x: accel.x, y: accel.y - height - gap, width, height }, { x: accel.x, y: accel.y + accel.height + gap, width, height }, ...candidatesAround(mid, width, height, side, along, [need, need + 10 / scale, need + 24 / scale])], obstacles, need);
-    obstacles.rects.push(accel, speed);
-    labels.push({ ...speed, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity });
+    // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
+    // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
+    const text = `a = ${answer.acceleration.toFixed(2)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
+    const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
+    const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
+    obstacles.rects.push(badge);
+    labels.push({ x: badge.x, y: badge.y, width, height: line, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity });
+    labels.push({ x: badge.x, y: badge.y + line + gap, width, height: line, kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
   }
+
   // Every tension arrow reads T; the value T = … N shows once, on the first hanging block's arrow.
   const segments = aiForceSegments(scene, answer, scale), tension = answer.tension != null && answer.tension > 0 ? answer.tension : null;
   const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
@@ -225,7 +244,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
     if (!symbol) continue;
     const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
-    labels.push({ ...place(end, text, direction, { x: -direction.y, y: direction.x }, 6 / scale), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
+    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   if (tension !== null && !valued && scene.ropes[0]) {
     const path = ropePath(scene, scene.ropes[0]);
@@ -243,7 +262,9 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
 /** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
 export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
   const endScene = endSceneForAnswer(origin, answer, scale);
-  return layoutAnalyzeLabels(endScene, answer, scale, overlay).map((label) => {
+  // Labels also keep off each moving body's dashed start ghost.
+  const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
+  return layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
     const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
@@ -280,8 +301,6 @@ export function gaugePlacement({ anchor, canvas, hint, avoid = [], reserve = 0 }
   const margin = 8, gap = 12, gauge = GAUGE_SIZE, floor = canvas.height - Math.max(reserve, margin);
   const action = { x: canvas.width / 2 - 28 - 16, y: canvas.height - 24 - 56 - 16, width: 56 + 32, height: 56 + 32 };
   const inside = (rect: LabelRect) => rect.x >= margin && rect.y >= margin && rect.x + rect.width <= canvas.width - margin && rect.y + rect.height <= floor && !overlaps(rect, action);
-  // 8px of air around everything avoided (a block's shadow and an arrow's head reach past their boxes).
-  const clear = (rect: LabelRect) => inside(rect) && !avoid.some((item) => overlaps({ x: rect.x - 8, y: rect.y - 8, width: rect.width + 16, height: rect.height + 16 }, item));
   const left = Math.max(margin, Math.min(canvas.width - gauge.width - margin, anchor.x - gauge.width / 2));
   const top = Math.max(margin, Math.min(floor - gauge.height, anchor.y));
   const hintsAt = (x: number, y: number) => [
@@ -289,17 +308,32 @@ export function gaugePlacement({ anchor, canvas, hint, avoid = [], reserve = 0 }
     { x: x + gauge.width + gap, y, pointer: "left" as const },
     { x: x - gap - hint.width, y, pointer: "right" as const },
   ].map((item) => ({ ...item, ...hint }));
-  // ponytail: a 24px grid around the anchor, nearest first; a finer search is only worth it if crowded scenes miss spots.
-  const spots: Point[] = [];
-  for (let dx = -480; dx <= 480; dx += 24) for (let dy = -480; dy <= 480; dy += 24) spots.push({ x: left + dx, y: top + dy });
-  spots.sort((a, b) => Math.hypot(a.x - left, (a.y - top) * 1.5) - Math.hypot(b.x - left, (b.y - top) * 1.5));
-  for (const spot of spots) {
-    const box = { ...spot, ...gauge };
-    if (!clear(box)) continue;
-    const chosen = hintsAt(spot.x, spot.y).find((item) => clear(item) && !overlaps(item, box));
-    if (chosen) return { gauge: box, hint: chosen };
+  // Nearest spot first; if none is fully clear, the permitted spot (inside the canvas, out of the band) overlapping least.
+  const pad = (rect: LabelRect) => ({ x: rect.x - 8, y: rect.y - 8, width: rect.width + 16, height: rect.height + 16 });
+  const covered = (rect: LabelRect) => avoid.reduce((sum, item) => sum + overlapArea(pad(rect), item), 0);
+  let best: { gauge: LabelRect; hint: ReturnType<typeof hintsAt>[number]; score: number } | null = null;
+  for (const [dx, dy] of GRID) {
+    const box = { x: left + dx, y: top + dy, ...gauge };
+    if (!inside(box)) continue;
+    const gaugeScore = covered(box);
+    if (best && gaugeScore >= best.score) continue;
+    for (const item of hintsAt(box.x, box.y)) {
+      if (!inside(item) || overlaps(item, box)) continue;
+      const score = gaugeScore + covered(item);
+      if (!best || score < best.score) best = { gauge: box, hint: item, score };
+      if (score === 0) return { gauge: box, hint: item };
+    }
   }
-  // Nothing fully clear: keep the gauge at its anchor and the hint wherever it at least fits.
+  if (best) return { gauge: best.gauge, hint: best.hint };
+  // A canvas too small for the pair at all: keep the gauge at its anchor.
   const box = { x: left, y: top, ...gauge };
-  return { gauge: box, hint: hintsAt(left, top).find(inside) ?? hintsAt(left, top)[0] };
+  return { gauge: box, hint: hintsAt(left, top)[0] };
 }
+
+const overlapArea = (a: LabelRect, b: LabelRect) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+/** Offsets of a 24px search grid around the anchor, nearest first (vertical steps count 1.5 times). Built once. */
+const GRID: [number, number][] = (() => {
+  const grid: [number, number][] = [];
+  for (let dx = -480; dx <= 480; dx += 24) for (let dy = -480; dy <= 480; dy += 24) grid.push([dx, dy]);
+  return grid.sort((a, b) => Math.hypot(a[0], a[1] * 1.5) - Math.hypot(b[0], b[1] * 1.5));
+})();

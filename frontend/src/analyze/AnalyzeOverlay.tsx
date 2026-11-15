@@ -67,8 +67,8 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
 export function AnalyzeControls({ analyze, mode }: { analyze: AnalyzeScene; mode: Mode }) {
   const { playback } = analyze;
   return <>
-    {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} /></div>}
+    {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} t={analyze.t} travel={analyze.travel} /></div>}
     {mode === "analyze" && <TimeControls analyze={analyze} />}
-    <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && playback.status === "done" ? analyzeLiveText(playback.answer) : ""}</div>
+    <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && (playback.status === "done" || playback.status === "paused") ? analyzeLiveText(playback.answer) : ""}</div>
   </>;
 }
