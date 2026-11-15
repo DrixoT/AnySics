@@ -39,10 +39,18 @@ export const union = (a: LabelRect, b: LabelRect): LabelRect => {
 };
 
 const MARGIN = 16, GAP = 12, ACTION = 56, ACTION_BOTTOM = 24;
+/**
+ * Screen px at the bottom of the canvas that Analyze keeps for its action row (the primary button and the time track
+ * on one baseline, with 16px above them). The camera frames the scene above it, falling bodies stop above it, and no
+ * label, gauge or hint enters it.
+ */
+export const ACTION_BAND = ACTION_BOTTOM + ACTION + 16;
+/** The band as a canvas rect. */
+export const actionBand = (canvas: { width: number; height: number }): LabelRect => ({ x: 0, y: canvas.height - ACTION_BAND, width: canvas.width, height: ACTION_BAND });
 /** Width of the time thumb chip (`t = 1.20 s`). */
-export const THUMB_WIDTH = 104;
-/** Track slot: the thumb travels its width less one thumb. */
-export const TRACK_MAX = 312;
+export const THUMB_WIDTH = 88;
+/** Most travel the thumb gets: over four thumb widths. */
+export const TRACK_TRAVEL = 368;
 
 const overlapArea = (rect: LabelRect, avoid: LabelRect[]) => avoid.reduce((sum, item) => sum + (overlaps(rect, item) ? (Math.min(rect.x + rect.width, item.x + item.width) - Math.max(rect.x, item.x)) * (Math.min(rect.y + rect.height, item.y + item.height) - Math.max(rect.y, item.y)) : 0), 0);
 /** The first candidate touching nothing in `avoid`, else the one covering the least of it. */
@@ -50,23 +58,19 @@ const firstFree = <T extends LabelRect>(candidates: T[], avoid: LabelRect[]) =>
   candidates.find((rect) => !avoid.some((item) => overlaps(rect, item))) ?? candidates.reduce((best, rect) => overlapArea(rect, avoid) < overlapArea(best, avoid) ? rect : best);
 
 /**
- * The time track, in canvas px: on the primary action's baseline, right beside it (time runs left to right
- * from the replay button), or on its left when the swept scene is in the way.
+ * The time track, in canvas px: inside the action band, on the primary action's baseline, right beside it, so time
+ * runs away from the replay button. It takes as much of the row as it can, up to TRACK_TRAVEL of thumb travel.
  */
-export function trackPlacement({ canvas, avoid = [] }: { canvas: { width: number; height: number }; avoid?: LabelRect[] }) {
-  const width = Math.max(THUMB_WIDTH + 80, Math.min(TRACK_MAX, canvas.width / 2 - ACTION / 2 - GAP - MARGIN));
-  const y = canvas.height - ACTION_BOTTOM - ACTION, centre = canvas.width / 2;
-  return firstFree([
-    { x: centre + ACTION / 2 + GAP, y, width, height: ACTION, side: "right" as const },
-    { x: centre - ACTION / 2 - GAP - width, y, width, height: ACTION, side: "left" as const },
-  ], avoid);
+export function trackPlacement({ canvas }: { canvas: { width: number; height: number } }) {
+  const width = Math.min(THUMB_WIDTH + TRACK_TRAVEL, canvas.width / 2 - ACTION / 2 - GAP - MARGIN);
+  return { x: canvas.width / 2 + ACTION / 2 + GAP, y: canvas.height - ACTION_BOTTOM - ACTION, width, height: ACTION };
 }
 
 export const GRAPH_SIZE = { width: 216, height: 192 };
 
 /** The linked x(t) and v(t) card, in canvas px: the first canvas corner clear of `avoid` (top right first). */
 export function graphPlacement({ canvas, avoid = [] }: { canvas: { width: number; height: number }; avoid?: LabelRect[] }) {
-  const { width, height } = GRAPH_SIZE, right = canvas.width - MARGIN - width, bottom = canvas.height - ACTION_BOTTOM - ACTION - GAP - height;
+  const { width, height } = GRAPH_SIZE, right = canvas.width - MARGIN - width, bottom = canvas.height - ACTION_BAND - height;
   return firstFree([
     { x: right, y: MARGIN, width, height },
     { x: MARGIN, y: MARGIN, width, height },

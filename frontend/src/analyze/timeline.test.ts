@@ -4,7 +4,7 @@ import { bodyPose } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { labelsNow, sceneAt } from "./labels";
-import { GRAPH_SIZE, PX_PER_METRE, RUN_SECONDS, graphPlacement, kinematics, progressAt, roundTime, trackPlacement, travelTime } from "./timeline";
+import { GRAPH_SIZE, PX_PER_METRE, THUMB_WIDTH, actionBand, RUN_SECONDS, graphPlacement, kinematics, progressAt, roundTime, trackPlacement, travelTime } from "./timeline";
 
 /** Preset 3 (block A on a 30° incline, block B hanging over the pulley) as the stub answers it. */
 const incline: Analysis = {
@@ -81,17 +81,15 @@ describe("v on the body", () => {
 
 describe("time track and graph placement", () => {
   const canvas = { width: 1280, height: 744 };
-  it("sits the track on the primary action's baseline, right of it, else left", () => {
-    const right = trackPlacement({ canvas });
-    expect(right.side).toBe("right");
-    expect(right.y + right.height).toBe(canvas.height - 24);
-    expect(right.x).toBe(canvas.width / 2 + 28 + 12);
-    expect(right.height).toBeGreaterThanOrEqual(44);
-    const left = trackPlacement({ canvas, avoid: [{ ...right }] });
-    expect(left.side).toBe("left");
-    expect(left.x + left.width).toBe(canvas.width / 2 - 28 - 12);
-    // A hairline-thin obstacle (a vertical arrow's box) still pushes the track to the other side.
-    expect(trackPlacement({ canvas, avoid: [{ x: right.x + 100, y: right.y - 20, width: 0, height: 60 }] }).side).toBe("left");
+  it("sits the track inside the action band, right of the primary action, with over three thumbs of travel at 1280", () => {
+    const track = trackPlacement({ canvas }), band = actionBand(canvas);
+    expect(track.x).toBe(canvas.width / 2 + 28 + 12);
+    expect(track.y + track.height).toBe(canvas.height - 24);
+    expect(track.height).toBeGreaterThanOrEqual(44);
+    expect(track.y).toBeGreaterThanOrEqual(band.y);
+    expect(track.width - THUMB_WIDTH).toBeGreaterThanOrEqual(3 * THUMB_WIDTH);
+    const narrow = trackPlacement({ canvas: { width: 768, height: 968 } });
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(768 - 16); // the row's whole right half, less the edge margin
   });
 
   it("puts the graphs in the first free corner, top right first", () => {

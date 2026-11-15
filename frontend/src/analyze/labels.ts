@@ -271,28 +271,35 @@ export function forceChipRect(scene: Scene, origin: Scene, answer: Analysis, sca
 export const GAUGE_SIZE = { width: 248, height: 44 };
 
 /**
- * Where the net-force gauge and its hint sit, in canvas px. The gauge stays at `anchor` (under the
- * driven body, below the lowest surface); the hint goes below it, else beside it, else the pair lifts.
- * Neither may leave the canvas or come within 16px of the bottom-centre primary action.
+ * Where the net-force gauge and its hint sit, in canvas px. The gauge starts at `anchor` (under the driven body,
+ * below the lowest surface) and moves to the nearest spot where it and one of its hint spots (below it, else beside
+ * it) are inside the canvas, out of the bottom `reserve` (the action band) and clear of everything in `avoid`
+ * (what the run sweeps: bodies, arrows, ropes, surfaces). Neither comes within 16px of the primary action.
  */
-export function gaugePlacement({ anchor, canvas, hint, avoid = [], track }: { anchor: Point; canvas: { width: number; height: number }; hint: { width: number; height: number }; avoid?: LabelRect[]; track?: LabelRect }) {
-  const margin = 8, gap = 12, gauge = GAUGE_SIZE;
-  // The primary action, and the time track beside it, keep 16px of clear canvas around them.
-  const action = [{ x: canvas.width / 2 - 28 - 16, y: canvas.height - 24 - 56 - 16, width: 56 + 32, height: 56 + 32 }, ...(track ? [{ x: track.x - 16, y: track.y - 16, width: track.width + 32, height: track.height + 32 }] : [])];
-  const free = (rect: LabelRect) => rect.x >= margin && rect.y >= margin && rect.x + rect.width <= canvas.width - margin && rect.y + rect.height <= canvas.height - margin && !action.some((item) => overlaps(rect, item));
+export function gaugePlacement({ anchor, canvas, hint, avoid = [], reserve = 0 }: { anchor: Point; canvas: { width: number; height: number }; hint: { width: number; height: number }; avoid?: LabelRect[]; reserve?: number }) {
+  const margin = 8, gap = 12, gauge = GAUGE_SIZE, floor = canvas.height - Math.max(reserve, margin);
+  const action = { x: canvas.width / 2 - 28 - 16, y: canvas.height - 24 - 56 - 16, width: 56 + 32, height: 56 + 32 };
+  const inside = (rect: LabelRect) => rect.x >= margin && rect.y >= margin && rect.x + rect.width <= canvas.width - margin && rect.y + rect.height <= floor && !overlaps(rect, action);
+  // 8px of air around everything avoided (a block's shadow and an arrow's head reach past their boxes).
+  const clear = (rect: LabelRect) => inside(rect) && !avoid.some((item) => overlaps({ x: rect.x - 8, y: rect.y - 8, width: rect.width + 16, height: rect.height + 16 }, item));
   const left = Math.max(margin, Math.min(canvas.width - gauge.width - margin, anchor.x - gauge.width / 2));
-  const top = Math.max(margin, Math.min(canvas.height - gauge.height - margin, anchor.y));
-  const lifted = Math.max(margin, action[0].y - gap - hint.height - gap - gauge.height);
-  for (const y of [top, lifted]) {
-    const box = { x: left, y, ...gauge };
-    if (!free(box)) continue;
-    const hints = [
-      { x: left, y: y + gauge.height + gap, pointer: "up" as const },
-      { x: left + gauge.width + gap, y, pointer: "left" as const },
-      { x: left - gap - hint.width, y, pointer: "right" as const },
-    ].map((item) => ({ ...item, ...hint })).filter(free);
-    const chosen = hints.find((item) => !avoid.some((rect) => overlaps(item, rect))) ?? hints[0];
+  const top = Math.max(margin, Math.min(floor - gauge.height, anchor.y));
+  const hintsAt = (x: number, y: number) => [
+    { x, y: y + gauge.height + gap, pointer: "up" as const },
+    { x: x + gauge.width + gap, y, pointer: "left" as const },
+    { x: x - gap - hint.width, y, pointer: "right" as const },
+  ].map((item) => ({ ...item, ...hint }));
+  // ponytail: a 24px grid around the anchor, nearest first; a finer search is only worth it if crowded scenes miss spots.
+  const spots: Point[] = [];
+  for (let dx = -480; dx <= 480; dx += 24) for (let dy = -480; dy <= 480; dy += 24) spots.push({ x: left + dx, y: top + dy });
+  spots.sort((a, b) => Math.hypot(a.x - left, (a.y - top) * 1.5) - Math.hypot(b.x - left, (b.y - top) * 1.5));
+  for (const spot of spots) {
+    const box = { ...spot, ...gauge };
+    if (!clear(box)) continue;
+    const chosen = hintsAt(spot.x, spot.y).find((item) => clear(item) && !overlaps(item, box));
     if (chosen) return { gauge: box, hint: chosen };
   }
-  return { gauge: { x: left, y: lifted, ...gauge }, hint: { x: left, y: lifted + gauge.height + gap, pointer: "up" as const, ...hint } };
+  // Nothing fully clear: keep the gauge at its anchor and the hint wherever it at least fits.
+  const box = { x: left, y: top, ...gauge };
+  return { gauge: box, hint: hintsAt(left, top).find(inside) ?? hintsAt(left, top)[0] };
 }
