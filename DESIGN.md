@@ -155,11 +155,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
 - Reference overlay: same arrows, dashed 6 4, 60% opacity.
-- Net-pull gauge: a 240px horizontal track fixed below the lowest surface
-  at the driven body's start position (it never chases the body). The
-  maximum static friction `μsN` is a hatched Friction-colour capacity with a
-  threshold tick; the drive `ΣF` fills in Ink, at 45% inside the capacity
-  and solid beyond the tick. Static: a lock glyph sits at the tick. Moving:
+- Net-pull gauge: a 240px horizontal track that starts below the lowest
+  surface at the driven body's start position and moves to the nearest spot
+  the run never sweeps (bodies, arrows, ropes and labels from the first
+  frame to the last); it never chases the body. The maximum static friction
+  `μsN` is a hatched Friction-colour capacity with a threshold tick; the
+  drive `F∥` (the size of the pull along the motion, before friction) fills
+  in Ink, at 45% inside the capacity and solid beyond the tick. Static: a lock glyph sits at the tick. Moving:
   the excess pulses once and the motion beat starts from it. Values show on
   hover, focus or tap. The AI's hint is the one feedback line beside or
   under the gauge, never over the primary action.
@@ -170,6 +172,25 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Acceleration: a 44px dashed Cobalt arrow with an open head beside each
   moving body, parallel to its travel, carries the `a` label (the AI's
   claim). Every analyze label keeps clear of arrows, ropes and bodies.
+- Velocity: beside each `a` marker, a solid Cobalt arrow with a filled head
+  grows with `v = a·t` and reaches the marker's 44px at the end of the run;
+  its `v` label stacks on the `a` label. Solid and filled against dashed and
+  open, so `v` and `a` differ by shape, not only by colour.
+- Action band: in Analyze the bottom 96px of the canvas belong to the
+  primary action and the time track. The camera frames the scene above the
+  band, a falling body stops above it, and no label, gauge or hint enters.
+- Time track: for an answer that moves, a 6px rail on the primary action's
+  baseline, always to its right. The thumb is an 88px Panel chip, 44px
+  tall, reading `t = 0.64 s` in mono; the rail fills in Cobalt up to it and
+  carries a tick for each of the eight equal time steps. It travels with
+  the playback; dragging it, pressing the rail or using the arrow keys
+  pauses and sets `t`. A static answer has no track.
+- Motion graphs: a 216 by 192 Panel card in the first free canvas corner
+  (top right first) with `x`(t) in Ink over `v`(t) in Cobalt on one time
+  axis. Curves are solid up to `t` and dashed after it, one Cobalt cursor
+  runs through both, and the equal-time dots repeat on the `x` curve. The
+  only numbers are the end values with units. Dragging anywhere on the card
+  scrubs `t`. Bodies, thumb and both cursors read one clock.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
@@ -190,10 +211,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
   UI, 400ms for arrow growth. Tokens: `--ease-out-expo`, `--dur-ui`,
   `--dur-arrow`, `--dur-rail` (280ms).
 - Camera: the diagram eases to a new framing over 320ms (preset load,
-  added element, rail slide, resize) and holds still while a drag or scrub
-  is in progress.
+  added element, rail slide, entering or leaving Analyze, resize) and holds
+  still while a drag or scrub is in progress.
 - Mode switch: the Cobalt indicator slides between segments; mode overlays
-  fade in over 150ms; the diagram itself stays put. Theme changes crossfade
+  fade in over 150ms; the diagram only moves with the camera ease above
+  (the rail slide, and the action band in Analyze). Theme changes crossfade
   the whole page (View Transitions) in 200ms.
 - Direct manipulation: a block on a surface slides along it while dragged;
   ropes, blocks and the incline stay attached during every drag; a free
@@ -201,10 +223,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   is one undo step. Invalid placements show a Signal ghost and the reason.
 - Tool placement: scale-in from 0.92 with 140ms.
 - Analyze beats: arrows grow from body centres with 80ms stagger, then the
-  net-pull bar fills over 500ms, then bodies move with s = ½at² over 2s.
+  net-pull bar fills over 500ms, then bodies move with x = ½at² in real
+  time until their travel ends (2s at most). Scrubbing time shows the same
+  frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
-- `prefers-reduced-motion`: no growth, no fill animation; motion shown as
-  a ghost outline at the end position plus a displacement arrow.
+- `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
+  answer rests at `t = 0` with a ghost outline at the end position, and the
+  student moves time by hand on the track or the graphs.
 
 ## 8. Anti-Patterns (Banned)
 
