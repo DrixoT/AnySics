@@ -50,8 +50,9 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
     // Reduced motion: no autoplay; the answer rests at t = 0 with its end ghost, and the student scrubs time.
     if (reduced) { setElapsed(timing.motionStart); setStatus("done"); return; }
     cancel.current = start(duration, (time) => {
-      setElapsed(time);
-      if (time >= duration) { cancel.current = null; setStatus("done"); }
+      // A finished run rests at its end, even if the layout (and with it the run's length) changes afterwards.
+      if (time >= duration) { setElapsed(Infinity); cancel.current = null; setStatus("done"); }
+      else setElapsed(time);
     });
   }, [reduced]);
   const run = useCallback(async () => {
