@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { presets } from "../scene/presets";
 import { springGeometry } from "../scene/geometry";
 import type { Analysis } from "./api";
-import { SPRING_RUN_MAX, answerAt, springForcesAt, springKinematics, springRun, springSceneAt } from "./oscillation";
+import { SPRING_RUN_MAX, answerAt, springForcesAt, springGaugeAt, springKinematics, springRun, springSceneAt, stopSentence } from "./oscillation";
 import { laneSpeedAt, motionAt, travelTime } from "./timeline";
-import { aiForceSegments, sceneAt } from "./labels";
+import { COLLINEAR_GAP, aiForceSegments, sceneAt } from "./labels";
 
 // Preset 7: 1.0 kg on a flat surface, k 10 N/m, stretched x0 = 1.00 m, μs 0.15, μk 0.10, g 9.8.
 const flat = presets[6];
@@ -108,6 +108,48 @@ describe("a released block on a spring", () => {
     expect(length(0)).toBeCloseTo(96, 9);
     expect(length(half)).toBeCloseTo(8.04 * 9.6, 6);
     expect(length(half / 2)).toBe(14);
+  });
+
+  it("makes the gauge live and says why the block stopped, from the run's own numbers", () => {
+    const run = springRun(flat, moving)!;
+    // Release: the 10 N pull against μsN 1.47 N, moving, with the AI's own sentence; the track's full width is that 10 N.
+    expect(springGaugeAt(run, moving, 0)).toEqual({ drive: 10, full: 10, regime: "moving", hint: moving.hint });
+    // The first turn: the squeezed spring's 8.04 N, still moving.
+    expect(springGaugeAt(run, moving, half).drive).toBeCloseTo(8.04, 9);
+    // At rest, x = −0.020 m: the spring's 0.2 N push, inside the capacity, static, and the stop sentence.
+    const rest = springGaugeAt(run, moving, run.duration);
+    expect(rest.drive).toBeCloseTo(0.2, 9);
+    expect(rest.regime).toBe("static");
+    expect(rest.hint).toBe("At x = -0.02 m the spring's 0.2 N push is under friction's 1.5 N limit, so the block stops.");
+    // Released at x = 0.90 m (s = (28 + 4.2·40)/500): 0.90 → −0.704 → 0.508 → −0.312 → 0.116 m, a stretched rest that pulls 1.16 N.
+    const shorter = { ...flat, bodies: [{ ...flat.bodies[0], s: 0.392 }] }, from = { ...moving, acceleration: 9 - 0.98 };
+    const stretchedRun = springRun(shorter, from)!;
+    expect(run.x0 + run.sign * run.rest).toBeCloseTo(-0.02, 9);
+    expect(stretchedRun.x0 + stretchedRun.sign * stretchedRun.rest).toBeCloseTo(0.116, 9);
+    expect(stopSentence(stretchedRun, from)).toBe("At x = 0.12 m the spring's 1.2 N pull is under friction's 1.5 N limit, so the block stops.");
+  });
+
+  it("names the limit a stopped run met", () => {
+    const squeezed = { ...flat, springs: [{ ...flat.springs[0], rest: 0.5 }] }, toward = { ...moving, acceleration: 10 * 3.8 - 0.98 };
+    // Its shortest length, 24 units, is 0.60 m against a 0.50 m natural length: x = 0.10 m.
+    expect(stopSentence(springRun(squeezed, toward)!, toward)).toBe("At x = 0.10 m the spring is squeezed as short as it goes, so the block stops.");
+    // Squeezed far (x0 = −5.0 m with a 9.3 m natural length) the first swing would reach s = 1.18; it stops at the
+    // surface's end, s = 1 − 28/500 = 0.944, which is q = 0.544 × 500/40 = 6.8 m on, so x = −5.0 + 6.8 = 1.80 m.
+    const flung = { ...flat, springs: [{ ...flat.springs[0], rest: 9.3 }] }, away = { ...moving, acceleration: 10 * 5 - 0.98, motion: [{ bodyId: "b1", directionDeg: 0 }] };
+    const run = springRun(flung, away)!;
+    expect(run.stopped).toBe(true);
+    expect(stopSentence(run, away)).toBe("At x = 1.80 m the block reaches the end of the surface, so it stops.");
+  });
+
+  it("spreads friction and the spring force apart when they point the same way", () => {
+    // Just before the first turn (0.99 s) the block still moves toward the post: friction and the squeezed spring both point away.
+    const run = springRun(flat, moving)!, turn = aiForceSegments(springSceneAt(flat, run, 0.99), answerAt(flat, moving, 0.99));
+    const spring = turn.find(({ force }) => force.type === "spring")!, friction = turn.find(({ force }) => force.type === "friction")!;
+    expect(spring.force.angleDeg).toBe(friction.force.angleDeg);
+    expect(Math.hypot(spring.start.x - friction.start.x, spring.start.y - friction.start.y)).toBeCloseTo(COLLINEAR_GAP, 9);
+    // At release they point opposite ways and keep their anchor.
+    const start = aiForceSegments(flat, answerAt(flat, moving, 0)), [a, b] = ["spring", "friction"].map((type) => start.find(({ force }) => force.type === type)!);
+    expect(a.start.x - b.start.x).not.toBeCloseTo(0);
   });
 
   it("ends the run, still, where a limit stops a swing", () => {

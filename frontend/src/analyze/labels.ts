@@ -1,4 +1,4 @@
-import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springGeometry, springPoints, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import type { Body, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
@@ -29,7 +29,7 @@ const segment = (a: Point, b: Point): Segment => ({ x1: a.x, y1: a.y, x2: b.x, y
 const unit = (x: number, y: number) => { const length = Math.hypot(x, y) || 1; return { x: x / length, y: y / length }; };
 
 /** Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, screen length from the magnitude. */
-export function aiForceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
+function forceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
   return answer.forces.flatMap((force, index) => {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     // A force that is momentarily zero (a spring crossing its natural length) has no arrow.
@@ -39,6 +39,24 @@ export function aiForceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1)
     const length = answer.newtonLength ? Math.max(14, force.magnitude * answer.newtonLength) : Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
+  });
+}
+
+/** Spacing (world units) between collinear arrows on one body that point the same way. */
+export const COLLINEAR_GAP = 6;
+
+/**
+ * Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, length from the magnitude. Arrows on one body
+ * that share a line of action and a direction (friction along a spring's push) are spread COLLINEAR_GAP apart across
+ * that line, so each keeps its own shaft and head; every other arrow keeps its anchor.
+ */
+export function aiForceSegments(scene: Scene, answer: ShownAnalysis, scale = 1) {
+  const segments = forceSegments(scene, answer, scale);
+  return segments.map((item) => {
+    const group = segments.filter((other) => other.body.id === item.body.id && Math.abs(((other.force.angleDeg - item.force.angleDeg) % 360 + 540) % 360 - 180) < 1 && Math.hypot(other.start.x - item.start.x, other.start.y - item.start.y) < 1);
+    if (group.length < 2) return item;
+    const shift = (group.indexOf(item) - (group.length - 1) / 2) * COLLINEAR_GAP, across = { x: -item.direction.y * shift, y: item.direction.x * shift };
+    return { ...item, start: { x: item.start.x + across.x, y: item.start.y + across.y }, end: { x: item.end.x + across.x, y: item.end.y + across.y } };
   });
 }
 
@@ -205,8 +223,12 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
   }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
-  // A spring's natural-length tick, across the surface line.
-  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) segments.push(segment({ x: layout.tick.x - layout.normal.x * 6, y: layout.tick.y - layout.normal.y * 6 }, { x: layout.tick.x + layout.normal.x * 10, y: layout.tick.y + layout.normal.y * 10 }));
+  // A spring's natural-length tick and its x dimension: the line, its end ticks and its extensions.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
+    const dim = springDimension(layout);
+    segments.push(segment({ x: layout.tick.x - layout.normal.x * 6, y: layout.tick.y - layout.normal.y * 6 }, { x: layout.tick.x + layout.normal.x * 10, y: layout.tick.y + layout.normal.y * 10 }), segment(...dim.restExtension));
+    if (dim.span) segments.push(segment(dim.from, dim.to), segment(...dim.faceExtension), ...dim.ends.map((end) => segment(...end)));
+  }
   // A spring as drawn: its post and the zigzag itself, so a label may sit just above or below the coil.
   for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
     const coil = springPoints(layout);
@@ -224,26 +246,46 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const body = scene.bodies.find(({ id }) => id === motion.bodyId);
     return body ? [{ body, motion }] : [];
   });
+  const labels: AnalyzeLabel[] = [];
+  // A spring's `x = 1.00 m` first, centred on its dimension line (then nearby), so every other label keeps clear of it.
+  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
+    const dim = springDimension(layout), text = `x = ${signed(layout.x)} m`, width = (STRETCH_TEMPLATE.length * 8 + 4) / scale, height = 18 / scale, need = 2 / scale;
+    // Its own side of the line, clear of the 5-unit end ticks (labels are sized in screen px, the line in world units).
+    const mid = { x: (dim.from.x + dim.to.x) / 2, y: (dim.from.y + dim.to.y) / 2 }, reach = Math.max(4 / scale, 7) + (Math.abs(layout.normal.x) * width + Math.abs(layout.normal.y) * height) / 2;
+    const centre = { x: mid.x + layout.normal.x * reach, y: mid.y + layout.normal.y * reach };
+    // Centred, else slid along its own line (toward the post first, where no arrow is), else lifted further.
+    const at = (slide: number, lift = 0) => ({ x: centre.x + layout.along.x * slide + layout.normal.x * lift - width / 2, y: centre.y + layout.along.y * slide + layout.normal.y * lift - height / 2, width, height });
+    const slides = [0.25, 0.5, 0.75, 1].flatMap((k) => [-k * width, k * width]);
+    const rect = placeLabel([at(0), ...slides.map((slide) => at(slide)), ...[12, 28].flatMap((lift) => [0, ...slides].map((slide) => at(slide, lift / scale)))], obstacles, need);
+    obstacles.rects.push(rect);
+    labels.push({ ...rect, kind: "stretch", text, color: "ink" });
+  }
   const markers = moving.map(({ body, motion }) => {
     const placed = accelerationMarker(scene, body, motion.directionDeg, scale, { segments: obstacles.segments, rects: [...obstacles.rects, ...boxes.filter(({ id }) => id !== body.id).map(({ rect }) => rect)] });
     obstacles.segments.push(placed.marker, placed.velocity);
     return { body, ...placed };
   });
   obstacles.rects.push(...boxes.map(({ rect }) => rect));
-  const labels: AnalyzeLabel[] = [];
   const place = (anchor: Point, text: string, along: Point, across: Point, need: number) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale;
     const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale, need + 40 / scale, need + 56 / scale]), obstacles, need);
     obstacles.rects.push(rect);
     return rect;
   };
-  const placeForce = (anchor: Point, text: string, along: Point, across: Point) => {
+  const placeForce = (anchor: Point, text: string, along: Point, across: Point, arrow: { length: number; body: Body }) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
     const ring = (gaps: number[], maxDistance: number) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => gaps.map((gap) => {
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
-    const candidates = ring([need, need + 10 / scale, need + 20 / scale, need + 26 / scale], 32 / scale);
+    // In a spring scene an arrow shorter than its label keeps the label just beyond its head, lifted off the line of
+    // action on the side away from the surface (past the coil first), so it reads as that arrow's and not a neighbour's.
+    const surface = scene.surfaces.find(({ id }) => id === arrow.body.surfaceId), up = surface ? surfaceNormal(surface) : { x: 0, y: -1 };
+    const beyond = scene.springs.length && arrow.length < width ? [SPRING_WIDTH + need + height / 2, height / 2 + need, 0].map((lift) => {
+      const reach = need + Math.abs(along.x) * width / 2 + Math.abs(along.y) * height / 2;
+      return { x: anchor.x + along.x * reach + up.x * lift - width / 2, y: anchor.y + along.y * reach + up.y * lift - height / 2, width, height };
+    }).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= 32 / scale) : [];
+    const candidates = [...beyond, ...ring([need, need + 10 / scale, need + 20 / scale, need + 26 / scale], 32 / scale)];
     const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
     const clear = candidates.find((candidate) => fits(candidate, obstacles));
     if (clear) { obstacles.rects.push(clear); return clear; }
@@ -251,10 +293,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels, ...boxes.map(({ rect }) => rect)] };
     // Then everything but the ghost (markers included), then only the hard obstacles.
     const noGhost = { segments: obstacles.segments, rects: [...hardWithLabels.rects, ...obstacles.rects.filter((rect) => !softOverlay.includes(rect))] };
-    // In a spring scene a short arrow's tip can sit between the coil and an `a` marker; there the label may look a
-    // little further out (52px) for a clear spot before it would touch the marker. Other scenes keep the 32px rule.
-    const wide = scene.springs.length ? ring([need + 34 / scale, need + 44 / scale], 52 / scale) : [];
-    const near = candidates.find((candidate) => fits(candidate, noGhost)) ?? wide.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
+    const near = candidates.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
     obstacles.rects.push(near);
     return near;
   };
@@ -277,7 +316,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
     if (!symbol) continue;
     const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
-    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
+    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }, segment), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   if (tension !== null && !valued && scene.ropes[0]) {
     const path = ropePath(scene, scene.ropes[0]);
@@ -288,13 +327,6 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     }
     const text = `T = ${tension.toFixed(1)} N`, across = unit(longest.dx, longest.dy);
     labels.push({ ...place(longest, text, unit(-longest.dy, longest.dx), across, 8 / scale), kind: "tension", text, color: "force-tension" });
-  }
-  // A spring's stretch `x = 1.00 m` by its tick, on the side away from the block first, clear of every arrow and label.
-  for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
-    const text = `x = ${signed(layout.x)} m`, width = (STRETCH_TEMPLATE.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
-    const below = { x: -layout.normal.x, y: -layout.normal.y }, rect = placeLabel(candidatesAround(layout.tick, width, height, below, layout.along, [10 / scale, 26 / scale, 44 / scale, 64 / scale, 88 / scale]), obstacles, need);
-    obstacles.rects.push(rect);
-    labels.push({ ...rect, kind: "stretch", text, color: "ink" });
   }
   return labels;
 }
