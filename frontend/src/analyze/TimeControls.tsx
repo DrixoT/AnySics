@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { logEvent } from "../events";
 import { GRAPH_SIZE, THUMB_WIDTH, kinematics, roundTime } from "./timeline";
 import type { AnalyzeScene } from "./useAnalyzeScene";
@@ -8,7 +8,7 @@ type Source = "thumb" | "plot";
 const STEP = 0.05;
 
 /** One drag on a time control (or a run of key presses, until the thumb loses focus): seek on every move, log the `t` reached once on release. */
-function useScrub(analyze: AnalyzeScene, source: Source, toTime: (event: PointerEvent<Element>, grab: number) => number) {
+function useScrub(analyze: AnalyzeScene, source: Source, toTime: (event: PointerEvent<Element>, grab: number) => number, focusSlider: () => void) {
   const last = useRef<number | null>(null), grab = useRef(0);
   const seek = (t: number) => { last.current = t; analyze.playback.seek(t); };
   const release = () => { if (last.current === null) return; logEvent("scrub", { t: Number(last.current.toFixed(2)), source }); last.current = null; };
@@ -16,6 +16,7 @@ function useScrub(analyze: AnalyzeScene, source: Source, toTime: (event: Pointer
     seek, release,
     onPointerDown: (event: PointerEvent<HTMLElement>, offset = 0) => {
       if (event.button !== 0) return;
+      focusSlider();
       event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); grab.current = offset;
       seek(toTime(event, grab.current));
     },
@@ -30,9 +31,9 @@ const seconds = (t: number) => t.toFixed(2);
  * Time itself as a direct-manipulation control: a track on the primary action's baseline whose thumb reads
  * `t = 1.20 s`. It travels with the playback, and dragging it (or pressing anywhere on the track) pauses and sets `t`.
  */
-function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
+function TimeTrack({ analyze, sliderRef }: { analyze: AnalyzeScene; sliderRef: RefObject<HTMLDivElement | null> }) {
   const { t, travel, playback: { answer }, analyzeLayout: { track } } = analyze, length = (track?.width ?? 0) - THUMB_WIDTH;
-  const scrub = useScrub(analyze, "thumb", (event, grab) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - THUMB_WIDTH / 2 - grab) / length) * travel);
+  const scrub = useScrub(analyze, "thumb", (event, grab) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - THUMB_WIDTH / 2 - grab) / length) * travel, () => sliderRef.current?.focus({ preventScroll: true }));
   // Under reduced motion nothing moves on its own, so a still ring marks the thumb as the thing to move until the first scrub.
   const [scrubbed, setScrubbed] = useState(false), seek = (time: number) => { setScrubbed(true); scrub.seek(time); };
   if (!track) return null;
@@ -55,7 +56,7 @@ function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
       <div className="absolute inset-y-[-1px] left-[-1px] rounded-[3px] bg-accent" style={{ width: THUMB_WIDTH / 2 + at + 1 }} />
       {Array.from({ length: 7 }, (_, index) => <span key={index} className={`absolute top-[-5px] h-[4px] w-px ${(index + 1) / 8 <= t / travel ? "bg-accent" : "bg-muted opacity-60"}`} style={{ left: THUMB_WIDTH / 2 + (index + 1) / 8 * length - 1.5 }} />)}
     </div>
-    <div role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
+    <div ref={sliderRef} role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-[8px] border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
       style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)`, ...(answer && analyze.playback.reduced && !scrubbed && t === 0 ? { boxShadow: "0 0 0 3px var(--panel), 0 0 0 5px var(--accent)" } : {}) }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       {/* Grip: two hairlines at each edge say the chip slides. */}
@@ -70,9 +71,9 @@ function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
 const PLOT = { left: 26, right: GRAPH_SIZE.width - 24 }, X_PLOT = { top: 32, bottom: 80 }, V_PLOT = { top: 114, bottom: 162 };
 
 /** x(t) and v(t) of the AI's answer, solid up to `t` and ghosted after, with one cursor through both. Dragging either scrubs `t`. */
-function TimeGraphs({ analyze }: { analyze: AnalyzeScene }) {
+function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlider: () => void }) {
   const { t, travel, playback: { answer }, analyzeLayout: { graphs } } = analyze;
-  const scrub = useScrub(analyze, "plot", (event) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - PLOT.left) / (PLOT.right - PLOT.left)) * travel);
+  const scrub = useScrub(analyze, "plot", (event) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - PLOT.left) / (PLOT.right - PLOT.left)) * travel, focusSlider);
   if (!graphs || !answer) return null;
   const a = answer.acceleration, end = kinematics(a, travel);
   const X = (time: number) => PLOT.left + (PLOT.right - PLOT.left) * time / travel;
@@ -118,7 +119,9 @@ function TimeGraphs({ analyze }: { analyze: AnalyzeScene }) {
 
 /** The time track and its linked graphs, for an answer that moves, once the gauge has drawn. */
 export function TimeControls({ analyze }: { analyze: AnalyzeScene }) {
+  const sliderRef = useRef<HTMLDivElement>(null);
   const { playback, barStart, analyzeLayout } = analyze;
   if (!playback.answer?.supported || !analyzeLayout.track || playback.elapsed < barStart) return null;
-  return <><TimeTrack analyze={analyze} /><TimeGraphs analyze={analyze} /></>;
+  const focusSlider = () => sliderRef.current?.focus({ preventScroll: true });
+  return <><TimeTrack analyze={analyze} sliderRef={sliderRef} /><TimeGraphs analyze={analyze} focusSlider={focusSlider} /></>;
 }
