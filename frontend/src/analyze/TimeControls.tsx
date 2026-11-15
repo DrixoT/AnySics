@@ -7,7 +7,7 @@ import type { AnalyzeScene } from "./useAnalyzeScene";
 type Source = "thumb" | "plot";
 const STEP = 0.05;
 
-/** One drag (or key run) on a time control: seek on every move, log the `t` reached once on release. */
+/** One drag on a time control (or a run of key presses, until the thumb loses focus): seek on every move, log the `t` reached once on release. */
 function useScrub(analyze: AnalyzeScene, source: Source, toTime: (event: PointerEvent<Element>, grab: number) => number) {
   const last = useRef<number | null>(null), grab = useRef(0);
   const seek = (t: number) => { last.current = t; analyze.playback.seek(t); };
@@ -52,7 +52,7 @@ function TimeTrack({ analyze }: { analyze: AnalyzeScene }) {
     </div>
     <div role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={`t = ${seconds(t)} s`}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-[8px] border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
-      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)` }} onKeyDown={onKeyDown} onKeyUp={scrub.release} onBlur={scrub.release}>
+      style={{ width: THUMB_WIDTH, transform: `translateX(${at}px)` }} onKeyDown={onKeyDown} onBlur={scrub.release}>
       <span>t</span><span className="text-muted">=</span><span>{seconds(t)}</span><span className="text-muted">s</span>
     </div>
   </div>;
