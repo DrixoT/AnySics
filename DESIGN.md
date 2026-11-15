@@ -25,8 +25,8 @@ Laws applied everywhere:
   The tool rail is flush with the left edge and the mode switch flush with
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
-- Hick: top bar has exactly five controls. Five tool glyphs. Seven force
-  glyphs in a radial ring. Six preset thumbnails. No inspector panel, no
+- Hick: top bar has exactly five controls. Six tool glyphs. Eight force
+  glyphs in a radial ring. Eight preset thumbnails. No inspector panel, no
   settings page, no nested menus.
 
 ## 2. Color Palette & Roles
@@ -65,6 +65,7 @@ All colours are CSS variables defined on `:root` (light) and `.dark`
 | Normal | N | #1C8C7A | #4FC7B2 |
 | Friction | f | #C2552B | #F08A62 |
 | Tension | T | #6B7A14 | #B9CB4A |
+| Spring | Fs | #9A6508 | #E3B04B |
 | Applied | F | #7E3F8C | #C98AD6 |
 | Signal (flags, invalid, errors) | | #C8322B | #F07068 |
 
@@ -93,10 +94,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Mode switch:** segmented group of three 44px icon buttons (Build:
   cube with a plus; Exercise: an arrow being drawn; Analyze: a play
   triangle). Active segment in Cobalt fill with Panel-coloured glyph.
-- **Tool rail:** 72px wide, Panel fill, flush to the left edge, five 56px
+- **Tool rail:** 72px wide, Panel fill, flush to the left edge, six 56px
   glyph buttons stacked: block (filled square), surface (horizontal bar
   with hatching; dragging its end handle tilts it into an incline), pulley
-  (wheel with axle), rope (curve with two end dots), applied force (arrow
+  (wheel with axle), rope (curve with two end dots), spring (a wall post
+  and the textbook zigzag; a pick tool like the rope), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
   canvas draws. The rail exists only in Build: in Exercise and Analyze it
   slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
@@ -108,7 +110,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Scrubber:** 44px tall inline chip next to the selected element: mono
   symbol + mono value + muted unit. Drag horizontally to change, click to
   type. Panel fill, hairline border, Cobalt border when active.
-- **Force ring:** seven 44px circular glyph buttons arranged evenly on a
+- **Force ring:** eight 44px circular glyph buttons arranged evenly on a
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
   and wind glyphs have no symbol.
@@ -127,7 +129,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   point it refers to.
 - **Tooltip:** one word, Geist 12px, Ink fill with Panel text, appears on
   hover and keyboard focus after 300ms.
-- **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
+- **Preset grid:** popover from the presets glyph, 4 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
 - **Key gate:** centred card on a blurred canvas: key glyph, masked input
   (`sk-ant-…` placeholder), arrow-right submit button, external-link glyph.
@@ -151,6 +153,19 @@ AI glow. Shadows are tinted from Ink at low alpha.
   same hatching on the base and a θ arc at the base corner.
 - Pulley: circle with axle dot and a short bracket to its mount.
 - Rope: 2px Muted Ink line, straight segments over the pulley.
+- Spring: a wall post at one end of the block's surface (a 3px Ink line,
+  56px tall along the surface normal, with short 45° Hairline hatching on
+  the side away from the block), then a 2px Muted Ink zigzag of eight
+  half-coils, 9px either side of its axis, from the post to the block's
+  near face at the block's centre height. The coils never multiply: they
+  spread or bunch as the spring stretches or squeezes (24px at the
+  shortest). Its natural length is a 1.5px Muted ruler tick across the
+  surface line, with the signed stretch `x = 1.50 m` (positive stretched)
+  in mono Ink 22px under it, on the side away from the block. Selected or
+  previewed it turns Cobalt (dashed while previewed); `k 20 N/m` is its
+  one scrubber, and hovering or selecting it shows `m 0 kg` like the
+  rope. The force it exerts, `Fs`, is drawn in the Spring colour; the
+  spring itself never is.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
@@ -173,7 +188,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   moving body, parallel to its travel, carries the `a` label (the AI's
   claim). Every analyze label keeps clear of arrows, ropes, bodies and the start ghost.
 - Velocity: beside each `a` marker, a solid Cobalt arrow with a filled head
-  grows with `v = a·t` and reaches the marker's 44px at the end of the run;
+  grows with `v = a·t` and reaches the marker's 44px at the end of the run
+  (for a spring its length is `v` over the run's top speed, and it grows
+  back from the lane's far end while the block swings back);
   `v` and `a` read as one two-line badge, `v` always on top (the pair moves
   as a whole when space is short), both lines one width, each starting with
   a 12px line sample of its arrow. Solid and filled against dashed and
@@ -206,7 +223,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   cursor runs through both with an 8px grab handle 4px below the t-axis, and the equal-time dots repeat on the `x` curve. Dragging
   anywhere on the card scrubs `t`. With no corner clear of the scene the
   card is not shown. Bodies, thumb, readouts and both cursors read one
-  rounded clock.
+  rounded clock. For a spring the `x` curve rises and settles, the `v`
+  curve swings through a mid-plot time axis at `v = 0`, and the scale marks
+  read each plot's top value.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
@@ -240,8 +259,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Tool placement: scale-in from 0.92 with 140ms.
 - Analyze beats: arrows grow from body centres with 80ms stagger, then the
   net-pull bar fills over 500ms, then bodies move with x = ½at² in real
-  time until their scene-defined travel ends (2s at most). Scrubbing time shows the same
-  frame the playback would.
+  time until their scene-defined travel ends (2s at most). A released
+  spring instead swings about the centre the AI's own `a` implies
+  (`x_eq = x0 + a·m/k`, `ω = √(k/m)`), each half-swing narrowed by the AI's
+  kinetic friction, until the spring can no longer beat its `μsN`
+  (6s at most). Scrubbing time shows the same frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the
   answer rests at `t = 0` with a ghost outline at the end position, and the
