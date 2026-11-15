@@ -107,6 +107,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes play (on from a held `t`), replay or retry by state.
+  While a run plays it is a real Pause (Phosphor pause glyph, tooltip
+  "Pause"), which holds the instant exactly as a scrub does.
 - **Scrubber:** 44px tall inline chip next to the selected element: mono
   symbol + mono value + muted unit. Drag horizontally to change, click to
   type. Panel fill, hairline border, Cobalt border when active.
@@ -166,7 +168,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   ticks, a dashed extension down to the tick and a short one up from the
   block's top corner; on the compressed side when x < 0, and at x = 0 only
   the tick and the value. The signed value `x = 1.00 m` (mono Ink at the
-  block's value size, on a Paper knockout) is centred on the span just
+  block's value size and never under 12 screen px at any zoom, on a Paper
+  knockout sized from the face's advance) is centred on the span just
   above the line; an open force ring hides the value. In Analyze the line
   follows the swing and the value is a label like the others, at the same
   spot unless an arrow claims it, placed before every other label. `x` is the stretch
