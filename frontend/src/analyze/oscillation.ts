@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, signed, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis, Force } from "./api";
 
@@ -96,6 +96,30 @@ export function springForcesAt(run: SpringRun, answer: Analysis, t: number) {
     : force.type === "friction" ? { ...force, magnitude: Math.abs(friction) < 1e-9 ? 0 : Math.abs(friction), angleDeg: toward(friction) % 360, regime: swing ? "kinetic" : "static" }
     : force);
   return { forces, a, aStretch: run.sign * a + 0, resting: !swing };
+}
+
+/**
+ * The gauge and the feedback line at `t`: the pull along the surface before friction (spring, gravity's component and
+ * any push, from the run model) against the AI's μsN, static at the final rest; the AI's own sentence at release and
+ * while the block swings, and at rest one sentence on why it stopped, from the run's own numbers.
+ */
+export function springGaugeAt(run: SpringRun, answer: Analysis, t: number) {
+  const { q } = springState(run, t), resting = !swingAt(run, Math.max(0, Math.min(run.duration, t)));
+  const pull = Math.abs(run.drive0 - run.k * q), full = Math.max(Math.abs(run.drive0), ...run.swings.map(({ from }) => Math.abs(run.drive0 - run.k * from)), pull);
+  return { drive: pull, full, regime: resting ? "static" as const : "moving" as const, hint: resting ? stopSentence(run, answer) : answer.hint };
+}
+
+/** Why a spring run's block is still: under friction's limit, squeezed as short as the spring goes, or at the surface's end. */
+export function stopSentence(run: SpringRun, answer: Analysis) {
+  const x = run.x0 + run.sign * run.rest, at = `At x = ${signed(x)} m`;
+  if (run.stopped) {
+    const last = run.swings[run.swings.length - 1], towardPost = run.sign * (run.rest - last.from) < 0;
+    return towardPost ? `${at} the spring is squeezed as short as it goes, so the block stops.` : `${at} the block reaches the end of the surface, so it stops.`;
+  }
+  const pull = Math.abs(run.drive0 - run.k * run.rest).toFixed(1), word = x < 0 ? "push" : "pull";
+  const others = [...(run.theta > 0 ? ["gravity"] : []), ...(answer.forces.some((force) => force.bodyId === run.body.id && force.type === "applied") ? ["the hand"] : [])];
+  const what = others.length ? `the ${pull} N ${word} of the spring and ${others.join(" and ")}` : `the spring's ${pull} N ${word}`;
+  return `${at} ${what} is under friction's ${run.holds.toFixed(1)} N limit, so the block stops.`;
 }
 
 /** World length of a spring run's largest force: every arrow of the run shares this one scale. */
