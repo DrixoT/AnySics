@@ -13,7 +13,11 @@ describe("the answer's clock and the primary action", () => {
     // Play resumes from the held elapsed; 300 ms of frames later t is 0.80 s.
     const running = tickClock(held.elapsed + 300, endMs);
     expect(running).toEqual({ status: "playing", elapsed: 1780 });
-    expect(action(running)).toBe("busy");
+    expect(action(running)).toBe("pause");
+    // Pause holds the instant shown, rounded as a scrub would: t = 0.80 s, and the action is Play again.
+    const paused = holdClock(running.elapsed, motionStart);
+    expect(paused).toEqual(seekClock(motionStart, 0.8));
+    expect(action(paused)).toBe("play");
     const over = tickClock(held.elapsed + 780, endMs);
     expect(over.status).toBe("done");
     expect(action(over)).toBe("replay");

@@ -319,4 +319,7 @@ def test_spring_hint_says_pull_when_stretched_and_push_when_squeezed():
     held = solve(spring_scene(s=0.672, end=1, k=25, rest=3, angle=30, length=500, mu_s=0.3, mu_k=0.25, mass=2))
     assert stretched.hint == "The 30.0 N pull beats friction's 3.4 N limit, so the block starts at 27.06 m/s²."
     assert squeezed.hint == "The 10.0 N push beats friction's 3.4 N limit, so the block starts at 7.06 m/s²."
-    assert held.hint == "Friction can hold up to 5.1 N, more than the 0.2 N pull of the spring and gravity, so the block stays put."
+    assert held.hint == "The spring and gravity leave 0.2 N up the slope; friction can hold up to 5.1 N, so the block stays put."
+    # Flat and held: x = 0.25 m, k = 10 pulls 2.5 N toward the post at s = 0 against μs·N = 0.35 × 9.8 = 3.43 N.
+    flat_held = solve(spring_scene(s=(28 + (3.2 + 0.25) * 40) / 600, k=10))
+    assert flat_held.hint == "The spring leaves 2.5 N toward the post; friction can hold up to 3.4 N, so the block stays put."

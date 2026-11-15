@@ -136,7 +136,7 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 7" }).click();
   // Build: the spring's own scrubber sets k, and the stretch reads x by its tick.
-  await page.locator('.canvas-element-button[aria-label="Spring"]').focus();
+  await page.locator('.canvas-element-button[aria-label^="Spring,"]').focus();
   await expect(page.getByRole("button", { name: "Spring constant in newtons per metre" })).toContainText("10");
   await expect(page.getByLabel("Massless")).toHaveCount(1);
   await assertTextCensus(page);
@@ -169,4 +169,34 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
   await page.getByRole("button", { name: "Analyze" }).click();
   await expect(page.getByRole("button", { name: "Replay" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Time" })).toHaveCount(0);
+});
+
+test("keyboard only: attach a spring, hear its stretch, undo it", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 6" }).click();
+  await page.keyboard.press("Escape");
+  // Arm the spring tool from the rail, then Tab to the block's button: no pointer from here on.
+  await page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const block = page.getByRole("button", { name: "Block A" });
+  for (let step = 0; step < 40 && !(await block.evaluate((element) => element === document.activeElement)); step++) await page.keyboard.press("Tab");
+  await expect(block).toBeFocused();
+  // Focus shows the same dashed preview the pointer's hover shows.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { isVisible: () => boolean; points: () => number[]; dash: () => number[] | undefined }[] }[] } }).Konva.stages.some((stage) => stage.find("Line").some((line) => line.isVisible() && line.points().length >= 20 && (line.dash()?.length ?? 0) > 0)))).toBe(true);
+  await page.keyboard.press("Enter");
+  const spring = page.locator('.canvas-element-button[aria-label^="Spring, k 10 N/m"]');
+  await expect(spring).toHaveAttribute("aria-label", "Spring, k 10 N/m, x = 0.00 m");
+  await expect(block).toHaveAccessibleDescription("Spring, k 10 N/m, x = 0.00 m");
+  // A nudge stretches it, and the polite region says the new x.
+  await block.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("[data-spring-state]")).toHaveText(/^x = 0\.\d\d m$/);
+  // Undo twice (the nudge, then the spring) by keyboard.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(spring).toHaveCount(0);
 });

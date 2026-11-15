@@ -2,9 +2,11 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, elementBounds, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, elementBounds, signed, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { useHistory } from "../scene/history";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import "./build.css";
@@ -97,19 +99,64 @@ export function BuildFeedback({ build, mode, size }: { build: BuildState; mode: 
   return <Feedback issue={mode === "build" ? build.issue : null} anchor={{ x: build.screenAnchor.x + 18, y: build.screenAnchor.y - 34 }} canvas={size} />;
 }
 
-/** Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is listed too. */
-export function CanvasElementButtons({ scene, mode, studentForces, openRing }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void }) {
+/** A spring's state as the screen reader hears it: `Spring, k 10 N/m, x = 1.00 m`. */
+export function springSpeech(scene: Scene, spring: Scene["springs"][number]) {
+  const layout = springGeometry(scene, spring);
+  return `Spring, k ${spring.k.toFixed(0)} N/m${layout ? `, x = ${signed(layout.x)} m` : ""}`;
+}
+
+const PICK_TOOLS = ["spring", "rope", "applied"];
+
+/**
+ * Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is
+ * listed too. With a pick tool armed in build (spring, rope, push) a block or pulley button picks it as a click would,
+ * and focusing it shows the same preview as the pointer's hover. A spring's button carries its k and x, and its block's
+ * button is described by the same words.
+ */
+export function CanvasElementButtons({ scene, mode, studentForces, openRing, build }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState }) {
+  const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
+  const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
-    ...scene.bodies.map((item) => ({ id: item.id, label: `Block ${item.label}` })),
+    ...scene.bodies.map((item) => ({ id: item.id, label: `Block ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` })),
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: "Rope" })),
-    ...scene.springs.map((item) => ({ id: item.id, label: "Spring" })),
+    ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
-  ];
+  ] as { id: string; label: string; describedBy?: string }[];
+  const pick = (id: string) => {
+    const body = scene.bodies.find((item) => item.id === id), pulley = scene.pulleys.find((item) => item.id === id);
+    if (body) build!.pickBody(body); else if (pulley) build!.clickPulley(pulley);
+  };
   return <div className="sr-only">
-    {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} onFocus={() => useSceneStore.getState().select(item.id)} onClick={() => { if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
+    {scene.springs.map((spring) => <span key={spring.id} id={`spring-state-${spring.id}`} hidden>{springSpeech(scene, spring)}</span>)}
+    {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} aria-describedby={item.describedBy}
+      onFocus={() => { if (picking) build!.setHoverId(item.id); else useSceneStore.getState().select(item.id); }} onBlur={() => { if (picking) build!.setHoverId(null); }}
+      onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
     {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°`} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
   </div>;
+}
+
+/**
+ * One polite live region for a spring's state: after a nudge, or once a drag or scrub ends, it says the new `x` (or
+ * `k` when that changed), the last value only. Not a status line, so the one feedback line stays the only one.
+ */
+export function SpringAnnouncer({ scene }: { scene: Scene }) {
+  const gesture = useHistory((state) => state.gesture), last = useRef<Record<string, { k: number; x: string }>>({});
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (gesture) return;
+    const next: typeof last.current = {};
+    let said = "";
+    for (const spring of scene.springs) {
+      const layout = springGeometry(scene, spring), x = layout ? signed(layout.x) : "", before = last.current[spring.id];
+      next[spring.id] = { k: spring.k, x };
+      if (before && before.k !== spring.k) said = `k ${spring.k.toFixed(0)} N/m`;
+      else if (before && before.x !== x) said = `x = ${x} m`;
+    }
+    last.current = next;
+    if (said) setText(said);
+  }, [scene, gesture]);
+  return <div aria-live="polite" data-spring-state className="sr-only">{text}</div>;
 }

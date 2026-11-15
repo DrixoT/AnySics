@@ -42,8 +42,8 @@ function forceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
   });
 }
 
-/** Spacing (world units) between collinear arrows on one body that point the same way. */
-export const COLLINEAR_GAP = 6;
+/** Spacing (world units) between collinear arrows on one body that point the same way: a full head (11) plus its stroke (3). */
+export const COLLINEAR_GAP = 14;
 
 /**
  * Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, length from the magnitude. Arrows on one body
@@ -278,21 +278,24 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
-    // In a spring scene an arrow shorter than its label keeps the label just beyond its head, lifted off the line of
+    // In a spring scene a short arrow (shorter than its label, or than 32px) keeps the label just beyond its head, lifted off the line of
     // action on the side away from the surface (past the coil first), so it reads as that arrow's and not a neighbour's.
     const surface = scene.surfaces.find(({ id }) => id === arrow.body.surfaceId), up = surface ? surfaceNormal(surface) : { x: 0, y: -1 };
-    const beyond = scene.springs.length && arrow.length < width ? [SPRING_WIDTH + need + height / 2, height / 2 + need, 0].map((lift) => {
+    const beyond = scene.springs.length && (arrow.length < width || arrow.length * scale < 32) ? [SPRING_WIDTH + need + height / 2, height / 2 + need, 0].map((lift) => {
       const reach = need + Math.abs(along.x) * width / 2 + Math.abs(along.y) * height / 2;
       return { x: anchor.x + along.x * reach + up.x * lift - width / 2, y: anchor.y + along.y * reach + up.y * lift - height / 2, width, height };
     }).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= 32 / scale) : [];
     const candidates = [...beyond, ...ring([need, need + 10 / scale, need + 20 / scale, need + 26 / scale], 32 / scale)];
     const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
-    const clear = candidates.find((candidate) => fits(candidate, obstacles));
-    if (clear) { obstacles.rects.push(clear); return clear; }
     // Let a force label touch the faint start ghost before sending it far from its arrow tip.
     const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels, ...boxes.map(({ rect }) => rect)] };
     // Then everything but the ghost (markers included), then only the hard obstacles.
     const noGhost = { segments: obstacles.segments, rects: [...hardWithLabels.rects, ...obstacles.rects.filter((rect) => !softOverlay.includes(rect))] };
+    // A short arrow's label beyond its head may touch the ghost rather than move round to a spot nearer another arrow.
+    const clear = candidates.find((candidate) => fits(candidate, obstacles)) && !beyond.some((candidate) => fits(candidate, obstacles))
+      ? beyond.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, obstacles))
+      : candidates.find((candidate) => fits(candidate, obstacles));
+    if (clear) { obstacles.rects.push(clear); return clear; }
     const near = candidates.find((candidate) => fits(candidate, noGhost)) ?? candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
     obstacles.rects.push(near);
     return near;

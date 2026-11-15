@@ -65,7 +65,7 @@ All colours are CSS variables defined on `:root` (light) and `.dark`
 | Normal | N | #1C8C7A | #4FC7B2 |
 | Friction | f | #C2552B | #F08A62 |
 | Tension | T | #6B7A14 | #B9CB4A |
-| Spring | Fs | #9A6508 | #E3B04B |
+| Spring | Fs | #8F5E07 | #E3B04B |
 | Applied | F | #7E3F8C | #C98AD6 |
 | Signal (flags, invalid, errors) | | #C8322B | #F07068 |
 
@@ -107,6 +107,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes play (on from a held `t`), replay or retry by state.
+  While a run plays it is a real Pause (Phosphor pause glyph, tooltip
+  "Pause"), which holds the instant exactly as a scrub does.
 - **Scrubber:** 44px tall inline chip next to the selected element: mono
   symbol + mono value + muted unit. Drag horizontally to change, click to
   type. Panel fill, hairline border, Cobalt border when active.
@@ -166,7 +168,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   ticks, a dashed extension down to the tick and a short one up from the
   block's top corner; on the compressed side when x < 0, and at x = 0 only
   the tick and the value. The signed value `x = 1.00 m` (mono Ink at the
-  block's value size, on a Paper knockout) is centred on the span just
+  block's value size and never under 12 screen px at any zoom, on a Paper
+  knockout sized from the face's advance) is centred on the span just
   above the line; an open force ring hides the value. In Analyze the line
   follows the swing and the value is a label like the others, at the same
   spot unless an arrow claims it, placed before every other label. `x` is the stretch
@@ -288,7 +291,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   visibly grows and shrinks; a shorter arrow on the same line draws on top.
   Two arrows on one body that share a line of action and a direction
   (friction along a squeezed spring's push near a turning point) are
-  spread 6 units apart across that line, so each keeps its shaft and head.
+  spread 14 units apart across that line (a head plus its stroke), so neither head touches the other shaft.
   An arrow shorter than its label keeps the label just beyond its head,
   lifted off the line on the side away from the surface (past the coil).
   The net-pull gauge is live for a spring run too: `F∥` is the pull along

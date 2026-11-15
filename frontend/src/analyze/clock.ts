@@ -20,12 +20,14 @@ export function nextInstant(t: number, travel: number) {
 }
 
 /**
- * What the primary action does now. Held before the end, it is Play: it plays on from there, or under reduced motion
+ * What the primary action does now. While the answer runs it is Pause (holding the instant, as a scrub does). Held before the end, it is Play: it plays on from there, or under reduced motion
  * steps to the next equal-time instant. At the end it replays from the start.
  */
 export function primaryAction({ status, t, travel }: { status: PlaybackStatus; t: number; travel: number; reduced?: boolean }) {
   if (status === "error") return "retry" as const;
-  if (status === "loading" || status === "playing") return "busy" as const;
+  if (status === "loading") return "busy" as const;
+  // A running answer can always be stopped where it is.
+  if (status === "playing") return "pause" as const;
   if (status === "unsupported") return "blocked" as const;
   if (status === "paused" && t < travel) return "play" as const;
   if (status === "paused" || status === "done") return "replay" as const;

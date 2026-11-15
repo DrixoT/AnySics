@@ -9,9 +9,10 @@ import { TimeControls } from "./TimeControls";
 import { easeOutExpo } from "./animate";
 import { analyzeLiveText, closeForceChip, useForceChip } from "./AnalyzeLayer";
 import { aiForceSegments, forceChipRect } from "./labels";
-import { answerAt, springGaugeAt, springRun } from "./oscillation";
+import { answerAt, springForcesAt, springGaugeAt, springRun } from "./oscillation";
+import { motionAt, roundTime } from "./timeline";
 import type { AnalyzeScene } from "./useAnalyzeScene";
-import { bodyPose } from "../scene/geometry";
+import { bodyPose, signed } from "../scene/geometry";
 import "./analyze.css";
 
 /** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
@@ -67,12 +68,24 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
   </>;
 }
 
+/**
+ * What the screen reader hears once the answer rests or is held: the AI's `a` (and `T`); for a spring run the state at
+ * the shown instant, in the canvas's own words (`x = -0.02 m, v = 0.00 m/s, a = 0.00 m/s²`). The stop sentence at
+ * rest is already the feedback line's, so it is not said twice.
+ */
+function resultText(analyze: AnalyzeScene) {
+  const answer = analyze.playback.answer!, run = springRun(analyze.scene, answer);
+  if (!run) return analyzeLiveText(answer);
+  const t = roundTime(analyze.t), now = motionAt(analyze.scene, answer, t), a = springForcesAt(run, answer, t).aStretch;
+  return `x = ${signed(now.x)} m, v = ${signed(now.v)} m/s, a = ${signed(a)} m/s²`;
+}
+
 /** The Analyze button slot with the time track beside it, the linked graphs, and the screen-reader announcement of the finished answer. */
 export function AnalyzeControls({ analyze, mode }: { analyze: AnalyzeScene; mode: Mode }) {
   const { playback } = analyze;
   return <>
     {mode === "analyze" && <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><AnalyzeAction playback={playback} t={analyze.t} travel={analyze.travel} /></div>}
     {mode === "analyze" && <TimeControls analyze={analyze} />}
-    <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && (playback.status === "done" || playback.status === "paused") ? analyzeLiveText(playback.answer) : ""}</div>
+    <div role="status" aria-live="polite" aria-label="Analysis result" className="sr-only">{mode === "analyze" && playback.answer?.supported && (playback.status === "done" || playback.status === "paused") ? resultText(analyze) : ""}</div>
   </>;
 }

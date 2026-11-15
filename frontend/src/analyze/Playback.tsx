@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowClockwise, ArrowCounterClockwise, Play } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, Pause, Play } from "@phosphor-icons/react";
 import { analyze, friendlyError } from "./api";
 import type { Analysis } from "./api";
 import { start } from "./animate";
@@ -23,6 +23,8 @@ export type PlaybackState = {
   seek: (t: number) => void;
   /** Play the motion on from `t` seconds to the end of the run, in real time (the arrows and gauge stay drawn). */
   resume: (t: number) => void;
+  /** Hold a running answer at the instant shown, exactly as a scrub would. */
+  pause: () => void;
 };
 
 /** `travelFor` gives the seconds an answer's bodies move in the current layout; the motion beat lasts that long. */
@@ -105,7 +107,13 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
     const from = seekClock(beats(answer).motionStart, t).elapsed;
     if (from < endOf(answer)) runFrom(answer, from);
   }, [answer, reduced]);
-  return { answer, status, elapsed, reduced, error, runMs, run, replay, seek, resume };
+  const pause = useCallback(() => {
+    if (!answer?.supported || status !== "playing") return;
+    cancel.current?.(); cancel.current = null;
+    const motionStart = beats(answer).motionStart;
+    setElapsed((elapsed) => holdClock(elapsed, motionStart).elapsed); setStatus("paused");
+  }, [answer, status]);
+  return { answer, status, elapsed, reduced, error, runMs, run, replay, seek, resume, pause };
 }
 
 /** The primary action: Analyze, Play on from a held `t`, Replay at the end, or Retry; `t` and `travel` are the answer's clock. */
@@ -113,15 +121,15 @@ export function AnalyzeAction({ playback, t = 0, travel = 0 }: { playback: Playb
   const action = primaryAction({ status: playback.status, t, travel, reduced: playback.reduced });
   const loading = playback.status === "loading";
   const animating = playback.status === "playing";
-  const replaying = action === "replay", resuming = action === "play";
+  const replaying = action === "replay", resuming = action === "play", pausing = action === "pause";
   const retry = action === "retry";
   // Unsupported: the same scene gives the same answer, so the action rests until the scene changes (which resets to idle).
   const blocked = playback.status === "unsupported";
   // While the answer plays, a thin Cobalt ring traces its progress around the resting button (none under reduced motion).
   const timing = animating && playback.runMs > 0, progress = timing ? Math.min(1, playback.elapsed / playback.runMs) : 0;
   return <span className="relative block">
-  <button type="button" aria-disabled={loading || animating || blocked} aria-busy={loading || animating} aria-label={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked || animating ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || animating || blocked) { event.preventDefault(); return; } if (resuming) playback.resume(t); else (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
-    <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>
+  <button type="button" aria-disabled={loading || blocked} aria-busy={loading} aria-label={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : pausing ? "Pause" : "Analyze"} title={retry ? "Retry" : replaying ? "Replay" : resuming ? "Play" : pausing ? "Pause" : "Analyze"} className={`relative flex h-14 w-14 items-center justify-center rounded-[8px] bg-accent text-on-accent shadow-sm transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:cursor-wait ${blocked ? "opacity-40 active:translate-y-0" : ""} ${blocked ? "cursor-not-allowed!" : ""}`} onClick={(event) => { if (loading || blocked) { event.preventDefault(); return; } if (pausing) playback.pause(); else if (resuming) playback.resume(t); else (retry ? playback.run : replaying ? playback.replay : playback.run)(); }}>
+    <span className={loading ? "opacity-0" : ""}>{retry ? <ArrowClockwise size={26} weight="regular" /> : pausing ? <Pause size={26} weight="fill" /> : replaying ? <ArrowCounterClockwise size={26} weight="regular" /> : <Play size={26} weight="fill" />}</span>
     {loading && <span role="status" aria-label="Analyzing" className="absolute inset-0 animate-pulse rounded-[8px] bg-hairline" />}
   </button>
   {timing && !playback.reduced && <svg aria-hidden="true" className="pointer-events-none absolute -inset-1 h-16 w-16" viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="11" fill="none" stroke="var(--accent)" strokeWidth="2" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - progress} /></svg>}

@@ -224,7 +224,8 @@ export function elementBounds(scene: Scene, id: string) {
   const rope = scene.ropes.find((rope) => rope.id === id);
   let points = rope ? ropePath(scene, rope) : [];
   const spring = scene.springs.find((spring) => spring.id === id), springLayout = spring && springGeometry(scene, spring);
-  if (springLayout) points = [springLayout.base.x, springLayout.base.y, springLayout.base.x + springLayout.normal.x * BODY_SIZE, springLayout.base.y + springLayout.normal.y * BODY_SIZE, springLayout.face.x, springLayout.face.y, springLayout.tick.x, springLayout.tick.y];
+  // A spring reaches up to its x dimension and value, so what is placed beside it (its k chip) clears them.
+  if (springLayout) { const value = springDimension(springLayout).value, top = { x: value.x + springLayout.normal.x * 12, y: value.y + springLayout.normal.y * 12 }; points = [springLayout.base.x, springLayout.base.y, springLayout.base.x + springLayout.normal.x * BODY_SIZE, springLayout.base.y + springLayout.normal.y * BODY_SIZE, springLayout.face.x, springLayout.face.y, springLayout.tick.x, springLayout.tick.y, top.x, top.y]; }
   const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
   if (force && forceBody) {
     const pose = bodyPose(scene, forceBody), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6));

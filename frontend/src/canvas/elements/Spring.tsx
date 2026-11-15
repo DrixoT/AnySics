@@ -3,7 +3,7 @@ import type { Scene, Spring as SpringType } from "../../scene/types";
 import { BODY_SIZE, signed, springDimension, springGeometry, springPoints } from "../../scene/geometry";
 import type { ThemeTokens } from "../../theme";
 
-export function SpringElement({ spring, scene, tokens, selected = false, invalid = false, highlighted = false, preview = false, opacity = 1, readout = true, dimension = true, onSelect, onHover }: { spring: SpringType; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; preview?: boolean; opacity?: number; readout?: boolean; dimension?: boolean; onSelect?: () => void; onHover?: (hovered: boolean) => void }) {
+export function SpringElement({ spring, scene, tokens, selected = false, invalid = false, highlighted = false, preview = false, opacity = 1, readout = true, dimension = true, scale = 1, onSelect, onHover }: { spring: SpringType; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; preview?: boolean; opacity?: number; readout?: boolean; dimension?: boolean; scale?: number; onSelect?: () => void; onHover?: (hovered: boolean) => void }) {
   const layout = springGeometry(scene, spring);
   if (!layout) return null;
   const stroke = invalid ? tokens.signal : selected || highlighted || preview ? tokens.accent : tokens.muted;
@@ -26,7 +26,11 @@ export function SpringElement({ spring, scene, tokens, selected = false, invalid
       return <>
         <Line points={pts(dim.restExtension)} {...line} dash={[3, 3]} />
         {dim.span && <><Line points={pts(dim.faceExtension)} {...line} /><Line points={pts([dim.from, dim.to])} {...line} />{dim.ends.map((end, index) => <Line key={index} points={pts(end)} {...line} />)}</>}
-        {readout && <><Rect x={dim.value.x} y={dim.value.y} width={88} height={16} offsetX={44} offsetY={8} cornerRadius={2} fill={tokens.paper} opacity={opacity} listening={false} /><Text x={dim.value.x} y={dim.value.y} width={96} height={16} offsetX={48} offsetY={8} align="center" verticalAlign="middle" text={`x = ${signed(layout.x)} m`} fontFamily="Geist Mono Variable" fontSize={12} fill={tokens.ink} opacity={opacity} listening={false} /></>}
+        {readout && (() => {
+          // At least 12 screen px whatever the zoom, on a knockout sized from the mono face's 0.6 em advance.
+          const text = `x = ${signed(layout.x)} m`, size = Math.max(12, 12 / scale), width = text.length * size * .6 + 8, height = size + 4, lift = (size - 12) / 2, at = { x: dim.value.x + layout.normal.x * lift, y: dim.value.y + layout.normal.y * lift };
+          return <><Rect x={at.x} y={at.y} width={width} height={height} offsetX={width / 2} offsetY={height / 2} cornerRadius={2} fill={tokens.paper} opacity={opacity} listening={false} /><Text x={at.x} y={at.y} width={width} height={height} offsetX={width / 2} offsetY={height / 2} align="center" verticalAlign="middle" text={text} fontFamily="Geist Mono Variable" fontSize={size} fill={tokens.ink} opacity={opacity} listening={false} /></>;
+        })()}
       </>;
     })()}
   </>;
