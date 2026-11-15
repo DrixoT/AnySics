@@ -14,7 +14,6 @@ import { useBuildState } from "./useBuildState";
 import { HistoryControls } from "./HistoryControls";
 import { ExerciseCanvasLayer, ExerciseLayer } from "../exercise/ExerciseLayer";
 import { useExerciseState } from "../exercise/useExerciseState";
-import { setPlayfieldBottom } from "../analyze/displacement";
 import { ACTION_BAND } from "../analyze/timeline";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
 import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/AnalyzeOverlay";
@@ -26,8 +25,6 @@ export function Stage({ children }: { children?: ReactNode }) {
   const tokens = useThemeTokens();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const transform = useStageCamera(scene, size, mode === "analyze" ? ACTION_BAND : 0);
-  // A falling block stops with its weight arrow and that arrow's label still above the action band.
-  setPlayfieldBottom(size.height ? (transform.target ?? transform).screenToWorld(0, size.height - ACTION_BAND - 24).y : 680);
   const analyze = useAnalyzeScene({ scene, mode, transform, size });
   const exercise = useExerciseState({ scene, mode, hostRef });
   const build = useBuildState({

@@ -186,8 +186,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Time track: for an answer that moves, a 6px rail on the primary action's
   baseline, always to its right, starting by the button. The thumb is a
   100px Panel chip, 44px tall, reading `t = 0.64 s` in mono, with a grip of
-  two hairlines at each edge; under reduced motion a still Cobalt ring
-  holds on it at `t = 0` until time first moves. The rail fills in Cobalt up to the
+  two hairlines at each edge; under reduced motion a soft accent tint and
+  border mark it at `t = 0` until time first moves. Its 2px accent outline
+  is reserved for keyboard focus. The rail fills in Cobalt up to the
   thumb's centre and carries a tick, seated on its top edge, for each of
   the eight equal time steps. It travels with the playback; dragging it,
   pressing the rail or using the arrow keys pauses and sets `t`. Held part
@@ -239,7 +240,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Tool placement: scale-in from 0.92 with 140ms.
 - Analyze beats: arrows grow from body centres with 80ms stagger, then the
   net-pull bar fills over 500ms, then bodies move with x = ½at² in real
-  time until their travel ends (2s at most). Scrubbing time shows the same
+  time until their scene-defined travel ends (2s at most). Scrubbing time shows the same
   frame the playback would.
 - Buttons: `translateY(-1px)` press, 120ms.
 - `prefers-reduced-motion`: no growth, no fill animation, no autoplay; the

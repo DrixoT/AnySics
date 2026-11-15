@@ -1,7 +1,7 @@
 import { BODY_SIZE, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, slopeUnit, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
-import { displacementAt, ropeDisplacements } from "./displacement";
+import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
 import { overlaps } from "./beats";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
@@ -25,12 +25,12 @@ const segment = (a: Point, b: Point): Segment => ({ x1: a.x, y1: a.y, x2: b.x, y
 const unit = (x: number, y: number) => { const length = Math.hypot(x, y) || 1; return { x: x / length, y: y / length }; };
 
 /** Each AI force arrow as AnalyzeLayer draws it: tail on the body edge, screen length from the magnitude. */
-export function aiForceSegments(scene: Scene, answer: Analysis, scale = 1) {
+export function aiForceSegments(scene: Scene, answer: Analysis, _scale = 1) {
   return answer.forces.flatMap((force, index) => {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     if (!body) return [];
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
-    const length = Math.max(24, Math.min(160, force.magnitude * 3)) / scale, angle = -force.angleDeg * Math.PI / 180;
+    const length = Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
     return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
   });
@@ -189,8 +189,10 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   return { segments, rects };
 }
 
-export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = []): AnalyzeLabel[] {
-  const obstacles = sceneObstacles(scene, answer, scale, overlay), boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
+export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
+  const obstacles = sceneObstacles(scene, answer, scale, overlay), hardObstacles = { segments: [...obstacles.segments], rects: [...obstacles.rects] };
+  obstacles.rects.push(...softOverlay);
+  const boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
   const moving = answer.regime === "static" ? [] : answer.motion.flatMap((motion) => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId);
     return body ? [{ body, motion }] : [];
@@ -207,6 +209,21 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const rect = placeLabel(candidatesAround(anchor, width, height, along, across, [need, need + 10 / scale, need + 24 / scale, need + 40 / scale, need + 56 / scale]), obstacles, need);
     obstacles.rects.push(rect);
     return rect;
+  };
+  const placeForce = (anchor: Point, text: string, along: Point, across: Point) => {
+    const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale, maxDistance = 32 / scale;
+    const candidates = [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => [need, need + 10 / scale, need + 20 / scale, need + 26 / scale].map((gap) => {
+      const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
+      return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
+    })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
+    const fits = (candidate: LabelRect, set: Obstacles) => clearance(candidate, set) >= need;
+    const clear = candidates.find((candidate) => fits(candidate, obstacles));
+    if (clear) { obstacles.rects.push(clear); return clear; }
+    // Let a force label touch the faint start ghost before sending it far from its arrow tip.
+    const hardWithLabels = { segments: hardObstacles.segments, rects: [...hardObstacles.rects, ...labels] };
+    const near = candidates.find((candidate) => fits(candidate, hardWithLabels)) ?? placeLabel(candidates, hardWithLabels, need);
+    obstacles.rects.push(near);
+    return near;
   };
   for (const { body, marker, velocity, along, side } of markers) {
     // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
@@ -227,7 +244,7 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg" } as Record<string, string>)[force.type];
     if (!symbol) continue;
     const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
-    labels.push({ ...place(end, text, direction, { x: -direction.y, y: direction.x }, 6 / scale), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
+    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   if (tension !== null && !valued && scene.ropes[0]) {
     const path = ropePath(scene, scene.ropes[0]);
@@ -247,7 +264,7 @@ export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: 
   const endScene = endSceneForAnswer(origin, answer, scale);
   // Labels also keep off each moving body's dashed start ghost.
   const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
-  return layoutAnalyzeLabels(endScene, answer, scale, [...overlay, ...ghosts]).map((label) => {
+  return layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
     const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
