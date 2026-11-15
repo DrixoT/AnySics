@@ -69,9 +69,9 @@ describe("uniformly accelerated motion from the AI's answer", () => {
       const runs = [0.6, 1, 1.6].map((scale) => travelTime(scene, answer, scale));
       expect(runs[0]).toBe(runs[1]);
       expect(runs[1]).toBe(runs[2]);
-      const end = sceneAt(scene, answer, 1, 0.6);
+      const end = sceneAt(scene, answer, progressAt(runs[0]), 0.6);
       const distance = Math.max(...answer.motion.map(({ bodyId }) => travelled(end, bodyId, scene)));
-      expect(distance.toFixed(1)).toBe(kinematics(answer.acceleration, runs[0]).x.toFixed(1));
+      expect(distance.toFixed(2)).toBe(kinematics(answer.acceleration, runs[0]).x.toFixed(2));
     }
   });
 
