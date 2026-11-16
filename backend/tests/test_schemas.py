@@ -99,6 +99,13 @@ def test_structurally_invalid_payload_raises_validation_error() -> None:
         Scene.model_validate(payload)
 
 
+def test_spring_with_negative_natural_length_is_rejected() -> None:
+    payload = clean_scene()
+    payload["springs"] = [{"id": "k1", "bodyId": "b1", "end": 0, "k": 1, "rest": -1}]
+    with pytest.raises(ValidationError):
+        Scene.model_validate(payload)
+
+
 def test_scene_defaults() -> None:
     scene = Scene.model_validate({"surfaces": [], "bodies": [], "pulleys": [], "ropes": [], "appliedForces": []})
     assert scene.version == 2

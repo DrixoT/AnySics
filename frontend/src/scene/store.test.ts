@@ -19,6 +19,11 @@ describe("scene store", () => {
     expect(validScene(broken)).toBe(false);
     expect(restoreScene(JSON.stringify(broken))).toEqual(presets[2]);
     expect(validScene({ version: 2, g: 9.8, surfaces: [{}], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [] })).toBe(false);
+    // Numbers the canvas divides by or measures from: a surface with no length, a spring with a negative natural length.
+    const spring = structuredClone(presets[6]);
+    expect(validScene(spring)).toBe(true);
+    expect(validScene({ ...spring, surfaces: [{ ...spring.surfaces[0], length: 0 }] })).toBe(false);
+    expect(validScene({ ...spring, springs: [{ ...spring.springs[0], rest: -1 }] })).toBe(false);
   });
   it("opens a scene saved before springs unchanged, as version 2 with no springs", () => {
     const { springs, version, ...old } = structuredClone(presets[0]);

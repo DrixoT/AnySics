@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
 
 
 Number = StrictFloat | StrictInt
@@ -55,7 +55,7 @@ class Spring(SchemaModel):
     bodyId: StrictStr
     end: Literal[0, 1]
     k: Number
-    rest: Number
+    rest: Number = Field(ge=0)
 
 
 class Scene(SchemaModel):
