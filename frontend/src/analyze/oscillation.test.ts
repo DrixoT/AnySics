@@ -177,5 +177,13 @@ describe("a released block on a spring", () => {
     expect(springRun(presets[7], { ...moving, regime: "static", acceleration: 0, motion: [] })).toBeNull();
     const free = springRun(flat, { ...moving, acceleration: 10, maxStaticFriction: 0, forces: moving.forces.filter(({ type }) => type !== "friction") })!;
     expect(free.duration).toBe(SPRING_RUN_MAX);
+    // A stiff, light, frictionless spring runs out of counted swings before it runs out of time: at the end it is
+    // still moving, so nothing may call it at rest or say why it stopped.
+    const stiff = { ...flat, bodies: [{ ...flat.bodies[0], mass: 0.1 }], springs: [{ ...flat.springs[0], k: 2000 }] };
+    const answer = { ...moving, hint: "released", acceleration: 10, maxStaticFriction: 0, forces: moving.forces.filter(({ type }) => type !== "friction") };
+    const cut = springRun(stiff, answer)!;
+    expect(cut.duration).toBeLessThan(SPRING_RUN_MAX);
+    expect(springForcesAt(cut, answer, cut.duration).resting).toBe(false);
+    expect(springGaugeAt(cut, answer, cut.duration)).toMatchObject({ regime: "moving", hint: "released" });
   });
 });

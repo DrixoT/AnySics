@@ -32,31 +32,31 @@ export function springRun(scene: Scene, answer: Analysis) {
   const edge = BODY_SIZE / 2 / surface.length, toQ = (s: number) => (s - body.s) * surface.length / PX_PER_METRE;
   const low = toQ(Math.max(edge, springClamp(scene, body, 0))), high = toQ(Math.min(1 - edge, springClamp(scene, body, 1)));
   const swings: Swing[] = [];
-  let q = 0, heading = direction, t = 0, stopped = false;
+  let q = 0, heading = direction, t = 0, stopped = false, settled = false;
   while (t < SPRING_RUN_MAX && swings.length < 64) {
     const centre = (drive0 - heading * kinetic) / k, next = 2 * centre - q;
-    if ((next - q) * heading <= 1e-9) break;
+    if ((next - q) * heading <= 1e-9) { settled = true; break; }
     const limit = next > high ? high : next < low ? low : null;
     if (limit !== null) {
       // Stopped at the limit: the swing ends when cos(ω·τ) brings it there.
       const length = Math.acos(Math.max(-1, Math.min(1, (limit - centre) / (q - centre)))) / omega;
       swings.push({ start: t, from: q, centre, length });
-      q = limit; t += length; stopped = true;
+      q = limit; t += length; stopped = settled = true;
       break;
     }
     swings.push({ start: t, from: q, centre, length: half });
     q = next; t += half;
     const pull = drive0 - k * q;
-    if (Math.abs(pull) <= holds + 1e-9) break;
+    if (Math.abs(pull) <= holds + 1e-9) { settled = true; break; }
     heading = pull > 0 ? 1 : -1;
   }
-  return { body, spring, surface, direction, omega, half, swings, rest: q, stopped, duration: Math.min(SPRING_RUN_MAX, t), k, m, kinetic, holds, drive0, x0: layout.x, sign: layout.sign, theta: surface.angleDeg };
+  return { body, spring, surface, direction, omega, half, swings, rest: q, stopped, settled, duration: Math.min(SPRING_RUN_MAX, t), k, m, kinetic, holds, drive0, x0: layout.x, sign: layout.sign, theta: surface.angleDeg };
 }
 
 export type SpringRun = NonNullable<ReturnType<typeof springRun>>;
 
-/** The swing under way at `t` seconds, or null once the block rests. */
-const swingAt = (run: SpringRun, t: number) => run.swings.find(({ start, length }) => t >= start && t < start + length) ?? null;
+/** The swing under way at `t` seconds, or null once the block rests. A run cut off by the cap never came to rest, so its last swing still stands at the end. */
+const swingAt = (run: SpringRun, t: number) => run.swings.find(({ start, length }) => t >= start && t < start + length) ?? (run.settled ? null : run.swings[run.swings.length - 1] ?? null);
 
 /** Where the block is (`q`, metres up the slope from release) and how fast it goes (`v`, m/s up the slope) at `t` seconds. */
 export function springState(run: SpringRun, t: number) {
