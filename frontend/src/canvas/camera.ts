@@ -38,7 +38,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
   // Hanging blocks only (not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
   const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter((body) => !body.surfaceId && scene.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === body.id || toBodyId === body.id)).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
   const target = useMemo(() => {
-    const maxY = Math.max(frame.maxY, fallBottom), width = frame.maxX - frame.minX, height = maxY - frame.minY, room = size.height - reserveBottom;
+    const maxY = Math.max(frame.maxY, fallBottom), width = frame.maxX - frame.minX, height = maxY - frame.minY, room = Math.max(0, size.height - reserveBottom);
     const scale = Math.min(1.6, size.width / width || 1, room / height || 1);
     const offsetX = (size.width - width * scale) / 2 - frame.minX * scale, offsetY = (room - height * scale) / 2 - frame.minY * scale;
     return { scale, offsetX, offsetY };

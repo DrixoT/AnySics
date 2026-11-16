@@ -9,6 +9,9 @@ from app.schemas import Analysis, AppliedForce, Body, Scene, Spring, Surface, va
 EPSILON = 1e-9
 OUTSIDE_REASON = "The solver cannot handle this setup yet, so try one of the presets."
 HANGING_FORCE_REASON = "Apply the force to a block resting on a surface."
+# Scene units, as the canvas draws them: half a block's width, and world units per metre.
+BODY_HALF = 28
+UNITS_PER_METRE = 40
 
 
 @dataclass
@@ -55,8 +58,8 @@ def _classify(scene: Scene) -> tuple[Solution | None, Analysis | None]:
         body = bodies[0]
         spring = scene.springs[0]
         surface = _surface_for(scene, body)
-        length = abs(float(body.s) - spring.end) * float(surface.length) - 28
-        stretch = length / 40 - float(spring.rest)
+        length = abs(float(body.s) - spring.end) * float(surface.length) - BODY_HALF
+        stretch = length / UNITS_PER_METRE - float(spring.rest)
         sigma = 1 if spring.end == 0 else -1
         spring_force = -float(spring.k) * stretch * sigma
         return Solution("S", body, surface, None, forces[0] if forces else None, spring=spring, spring_force=spring_force), None
