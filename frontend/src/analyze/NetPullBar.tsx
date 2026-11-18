@@ -1,6 +1,7 @@
 import { LockSimple } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Feedback } from "../canvas/Feedback";
+import { barWidths } from "./barWidths";
 
 type Box = { x: number; y: number };
 
@@ -36,12 +37,9 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
     observer.observe(element);
     return () => observer.disconnect();
   }, [onHintMeasured, hint]);
-  const fill = Math.max(0, Math.min(1, progress));
-  const scale = Math.max(drive, friction, 0.0001), frictionWidth = friction > 0 ? 240 * friction / scale : 0;
-  const driveWidth = 240 * drive / scale * fill;
-  const insideWidth = Math.min(driveWidth, frictionWidth), excessWidth = Math.max(0, driveWidth - frictionWidth);
+  const { pull, frictionWidth, driveWidth, insideWidth, excessWidth } = barWidths(drive, friction, progress);
   return <>
-    <div tabIndex={0} role="button" aria-label={`Pull along the motion ${drive.toFixed(1)} N against friction limit ${friction.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ left: gauge.x, top: gauge.y, width: 248 }}>
+    <div tabIndex={0} role="button" aria-label={`Pull along the motion ${pull.toFixed(1)} N against friction limit ${friction.toFixed(1)} N`} title="Forces" onFocus={() => setShowValues(true)} onBlur={() => setShowValues(false)} onMouseEnter={() => setShowValues(true)} onMouseLeave={() => setShowValues(false)} onClick={() => setShowValues((value) => !value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowValues((value) => !value); } }} className="absolute z-20 min-h-11 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent" style={{ left: gauge.x, top: gauge.y, width: 248 }}>
       <div className="relative mt-4 h-[10px] w-[240px] overflow-visible rounded-[5px] border border-hairline bg-paper">
         <div className="absolute inset-y-[1px] left-0" style={{ width: frictionWidth, background: `repeating-linear-gradient(135deg, ${tokens.friction}, ${tokens.friction} 2px, transparent 2px, transparent 5px)` }} />
         <div className="absolute inset-y-0 left-0 rounded-l-[4px]" style={{ width: insideWidth, background: tokens.ink, opacity: 0.45 }} />
@@ -51,7 +49,7 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
       </div>
       {friction > 0 && <span className="absolute top-[28px] -translate-x-1/2 font-mono text-[12px] leading-none" style={{ left: Math.max(12, Math.min(228, frictionWidth)), color: tokens.friction }}>μsN</span>}
       <span className="absolute top-0 font-mono text-[12px]" style={{ left: Math.min(230, driveWidth + 3), color: tokens.ink }}><DriveSymbol /></span>
-      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}><DriveSymbol /> = {drive.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN = {friction.toFixed(1)} N</span></div>}
+      {showValues && <div className="absolute top-[-24px] left-0 flex gap-2 rounded-[8px] border border-hairline bg-panel px-2 py-1 font-mono text-[11px] tabular-nums"><span style={{ color: tokens.ink }}><DriveSymbol /> = {pull.toFixed(1)} N</span><span style={{ color: tokens.friction }}>μsN = {friction.toFixed(1)} N</span></div>}
     </div>
     {hint && <div ref={hintRef} className={`absolute ${hintAt.pointer === "right" ? "analyze-hint-right" : ""}`} style={{ left: hintAt.x, top: hintAt.y, width: 320, visibility: hintVisible ? "visible" : "hidden", pointerEvents: "none" }}>
       <Feedback issue={{ code: "analyze-hint", message: hint }} pointer={hintAt.pointer === "up" ? "up" : "left"} style={{ position: "relative", left: 0, top: 0, width: 320, maxWidth: "52ch", minWidth: 320 }} />

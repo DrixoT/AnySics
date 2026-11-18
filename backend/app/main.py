@@ -50,19 +50,41 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _key(header: str | None) -> str:
+    """The key for this request: the one the browser sent, else the one set on the server, else none."""
+    return (header or "").strip() or llm.server_key()
+
+
 def _rejected_key(key: str | None) -> str:
     """The student-facing line for a key Anthropic refused (or no key at all)."""
     if not key:
         return "Add your Anthropic key to continue."
+    if key == llm.server_key():
+        return "Anthropic didn't accept the key in ANYSICS_ANTHROPIC_KEY, so fix it and restart the backend."
     if not key.startswith("sk-ant"):
         return "That key was rejected. Paste a key that starts with sk-ant."
     return "Anthropic didn't accept that key, so copy it again in full or make a new one in Console."
 
 
-def _require_key(key: str | None) -> str:
+def _anthropic_failure(exc: anthropic.APIError, key: str) -> HTTPException:
+    """What to tell the student when Anthropic refuses a call: fix the key, add credits, or wait."""
+    logger.error("Anthropic call failed: %s: %s", type(exc).__name__, exc)
+    if isinstance(exc, anthropic.AuthenticationError):
+        return HTTPException(status_code=401, detail=_rejected_key(key))
+    if isinstance(exc, anthropic.PermissionDeniedError):
+        return HTTPException(status_code=401, detail="Anthropic won't let that key use the AI model, so check the key's workspace in Console or make a new one.")
+    if isinstance(exc, anthropic.RateLimitError):
+        return HTTPException(status_code=429, detail="The AI is busy right now, so wait a moment and try again.")
+    if isinstance(exc, anthropic.BadRequestError) and "credit balance" in str(exc).lower():
+        return HTTPException(status_code=402, detail="Your Anthropic account is out of credits, so add some in Console under Plans & Billing.")
+    return HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+
+
+def _require_key(header: str | None) -> str:
+    key = _key(header)
     if not key and not llm.stub_mode():
         raise HTTPException(status_code=401, detail="Add your Anthropic key to continue.")
-    return key or ""
+    return key
 
 
 def _record_analyze(scene: Scene, answer: Analysis, reference: Analysis) -> None:
@@ -70,19 +92,24 @@ def _record_analyze(scene: Scene, answer: Analysis, reference: Analysis) -> None
     write_event(engine, time.time(), "server", "analyze", {"scene": scene.model_dump(), "answer": answer.model_dump(), "reference": reference.model_dump(), "agree": agree})
 
 
+@app.get("/api/key/status")
+def key_status():
+    """Whether the server has its own key, so the browser need not ask the student for one."""
+    return {"serverKey": bool(llm.server_key())}
+
+
 @app.post("/api/key/check")
-def key_check(x_anthropic_key: str = Header(default="", alias="X-Anthropic-Key")):
-    if not x_anthropic_key:
-        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
+def key_check(x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
+    key = _key(x_anthropic_key)
+    if not key:
+        raise HTTPException(status_code=401, detail=_rejected_key(key))
     if llm.stub_mode():
         return {"ok": True}
     try:
-        llm.client_for_key(x_anthropic_key).models.list(limit=1)
+        llm.client_for_key(key).models.list(limit=1)
         return {"ok": True}
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
-    except anthropic.APIError:
-        raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    except anthropic.APIError as exc:
+        raise _anthropic_failure(exc, key)
 
 
 @app.post("/api/analyze")
@@ -97,17 +124,11 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
         return {"answer": reference}
     try:
         answer = llm.analyze(request.scene, key, reference)
-    except anthropic.AuthenticationError as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=401, detail=_rejected_key(key))
     except anthropic.APIError as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
-    except (ValidationError, ValueError) as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
+        raise _anthropic_failure(exc, key)
     except Exception as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
+        # A malformed answer (ValueError, ValidationError) or anything else: the log says which and why.
+        logger.error("LLM analyze failed: %s: %s", type(exc).__name__, str(exc)[:500])
         raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
     _record_analyze(request.scene, answer, reference)
     return {"answer": answer}

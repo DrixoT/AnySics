@@ -1,34 +1,52 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, ArrowSquareOut, Key, LockSimple } from "@phosphor-icons/react";
-import { checkKey, friendlyError } from "../analyze/api";
+import { ApiError, checkKey, cleanKey, friendlyError, keyStatus } from "../analyze/api";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 
 export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { authorized: boolean; onVerified: (verified: boolean) => void; onFailed: () => void; reopenToken: number }) {
-  const storedKey = localStorage.getItem("anysics.key");
   const [open, setOpen] = useState(!authorized);
   const [key, setKey] = useState("");
-  const [checking, setChecking] = useState(Boolean(storedKey) && !authorized);
+  const [checking, setChecking] = useState(!authorized);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!storedKey) return;
     let active = true;
-    checkKey(storedKey).then(() => {
+    const storedKey = localStorage.getItem("anysics.key");
+    const verified = () => {
       if (!active) return;
       onVerified(true);
       setChecking(false);
       setOpen(false);
       setError("");
-    }).catch((reason: unknown) => {
-      if (!active) return;
-      setChecking(false);
-      setOpen(true);
-      setError(friendlyError(reason));
-      onFailed();
-    });
+    };
+    (async () => {
+      // An older backend has no status route; it then asks for a key as before.
+      const serverKey = await keyStatus().then((status) => status?.serverKey === true, () => false);
+      if (!storedKey) {
+        if (serverKey) verified();
+        else if (active) setChecking(false);
+        return;
+      }
+      try {
+        await checkKey(storedKey);
+        verified();
+      } catch (reason) {
+        if (!active) return;
+        if (serverKey && reason instanceof ApiError && reason.status === 401) {
+          // A stored key Anthropic now refuses would override the server's key on every request, so drop it.
+          localStorage.removeItem("anysics.key");
+          verified();
+          return;
+        }
+        setChecking(false);
+        setOpen(true);
+        setError(friendlyError(reason));
+        onFailed();
+      }
+    })();
     return () => { active = false; };
   }, []);
 
@@ -39,11 +57,17 @@ export function KeyGate({ authorized, onVerified, onFailed, reopenToken }: { aut
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!key || checking) return;
+    const cleaned = cleanKey(key);
+    if (cleaned === "") return;
+    if (cleaned === null) {
+      setError("That doesn't look like a whole key, so copy it again from Console.");
+      return;
+    }
     setChecking(true);
     setError("");
     try {
-      await checkKey(key);
-      localStorage.setItem("anysics.key", key);
+      await checkKey(cleaned);
+      localStorage.setItem("anysics.key", cleaned);
       onVerified(true);
       setOpen(false);
       setKey("");

@@ -15,6 +15,19 @@ cd frontend && pnpm install && pnpm dev
 Open http://localhost:5173 and paste an Anthropic API key. The key stays in
 the browser and is sent with each request; the backend never stores it.
 
+To skip that prompt (on a study machine, say), give the backend the key
+instead: create `backend/.env` (git ignores it) holding the line
+`ANYSICS_ANTHROPIC_KEY=sk-ant-...`, then start the backend with
+
+```sh
+cd backend && uv run --env-file .env uvicorn app.main:app --reload
+```
+
+A key pasted in the browser still wins over the server's. The variable is
+AnySics's own, so an `ANTHROPIC_API_KEY` set for other tools is never used.
+The account behind the key needs credits: without them the key check passes,
+but Analyze says the account is out of credits.
+
 No key? Start the backend in stub mode, which answers from the solver:
 
 ```sh

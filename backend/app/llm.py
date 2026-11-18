@@ -1,31 +1,96 @@
 import os
 import re
 import json
+import logging
 
 import anthropic
 
+from app.encode import physical_scene
 from app.schemas import Analysis, Finding, Scene
 from app.hints import templates
 
+logger = logging.getLogger(__name__)
+
 MODEL = "claude-sonnet-5-5"
-ANALYSIS_TOOL = {"name": "report_analysis", "description": "Return the complete mechanics analysis.", "input_schema": Analysis.model_json_schema()}
-HINT_TOOL = {
-    "name": "phrase_hints", "description": "Phrase hints for the listed findings.",
-    "input_schema": {"type": "object", "properties": {"hints": {"type": "array", "items": {
-        "type": "object", "properties": {"question": {"type": "string"}, "explanation": {"type": "string"}},
-        "required": ["question", "explanation"], "additionalProperties": False,
-    }}}, "required": ["hints"], "additionalProperties": False},
-}
+# Claude Sonnet 5.5 refuses forced tool use (a tool_choice of "tool" or "any" is a 400), so each answer comes back as
+# structured output: the API holds the reply text to a JSON schema. Thinking is on by default on this model and counts
+# against max_tokens, so the limits leave room for it.
+ANALYSIS_MAX_TOKENS = 16000
+HINT_MAX_TOKENS = 4000
+
+
+def _every_field_required(node):
+    """The schema with every property of every object required and no defaults, so the model decides each field.
+
+    A default would otherwise reach the model as a hint in the description (the SDK moves it there): "{default: static}".
+    """
+    if isinstance(node, list):
+        return [_every_field_required(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for key, value in node.items():
+        if key == "default":
+            continue
+        if key in ("properties", "$defs") and isinstance(value, dict):
+            out[key] = {name: _every_field_required(sub) for name, sub in value.items()}
+        else:
+            out[key] = _every_field_required(value)
+    if out.get("type") == "object" and isinstance(out.get("properties"), dict):
+        out["required"] = list(out["properties"])
+    return out
+
+
+def answer_format(schema) -> dict:
+    """The output_config format for a JSON answer; the SDK's transform drops what the API can't constrain."""
+    if isinstance(schema, type):
+        schema = schema.model_json_schema()
+    return {"type": "json_schema", "schema": anthropic.transform_schema(_every_field_required(schema))}
+
+
+ANALYSIS_FORMAT = answer_format(Analysis)
+HINT_FORMAT = answer_format({"type": "object", "properties": {"hints": {"type": "array", "items": {
+    "type": "object", "properties": {"question": {"type": "string"}, "explanation": {"type": "string"}},
+    "required": ["question", "explanation"], "additionalProperties": False,
+}}}, "required": ["hints"], "additionalProperties": False})
 ANALYSIS_SYSTEM = (
-    "You are solving a 2D Newtonian mechanics problem described as a JSON scene graph. "
-    "Angles are measured from +x counter-clockwise, y points up, the surface rises to the right at angleDeg, "
-    "s is position along the surface, and g is given. Return every force on every body, drive, maxStaticFriction, "
-    "regime, acceleration, tension, motion and a one-sentence hint for a high school student, with no dashes."
+    "You solve a 2D Newtonian mechanics problem for a high school student. Your answer is one JSON object in the "
+    "required format.\n\n"
+    "The user message is a JSON scene in a physical frame: x points right, y points UP, and every angle, in the scene "
+    "and in your answer, is in degrees counter-clockwise from +x (0 is right, 90 is up, 180 is left, 270 is down). "
+    "Positions on the screen do not matter and are not given. g is in m/s^2.\n"
+    "Scene fields: surfaces (angleDeg: the surface rises to the right at this angle, 0 is horizontal; muS and muK are "
+    "the static and kinetic friction coefficients), bodies (massKg; \"on\" is the surface a block rests on; "
+    "\"hanging\": true is a block hanging from the rope), pulleys and ropes (one massless, inextensible rope over a "
+    "massless, frictionless pulley), appliedForces (a push or pull on a block, magnitudeN at angleDeg) and relations "
+    "(plain statements of which way the rope pulls each block). Treat blocks as particles and ignore air.\n\n"
+    "Report, using the exact ids from the scene for every bodyId and exertedBy:\n"
+    "- forces: every force on every body. gravity (exertedBy \"earth\", straight down), normal (exertedBy the surface id, "
+    "perpendicular to the surface), friction (exertedBy the surface id, along the surface; omit it when it is zero), "
+    "tension (exertedBy the rope id, along the rope) and applied (exertedBy \"hand\"). magnitude is in N and never "
+    "negative; angleDeg is in [0, 360). Friction carries regime \"static\" or \"kinetic\"; every other force has regime null.\n"
+    "- drive: the size in N, never negative, of the net pull of everything except friction along the line of possible "
+    "motion (weight component along the slope, tension or hanging weight, applied component). For two hanging blocks "
+    "it is the difference of their weights.\n"
+    "- maxStaticFriction: muS times the normal force of the block on the surface, in N; 0 without a surface.\n"
+    "- regime: \"static\" when friction can hold everything at rest (drive no larger than maxStaticFriction; two "
+    "hanging blocks of equal weight), otherwise \"moving\". Friction is static and equals what is needed to hold while "
+    "nothing moves, and kinetic, muK times the normal force, while a block slides.\n"
+    "- acceleration: the size in m/s^2 of the common acceleration of the bodies, 0 when static.\n"
+    "- tension: the rope tension in N, or null without a rope.\n"
+    "- motion: when moving, one entry per body with directionDeg, the direction that body moves from rest; empty when static.\n"
+    "- supported true, reason null.\n"
+    "- hint: one short sentence a high school student can follow, with no dashes."
 )
 HINT_SYSTEM = (
     "The solver has already established that the student is wrong about each listed force. Do not contradict it. "
-    "Return one question and one explanation for each finding in the same order. Each must be ONE short sentence "
-    "for a high school student, with no dashes. The question must not give away the answer."
+    "The user message holds the scene (same conventions as the solver: y up, angles in degrees counter-clockwise "
+    "from +x), the solver's correct forces, and the findings. "
+    "Answer with JSON in the required format: one hint per finding, each with one question and one explanation, in "
+    "the same order as the findings. Each must be ONE short sentence "
+    "for a high school student, with no dashes. The question must not give away the answer. "
+    "Fit each sentence to this scene (a slope, a rope, a surface without friction), and say directions in words "
+    "such as straight down, up the slope or straight out of the surface, never as an angle in degrees."
 )
 
 
@@ -33,15 +98,40 @@ def stub_mode() -> bool:
     return os.getenv("ANYSICS_LLM") == "stub"
 
 
+def server_key() -> str:
+    """A key set where the backend runs, used when the browser sends none (a study machine, say).
+
+    The name is AnySics's own so that an ANTHROPIC_API_KEY exported for other tools is never billed by accident.
+    """
+    return os.getenv("ANYSICS_ANTHROPIC_KEY", "").strip()
+
+
 def client_for_key(key: str):
     return anthropic.Anthropic(api_key=key)
 
 
-def _tool_input(response, tool_name: str):
-    block = next((block for block in response.content if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == tool_name), None)
-    if block is None:
-        raise ValueError("missing tool use")
-    return block.input
+def _json_answer(response) -> dict:
+    """The JSON the reply's text holds. Thinking blocks come first on this model, so blocks are read by type."""
+    text = "".join(getattr(block, "text", "") for block in response.content if getattr(block, "type", None) == "text")
+    stop = getattr(response, "stop_reason", None)
+    if not text.strip():
+        raise ValueError(f"the reply has no answer text (stop_reason {stop})")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"the reply text is not JSON (stop_reason {stop})") from exc
+
+
+def _lowercase_labels(answer):
+    """Structured outputs don't guarantee the case of enum values, so a "Moving" regime is read as "moving"."""
+    if not isinstance(answer, dict):
+        return answer
+    items = [answer] + [force for force in answer.get("forces") or [] if isinstance(force, dict)]
+    for item in items:
+        for key in ("type", "regime"):
+            if isinstance(item.get(key), str):
+                item[key] = item[key].lower()
+    return answer
 
 
 def _one_clean_sentence(value: str) -> bool:
@@ -52,11 +142,20 @@ def analyze(scene: Scene, key: str, reference: Analysis) -> Analysis:
     if stub_mode():
         return reference
     response = client_for_key(key).messages.create(
-        model=MODEL, max_tokens=2000, system=ANALYSIS_SYSTEM,
-        messages=[{"role": "user", "content": scene.model_dump_json()}],
-        tools=[ANALYSIS_TOOL], tool_choice={"type": "tool", "name": "report_analysis"},
+        model=MODEL, max_tokens=ANALYSIS_MAX_TOKENS, system=ANALYSIS_SYSTEM,
+        messages=[{"role": "user", "content": json.dumps(physical_scene(scene))}],
+        output_config={"format": ANALYSIS_FORMAT},
     )
-    return Analysis.model_validate(_tool_input(response, "report_analysis"))
+    return Analysis.model_validate(_lowercase_labels(_json_answer(response)))
+
+
+def hint_request(findings: list[Finding], reference: Analysis, scene: Scene) -> str:
+    """What the hint writer sees: the scene, the solver's correct forces, and the findings to phrase."""
+    forces = [
+        {"bodyId": f.bodyId, "type": f.type, "magnitudeN": f.magnitude, "angleDeg": f.angleDeg, "exertedBy": f.exertedBy}
+        for f in reference.forces
+    ]
+    return json.dumps({"scene": physical_scene(scene), "correctForces": forces, "findings": [f.model_dump() for f in findings]})
 
 
 def phrase(findings: list[Finding], reference: Analysis, scene: Scene, key: str) -> list[dict[str, str]]:
@@ -64,19 +163,23 @@ def phrase(findings: list[Finding], reference: Analysis, scene: Scene, key: str)
     if stub_mode() or not findings:
         return fallback
     try:
+        # Phrasing two sentences needs little thought, and the student is waiting on Check: low effort.
         response = client_for_key(key).messages.create(
-            model=MODEL, max_tokens=2000, system=HINT_SYSTEM,
-            messages=[{"role": "user", "content": json.dumps([f.model_dump() for f in findings])}],
-            tools=[HINT_TOOL], tool_choice={"type": "tool", "name": "phrase_hints"},
+            model=MODEL, max_tokens=HINT_MAX_TOKENS, system=HINT_SYSTEM,
+            messages=[{"role": "user", "content": hint_request(findings, reference, scene)}],
+            output_config={"effort": "low", "format": HINT_FORMAT},
         )
-        hints = _tool_input(response, "phrase_hints")["hints"]
-        if len(hints) != len(findings) or any(
-            not isinstance(h, dict) or not isinstance(h.get("question"), str) or
-            not isinstance(h.get("explanation"), str) or
-            not _one_clean_sentence(h["question"]) or not _one_clean_sentence(h["explanation"])
-            for h in hints
-        ):
-            return fallback
-        return hints
-    except Exception:
+        hints = _json_answer(response)["hints"]
+    except Exception as exc:
+        logger.warning("LLM hints fell back to templates: %s: %s", type(exc).__name__, exc)
         return fallback
+    if not isinstance(hints, list) or len(hints) != len(findings) or any(
+        not isinstance(h, dict) or not isinstance(h.get("question"), str) or
+        not isinstance(h.get("explanation"), str) or
+        not _one_clean_sentence(h["question"]) or not _one_clean_sentence(h["explanation"])
+        for h in hints
+    ):
+        logger.warning("LLM hints fell back to templates: %s hints for %d findings, or one is not a single clean sentence",
+                       len(hints) if isinstance(hints, list) else "no", len(findings))
+        return fallback
+    return hints
