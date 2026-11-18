@@ -94,8 +94,11 @@
 .shell-rail > * { height: 100%; transition: transform var(--dur-rail) var(--ease-out-expo); }
 .shell-rail[data-collapsed="true"] { width: 0; }
 .shell-rail[data-collapsed="true"] > * { transform: translateX(-100%); }
-.mode-indicator { position: absolute; left: 4px; top: 4px; width: 44px; height: 44px; border-radius: var(--radius); background: var(--accent); pointer-events: none; transition: transform var(--dur-ui) var(--ease-out-expo); }
-.mode-switch [data-slot="toggle-group-item"] { position: relative; width: 44px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }
+.mode-indicator { position: absolute; left: 4px; top: 4px; width: var(--mode-width); height: 44px; border-radius: var(--radius); background: var(--accent); pointer-events: none; transition: transform var(--dur-ui) var(--ease-out-expo); }
+.mode-switch { --mode-width: 112px; }
+.mode-switch [data-slot="toggle-group-item"] { position: relative; width: var(--mode-width); gap: 6px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }
+.mode-label { font-family: var(--font-sans); font-size: 14px; line-height: 1; }
+.tool-label { font-family: var(--font-sans); font-size: 11px; line-height: 1; letter-spacing: 0.01em; }
 .mode-switch [data-slot="toggle-group-item"][data-state="on"] { color: var(--on-accent); }
 @keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .mode-overlays { animation: ui-fade-in 150ms var(--ease-out-expo); }

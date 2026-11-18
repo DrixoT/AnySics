@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
+// The names painted under the tool glyphs and beside the mode glyphs.
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -17,7 +19,7 @@ async function assertTextCensus(page: Page) {
   let remainder = census.text;
   for (const line of census.feedback) remainder = remainder.replace(line, " ");
   for (const token of remainder.split(/\s+/).filter(Boolean)) {
-    expect(token === "AnySics" || allowedNotation.has(token) || allowedUnits.has(token) || /^[-+]?\d+(?:\.\d+)?$/.test(token), `Unexpected painted text: ${token}`).toBeTruthy();
+    expect(token === "AnySics" || allowedNotation.has(token) || allowedUnits.has(token) || allowedLabels.has(token) || /^[-+]?\d+(?:\.\d+)?$/.test(token), `Unexpected painted text: ${token}`).toBeTruthy();
   }
 }
 

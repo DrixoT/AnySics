@@ -7,11 +7,15 @@ university students. The canvas is the interface. It reads like a clean
 sheet of graph paper on a lab bench: calm, precise, a little warm, and
 inviting enough that a 17-year-old wants to drag a block onto it.
 
-There is almost no text. Controls are glyphs that look like the thing they
-create. The only words painted on screen are the wordmark "AnySics", a
-single feedback line when the student did something, a one-word tooltip on
-hover or focus, and physics notation exactly as it appears in a textbook
-(m, θ, μs, μk, g, F, N, f, T, a, mg, numbers with units).
+There is little text. Controls are glyphs that look like the thing they
+create, each with its name in small type: under the tool glyphs (Block,
+Surface, Pulley, Rope, Spring, Push) and beside the mode glyphs (Build,
+Exercise, Analyze), so nothing has to be found by hovering. The other words
+painted on screen are the wordmark "AnySics", a single feedback line when
+the student did something, a short how-to tooltip on hover or focus, the
+first-run guide and its help button, and physics notation exactly as it
+appears in a textbook (m, θ, μs, μk, g, F, N, f, T, a, mg, numbers with
+units).
 
 - Density: 3, Art Gallery Airy. One canvas, very few controls.
 - Variance: 5, Offset Asymmetric. Rail flush left, primary action
@@ -90,11 +94,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Top bar:** 56px tall, Panel fill, hairline bottom border, flush to
   the top edge. Left: wordmark. Centre: mode switch. Right: presets,
   theme, key glyphs. Nothing else.
-- **Mode switch:** segmented group of three 44px icon buttons (Build:
-  cube with a plus; Exercise: an arrow being drawn; Analyze: a play
-  triangle). Active segment in Cobalt fill with Panel-coloured glyph.
-- **Tool rail:** 72px wide, Panel fill, flush to the left edge, five 56px
-  glyph buttons stacked: block (filled square), surface (horizontal bar
+- **Mode switch:** segmented group of three 112px buttons, each a glyph
+  and its name in Geist 14px (Build: cube; Exercise: a pencil drawing;
+  Analyze: a play triangle). Active segment in Cobalt fill with
+  Panel-coloured glyph and name. The tooltip says what the mode is for.
+- **Tool rail:** 72px wide, Panel fill, flush to the left edge, six 56px
+  by 60px buttons stacked, each a glyph over its name in Geist 11px; the
+  tooltip says how to use the tool: block (filled square), surface (horizontal bar
   with hatching; dragging its end handle tilts it into an incline), pulley
   (wheel with axle), rope (curve with two end dots), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
@@ -125,8 +131,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
-- **Tooltip:** one word, Geist 12px, Ink fill with Panel text, appears on
-  hover and keyboard focus after 300ms.
+- **Tooltip:** a few words (a name, or how to use a tool), Geist 12px, Ink
+  fill with Panel text, appears on hover and keyboard focus after 300ms.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
 - **Key gate:** never blocks the app. Build and Exercise need no key (Check's
@@ -214,7 +220,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 ## 8. Anti-Patterns (Banned)
 
-No labels, headings, section titles, helper text or empty-state copy. No
+No headings, section titles or empty-state copy; the only labels are the
+tool and mode names, and the only helper text is the tooltips, the key
+dialog's sentence and the first-run guide. No
 emojis. No Inter. No pure black. No neon or outer glows. No gradient text.
 No em-dashes or en-dashes in any string. No three equal cards. No
 decorative dots. No spinners. No eyebrows. No pills. No hand-drawn

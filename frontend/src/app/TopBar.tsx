@@ -19,9 +19,9 @@ export function TopBar({ onKeyClick, keyVerified, keyFailed }: { onKeyClick: () 
     <div className="font-display text-[22px] font-bold tracking-[-0.03em] text-ink">AnySics</div>
     <ToggleGroup type="single" value={mode} onValueChange={(value: string) => value && setMode(value as Mode)} aria-label="Mode" className="mode-switch absolute left-1/2 -translate-x-1/2 gap-0 rounded-[8px] border border-hairline bg-paper p-1">
       <span aria-hidden="true" className="mode-indicator" style={{ transform: `translateX(${mode === "build" ? 0 : mode === "exercise" ? 100 : 200}%)` }} />
-      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="build" aria-label="Build"><Cube size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Build</TooltipContent></Tooltip>
-      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="exercise" aria-label="Exercise"><PencilLine size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Exercise</TooltipContent></Tooltip>
-      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="analyze" aria-label="Analyze"><Play size={20} weight="regular" /></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Analyze</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="build" aria-label="Build"><Cube size={20} weight="regular" /><span aria-hidden="true" className="mode-label">Build</span></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Build the situation</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="exercise" aria-label="Exercise"><PencilLine size={20} weight="regular" /><span aria-hidden="true" className="mode-label">Exercise</span></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Draw the forces yourself, then check them</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><span className="inline-flex"><ToggleGroupItem value="analyze" aria-label="Analyze"><Play size={20} weight="regular" /><span aria-hidden="true" className="mode-label">Analyze</span></ToggleGroupItem></span></TooltipTrigger><TooltipContent>Let the AI solve it and play the motion</TooltipContent></Tooltip>
     </ToggleGroup>
     <div className="ml-auto flex items-center gap-1">
       <PresetGrid onLoad={(scene, index) => useSceneStore.getState().loadScene(scene, index)} />
