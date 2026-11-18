@@ -8,6 +8,9 @@ import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { MagnitudeScrubber, StudentArrow } from "./StudentArrow";
 import { ForceRing } from "./ForceRing";
 import { CheckAction } from "./CheckAction";
+import { PlayedBlocks } from "./PlayedBlocks";
+import { PlayForcesAction } from "./PlayForcesAction";
+import { usePlayForces } from "./playForces";
 import { SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
 import { BODY_SIZE, bodyPose, forceEdgePoint, ropePath, springGeometry, springPoints, surfaceEnd } from "../scene/geometry";
@@ -75,6 +78,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
       </Group>;
     })}
     {overlayBody && reference && <ReferenceOverlay key={feedbackFindingId} scene={scene} reference={reference} bodyId={overlayBody} transform={transform} tokens={tokens} />}
+    <PlayedBlocks scene={scene} tokens={tokens} scale={transform.scale} />
   </>;
 }
 
@@ -109,7 +113,7 @@ function PushHands({ scene, transform }: { scene: Scene; transform: StageTransfo
   })}</>;
 }
 
-export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck }: Omit<Props, "tokens" | "reference">) {
+export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck, reference }: Omit<Props, "tokens">) {
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId);
   const findings = useSceneStore((state) => state.findings), checkState = useSceneStore((state) => state.checkState), feedbackStep = useSceneStore((state) => state.feedbackStep);
@@ -141,7 +145,9 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     if (Object.keys(next).some((key) => next[key as keyof Coach] !== coach[key as keyof Coach])) { setCoach(next); try { localStorage.setItem(COACH_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ } }
   }, [studentForces, checkState, feedbackFindingId, coach]);
   const agentForce = studentForces.find(({ id }) => id === agentForceId), agentLayout = agentForce && forceLayout(scene, agentForce, transform);
-  const busyLine = !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
+  // While a play of the student's forces is shown, its blocks and its one line take the stage: flags and coach lines wait.
+  const playShown = usePlayForces((state) => state.plan !== null || state.waiting);
+  const busyLine = playShown || !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
   // Every coach line sits beside the Check button, wrapping before the 16px gutter, so it never covers the scene.
   const coachSpot: React.CSSProperties = { left: size.width / 2 + 44, bottom: 34, maxWidth: Math.min(416, size.width / 2 - 44 - 16) };
   const coachLine: { message: string; style: React.CSSProperties } | null = busyLine ? null
@@ -200,9 +206,10 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
-    <ExerciseFlags key={sceneEpoch} flags={unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
+    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
+    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} runCheck={runCheck} centre={size.width / 2} />
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
   </>;
 }

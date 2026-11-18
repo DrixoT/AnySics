@@ -6,6 +6,7 @@ import type { Body, Scene } from "../scene/types";
 import { check, friendlyError } from "../analyze/api";
 import type { Analysis } from "../analyze/api";
 import { logEvent } from "../events";
+import { usePlayForces } from "./playForces";
 
 export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean) {
   if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
@@ -27,6 +28,8 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   useEffect(() => useSceneStore.subscribe((current, previous) => {
     if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
       setReference(null); setFeedbackFindingId(null); setErrorLine(""); setUnsupportedCheck(false);
+      // A played answer belongs to the forces and the scene it was played from.
+      if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision) usePlayForces.getState().clear();
       if (current.feedbackStep) current.setFeedbackStep(0);
       if (current.checkState === "checking") current.setCheckState("idle");
     }
@@ -72,6 +75,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
 
   /** Escape: close the ring and feedback; returns the focus restore to run once the selection is cleared. */
   const escape = () => {
+    usePlayForces.getState().clear();
     const shouldRefocus = !!ringBodyId || !!feedbackFindingId || !!agentForceId, ringBody = ringBodyId;
     setRingBodyId(null); setAgentForceId(null); setFeedbackFindingId(null); useSceneStore.getState().setFeedbackStep(0);
     return () => {

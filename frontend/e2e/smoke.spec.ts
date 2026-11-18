@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
-// The names painted under the tool glyphs and beside the mode glyphs.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze"]);
+// The names painted under the tool glyphs and beside the mode glyphs, and the Play my forces button in Exercise.
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Play", "my", "forces"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -143,6 +143,14 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await page.getByRole("button", { name: "Check" }).click();
   await expect(page.getByRole("button", { name: /^Flag: Force of motion/ })).toHaveCount(1);
   await assertTextCensus(page);
+
+  // Play my forces: the student's forces play on their own block, the flags wait, and one line compares the motions.
+  await page.getByRole("button", { name: "Play my forces" }).click();
+  await expect(page.getByRole("button", { name: /^Flag:/ })).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Play result" })).toContainText("Your forces", { timeout: 5000 });
+  await page.getByRole("button", { name: "Close the play" }).click();
+  await expect(page.getByRole("status", { name: "Play result" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Flag: Force of motion/ })).toHaveCount(1);
 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
 });

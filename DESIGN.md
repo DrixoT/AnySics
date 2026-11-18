@@ -136,6 +136,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
   Flags never overlap each other, a body or an arrowhead, and the line never
   covers the arrow or body it talks about.
+- **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
+  glyph and its name, left of Check. It checks first if needed, then plays
+  the student's own forces taken literally (their size where they typed
+  one, else the real force's of that kind, else the block's weight) beside
+  the real motion: each block's copy moves by s = ½at² under the student's
+  ΣF (solid Ink outline, Ink dots, a ΣF arrow), and a dashed Muted ghost
+  moves as the block really does. The run lasts until the furthest block
+  has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
+  line above Check then compares the two motions (the same; another way;
+  into or off its surface; faster or slower), and a small key with a close
+  glyph tells the two blocks apart. Escape or an edit ends the play.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
