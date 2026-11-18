@@ -136,7 +136,8 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
 
 @app.post("/api/check")
 def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
-    key = _require_key(x_anthropic_key)
+    # The solver decides every finding, so Check works without a key; the AI only rewords the hints when there is one.
+    key = _key(x_anthropic_key)
     issues = validate_scene(request.scene)
     if issues:
         raise HTTPException(status_code=422, detail=[issue.model_dump() for issue in issues])

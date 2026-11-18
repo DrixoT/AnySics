@@ -129,11 +129,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   hover and keyboard focus after 300ms.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
-- **Key gate:** centred card on a blurred canvas: key glyph, masked input
-  (`sk-ant-…` placeholder), arrow-right submit button, external-link glyph.
-  The one feedback line slot holds a Muted lock-glyph trust line ("The AI
-  uses your key, and it stays in this browser.") until a failure replaces
-  it in Signal.
+- **Key gate:** never blocks the app. Build and Exercise need no key (Check's
+  findings come from the solver, its hints fall back to the written ones).
+  The card opens when Analyze gets a 401 from the backend (no key anywhere,
+  or one Anthropic refused) and runs that Analyze again once a key is
+  accepted; the top bar's key glyph opens it too, and Escape, the close
+  glyph or a click outside dismiss it. Centred card on a blurred canvas: key
+  glyph, masked input (`sk-ant-…` placeholder), arrow-right submit button,
+  one sentence on why Analyze needs a key, a "Get a key in Anthropic
+  Console" link, and the feedback line slot with a Muted lock-glyph trust
+  line ("The AI uses your key, and it stays in this browser.") until a
+  failure replaces it in Signal.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
   clear of ropes and the pulley.

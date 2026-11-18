@@ -91,7 +91,17 @@ def test_an_empty_header_falls_back_and_spaces_are_trimmed(monkeypatch):
 def test_without_any_key_outside_stub_the_student_is_asked_for_one(client):
     assert client.post("/api/key/check").json() == {"detail": "Add your Anthropic key to continue."}
     assert client.post("/api/analyze", json={"scene": PRESET}).status_code == 401
-    assert client.post("/api/check", json={"scene": PRESET, "studentForces": []}).status_code == 401
+
+
+def test_check_works_without_a_key_and_uses_the_template_hints(client, monkeypatch):
+    def no_call(*args):
+        raise AssertionError("Check without a key must not call Anthropic")
+
+    monkeypatch.setattr(main.llm, "client_for_key", no_call)
+    response = client.post("/api/check", json={"scene": PRESET, "studentForces": []})
+    assert response.status_code == 200
+    findings = response.json()["findings"]
+    assert findings and all(row["question"] and row["explanation"] for row in findings)
 
 
 def test_a_rejected_server_key_names_its_variable(client, monkeypatch):

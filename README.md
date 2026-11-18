@@ -12,8 +12,9 @@ cd backend && uv sync && uv run uvicorn app.main:app --reload
 cd frontend && pnpm install && pnpm dev
 ```
 
-Open http://localhost:5173 and paste an Anthropic API key. The key stays in
-the browser and is sent with each request; the backend never stores it.
+Open http://localhost:5173. Build and Exercise work without a key; the first
+Analyze asks for an Anthropic API key. The key stays in the browser and is
+sent with each request; the backend never stores it.
 
 To skip that prompt (on a study machine, say), give the backend the key
 instead: create `backend/.env` (git ignores it) holding the line

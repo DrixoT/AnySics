@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, Pause, Play } from "@phosphor-icons/react";
-import { analyze, friendlyError } from "./api";
+import { ApiError, analyze, friendlyError } from "./api";
+import { useKeyAccess } from "../app/keyAccess";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
@@ -90,8 +91,12 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
     } catch (cause) {
       if (id !== runId.current) return;
       setError(friendlyError(cause, "analyze")); setStatus("error");
+      // No key, or one Anthropic refused: ask for one, then run this Analyze again (dismissing leaves Retry).
+      if (cause instanceof ApiError && cause.status === 401) useKeyAccess.getState().ask(() => runRef.current(), cause.detail);
     }
   }, [mode, play, scene, status]);
+  const runRef = useRef(run);
+  runRef.current = run;
   const replay = useCallback(() => { if (answer?.supported) play(answer); }, [answer, play]);
   // The caller clamps `t` to the current run; the motion beat starts at the same time whatever the run's length.
   const seek = useCallback((t: number) => {

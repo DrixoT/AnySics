@@ -166,7 +166,7 @@ def hint_request(findings: list[Finding], reference: Analysis, scene: Scene) -> 
 
 def phrase(findings: list[Finding], reference: Analysis, scene: Scene, key: str) -> list[dict[str, str]]:
     fallback = templates(findings, reference, scene)
-    if stub_mode() or not findings:
+    if stub_mode() or not findings or not key:
         return fallback
     try:
         # Phrasing two sentences needs little thought, and the student is waiting on Check: low effort.

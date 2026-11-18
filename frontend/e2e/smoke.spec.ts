@@ -21,22 +21,28 @@ async function assertTextCensus(page: Page) {
   }
 }
 
-test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
+test("key on demand, analyze, and exercise smoke", async ({ page, request }) => {
   const eventCount = async () => (await (await request.get("/api/events/count")).json()).count as number;
   const before = await eventCount();
   await page.goto("/");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
 
-  await page.getByRole("textbox", { name: "Anthropic API key" }).fill("sk-ant-test");
-  await page.getByRole("button", { name: "Continue" }).click();
+  // No key yet: the app opens straight onto the canvas, and nothing asks for one before Analyze.
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await assertTextCensus(page);
 
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 3" }).click();
   await page.getByRole("radio", { name: "Analyze" }).click();
+  // A backend without a key answers Analyze with 401 (stub mode never does, so a route plays that part): the key
+  // dialog opens, and the same Analyze runs on its own once a key is accepted.
+  await page.route("**/api/analyze", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Add your Anthropic key to continue." }) }), { times: 1 });
   await page.getByRole("button", { name: "Analyze" }).click();
+  await expect(page.getByRole("dialog")).toContainText("needs an Anthropic API key");
+  await page.getByRole("textbox", { name: "Anthropic API key" }).fill("sk-ant-test");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Replay" }).waitFor();
   await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+\d+(?:\.\d+)?\s+m\/s²/);
   await expect(page.locator("[data-feedback]")).toBeVisible();

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { GlyphRail } from "./GlyphRail";
 import { KeyGate } from "./KeyGate";
+import { useKeyAccess } from "./keyAccess";
 import { SmallScreenNotice } from "./SmallScreenNotice";
 import { TopBar } from "./TopBar";
 import { Stage } from "../canvas/Stage";
@@ -23,12 +24,12 @@ export default function App() {
   const railCollapsed = useSceneStore((state) => state.mode !== "build");
   const [verified, setVerified] = useState(false);
   const [keyFailed, setKeyFailed] = useState(false);
-  const [reopenToken, setReopenToken] = useState(0);
+  const askForKey = useKeyAccess((state) => state.ask);
 
   return <TooltipProvider delayDuration={300}>
     {!desktop ? <SmallScreenNotice /> : <>
-      <main inert={!verified} aria-hidden={!verified} className={`flex h-full min-h-0 flex-col overflow-hidden bg-paper ${!verified ? "pointer-events-none" : ""}`}>
-        <TopBar onKeyClick={() => setReopenToken((value) => value + 1)} keyVerified={verified} keyFailed={keyFailed} />
+      <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper">
+        <TopBar onKeyClick={() => askForKey()} keyVerified={verified} keyFailed={keyFailed} />
         <div className="flex min-h-0 flex-1">
           <div className="shell-rail" data-collapsed={railCollapsed} inert={railCollapsed} aria-hidden={railCollapsed}><GlyphRail /></div>
           <section className="relative min-w-0 flex-1 overflow-hidden bg-paper" style={{ backgroundImage: "radial-gradient(var(--grid-dot) 1px, transparent 1px)", backgroundSize: "24px 24px" }} aria-label="Canvas">
@@ -37,7 +38,7 @@ export default function App() {
           </section>
         </div>
       </main>
-      <KeyGate authorized={verified} onVerified={(ok) => { setVerified(ok); if (ok) setKeyFailed(false); }} onFailed={() => setKeyFailed(true)} reopenToken={reopenToken} />
+      <KeyGate onVerified={(ok) => { setVerified(ok); if (ok) setKeyFailed(false); }} onFailed={() => setKeyFailed(true)} />
     </>}
   </TooltipProvider>;
 }
