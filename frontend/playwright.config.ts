@@ -17,7 +17,7 @@ export default defineConfig({
     {
       command: `uv run uvicorn app.main:app --port ${apiPort}`,
       cwd: "../backend",
-      env: { ANYSICS_LLM: "stub", ANYSICS_DB: "sqlite:///./e2e-anysics.db" },
+      env: { ANYSICS_LLM: "stub", ANYSICS_DB: "sqlite:///./e2e-anysics.db", ANYSICS_ANTHROPIC_KEY: "" },
       url: `http://localhost:${apiPort}/api/health`,
       reuseExistingServer,
       timeout: 120_000,

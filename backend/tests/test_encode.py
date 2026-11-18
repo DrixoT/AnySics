@@ -1,0 +1,137 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app.encode import physical_scene, toward_pulley
+from app.schemas import Scene
+from app.solver.families import solve_family
+
+SCENES = Path(__file__).parents[2] / "scenes"
+
+
+def load(name: str) -> dict:
+    return json.loads((SCENES / name).read_text())
+
+
+def table_scene(*, pulley_x: float, angle: float = 0) -> Scene:
+    """One block on a surface (x 200 to 700 when flat) tied over a pulley to a hanging block."""
+    data = load("03-incline-hanging.json")
+    data["surfaces"][0].update(angleDeg=angle, x=200, y=400, length=500)
+    data["pulleys"][0].update(x=pulley_x, y=300)
+    return Scene.model_validate(data)
+
+
+def keys(value) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in keys(v)}
+    return set()
+
+
+def test_scene_has_no_pixel_positions():
+    for path in sorted(SCENES.glob("*.json")):
+        found = keys(physical_scene(Scene.model_validate(json.loads(path.read_text()))))
+        assert not found & {"x", "y", "s", "length"}, path.name
+
+
+def test_incline_hanging_preset_is_described_in_physical_terms():
+    described = physical_scene(Scene.model_validate(load("03-incline-hanging.json")))
+    assert described["g"] == 9.8
+    assert described["surfaces"] == [{"id": "s1", "angleDeg": 30.0, "muS": 0.4, "muK": 0.3}]
+    assert described["bodies"] == [
+        {"id": "b1", "label": "A", "massKg": 2.0, "on": "s1"},
+        {"id": "b2", "label": "B", "massKg": 3.0, "hanging": True},
+    ]
+    assert described["ropes"] == [{"id": "r1", "joins": ["b1", "b2"], "overPulley": "p1"}]
+    assert described["relations"] == [
+        "Rope r1 joins b1 to b2 over pulley p1.",
+        "b2 hangs straight down from the pulley.",
+        "The pulley is up the slope from b1, so the rope pulls b1 up the slope along s1.",
+    ]
+
+
+def test_direction_to_the_pulley_matches_the_solver_on_every_preset_with_a_rope():
+    checked = 0
+    for path in sorted(SCENES.glob("*.json")):
+        scene = Scene.model_validate(json.loads(path.read_text()))
+        solution, _ = solve_family(scene)
+        if solution is None or solution.family != "B1":
+            continue
+        pulley = scene.pulleys[0]
+        assert toward_pulley(solution.body_a, solution.surface, pulley) == solution.direction_to_pulley, path.name
+        checked += 1
+    assert checked >= 2
+
+
+@pytest.mark.parametrize("pulley_x, way", [(900, "to the right"), (120, "to the left")])
+def test_flat_table_names_the_side_of_the_pulley(pulley_x, way):
+    scene = table_scene(pulley_x=pulley_x)
+    solution, _ = solve_family(scene)
+    assert solution is not None
+    assert (solution.direction_to_pulley > 0) == (way == "to the right")
+    assert f"The pulley is {way} from b1, so the rope pulls b1 {way} along s1." in physical_scene(scene)["relations"]
+
+
+def test_slope_with_the_pulley_downhill_says_down_the_slope():
+    scene = table_scene(pulley_x=100, angle=30)
+    solution, _ = solve_family(scene)
+    assert solution is not None and solution.direction_to_pulley < 0
+    assert "The pulley is down the slope from b1, so the rope pulls b1 down the slope along s1." in physical_scene(scene)["relations"]
+
+
+def test_atwood_names_which_block_hangs_on_which_side():
+    described = physical_scene(Scene.model_validate(load("04-atwood.json")))
+    assert described["bodies"] == [
+        {"id": "b1", "label": "A", "massKg": 2.0, "hanging": True},
+        {"id": "b2", "label": "B", "massKg": 3.0, "hanging": True},
+    ]
+    assert described["relations"] == [
+        "Rope r1 joins b1 and b2 over pulley p1.",
+        "Both blocks hang straight down from the pulley, b1 on the left and b2 on the right.",
+    ]
+
+
+def test_applied_force_is_kept_in_the_same_angle_frame():
+    described = physical_scene(Scene.model_validate(load("01-flat-push.json")))
+    assert described["appliedForces"] == [{"id": "f1", "onBody": "b1", "magnitudeN": 15.0, "angleDeg": 0.0}]
+    assert described["relations"] == []
+
+
+def test_a_rope_with_missing_ends_is_left_undescribed_instead_of_failing():
+    data = load("03-incline-hanging.json")
+    data["ropes"][0]["toBodyId"] = "nobody"
+    assert physical_scene(Scene.model_validate(data))["relations"] == []
+
+
+@pytest.mark.parametrize("name", ["07-spring-flat.json", "08-spring-incline-held.json"])
+def test_spring_stretch_matches_the_solver(name):
+    """kNPerM times stretchM is the solver's spring force, and the post is on the side the solver pulls toward."""
+    scene = Scene.model_validate(load(name))
+    from app.solver import solve
+
+    spring = physical_scene(scene)["springs"][0]
+    force = next(f for f in solve(scene).forces if f.type == "spring")
+    assert spring["kNPerM"] * abs(spring["stretchM"]) == pytest.approx(force.magnitude, abs=1e-3)
+    surface_angle = float(scene.surfaces[0].angleDeg)
+    toward_post_angle = surface_angle if spring["post"] in ("up the slope", "to the right") else surface_angle + 180
+    pulls_toward_post = spring["stretchM"] > 0
+    expected = toward_post_angle if pulls_toward_post else toward_post_angle + 180
+    assert (force.angleDeg - expected) % 360 == pytest.approx(0, abs=1e-6)
+
+
+def test_spring_presets_say_which_way_the_spring_acts():
+    flat = physical_scene(Scene.model_validate(load("07-spring-flat.json")))
+    assert flat["springs"] == [{"id": "k1", "onBody": "b1", "kNPerM": 10.0, "restM": 3.3, "stretchM": 1.0, "post": "to the left"}]
+    assert "Spring k1 is stretched by 1.000 m, so it pulls b1 to the left." in flat["relations"]
+    held = physical_scene(Scene.model_validate(load("08-spring-incline-held.json")))
+    assert "Spring k1 is stretched by 0.400 m, so it pulls b1 up the slope." in held["relations"]
+
+
+def test_squeezed_spring_pushes_away_from_its_post():
+    data = load("07-spring-flat.json")
+    data["springs"][0]["rest"] = 5.0  # longer than the 4.3 m it has: squeezed by 0.7 m
+    described = physical_scene(Scene.model_validate(data))
+    assert described["springs"][0]["stretchM"] == pytest.approx(-0.7)
+    assert "Spring k1 is squeezed by 0.700 m, so it pushes b1 to the right." in described["relations"]

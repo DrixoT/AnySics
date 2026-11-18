@@ -73,6 +73,21 @@ describe("build drag geometry", () => {
     expect(snapTarget(scene, { x: 100, y: 250 })?.surfaceId).toBe("other");
   });
 
+  it("draws the rope from the face of the block that looks at the pulley, on either side", () => {
+    const table = { id: "s1", x: 250, y: 480, length: 600, angleDeg: 0, muS: .5, muK: .4 };
+    for (const [pulleyX, hangingX, side] of [[150, 130, -1], [900, 920, 1]]) {
+      const scene = {
+        ...presets[2], surfaces: [table],
+        bodies: [{ ...presets[2].bodies[0], s: .5 }, { ...presets[2].bodies[1], x: hangingX, y: 400 }],
+        pulleys: [{ id: "p1", x: pulleyX, y: 380 }],
+      };
+      const block = bodyPose(scene, scene.bodies[0]), path = ropeDrawingPath(scene, scene.ropes[0])!;
+      expect(Math.sign(path.start.x - block.x)).toBe(side);
+      expect(Math.abs(path.start.x - block.x)).toBeCloseTo(BODY_SIZE / 2, 0);
+      expect(Math.sign(path.entry.x - path.start.x)).toBe(side);
+    }
+  });
+
   it("uses tangent segments at the pulley and keeps the shared ropePath unchanged", () => {
     for (const preset of [2, 3]) {
       const scene = presets[preset], rope = scene.ropes[0], shared = ropePath(scene, rope);

@@ -47,6 +47,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.status === 204 ? undefined as T : await response.json() as T;
 }
 
+/** Whether the backend has its own key (ANYSICS_ANTHROPIC_KEY), in which case the student need not paste one. */
+export function keyStatus() {
+  return request<{ serverKey?: boolean }>("/api/key/status");
+}
+/**
+ * The key as Anthropic issued it. A copy often picks up spaces or a line break, which no key has, so they go.
+ * Null when what is left still holds a character no key has (a quote mark, an ellipsis), which a header cannot carry.
+ */
+export function cleanKey(raw: string): string | null {
+  const key = raw.replace(/\s+/g, "");
+  return /^[\x21-\x7e]*$/.test(key) ? key : null;
+}
 export function checkKey(key: string) {
   return request<{ ok?: boolean }>("/api/key/check", { method: "POST", headers: { "X-Anthropic-Key": key } });
 }
@@ -65,12 +77,12 @@ const plainByStatus: Record<number, string> = {
   429: "The AI is busy right now, so wait a moment and try again.",
 };
 /**
- * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines are
- * written for students and stay; a failed check or analysis names what it could not reach.
+ * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines and its
+ * 402 credits line are written for students and stay; a failed check or analysis names what it could not reach.
  */
 export function friendlyError(error: unknown, context: "key" | "check" | "analyze" = "key"): string {
   if (error instanceof ApiError) {
-    if (error.status === 401 && error.detail) return error.detail;
+    if ((error.status === 401 || error.status === 402) && error.detail) return error.detail;
     if (plainByStatus[error.status]) return plainByStatus[error.status];
     if (context === "key" && error.status === 502 && error.detail) return error.detail;
   }
