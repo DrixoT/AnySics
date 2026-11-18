@@ -190,6 +190,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Acceleration: a 44px dashed Cobalt arrow with an open head beside each
   moving body, parallel to its travel, carries the `a` label (the AI's
   claim). Every analyze label keeps clear of arrows, ropes and bodies.
+- One badge per system: blocks tied by the rope share one speed and one
+  acceleration, so the `v` over `a` badge appears once, beside the block
+  with the most room; every moving block keeps its own v and a arrows.
+- Labels ride with their body after being laid out on the final frame.
+  Where two bodies' labels meet mid-run, the lower-ranked one (badge, then
+  a spring's x, then a valued tension, then a symbol) hides for that frame
+  and its arrow stays.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.

@@ -3,7 +3,7 @@ import { presets } from "../scene/presets";
 import { BODY_SIZE, bodyPose, pulleyRadius, ropePath } from "../scene/geometry";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, forceChipRect, gaugePlacement, labelsNow, layoutAnalyzeLabels, sceneAt, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, forceChipRect, gaugePlacement, hideCrowded, labelsNow, layoutAnalyzeLabels, sceneAt, placeLabel, rectDistance, rectSegmentDistance, GAUGE_SIZE, LABEL_CLEARANCE } from "./labels";
 
 const answer = (bodyIds: string[]): Analysis => ({
   supported: true,
@@ -162,5 +162,40 @@ describe("tension labels", () => {
     const atwood = endSceneForAnswer(presets[3], answer(["b1", "b2"])), labels = layoutAnalyzeLabels(atwood, answer(["b1", "b2"]), 1);
     expect(labels.filter(({ text }) => text === "T")).toHaveLength(1);
     expect(labels.filter(({ text }) => text === "T = 23.5 N")).toHaveLength(1);
+  });
+});
+
+describe("decluttered analyze labels", () => {
+  it("shows one v and a badge for blocks tied by the rope, and keeps both blocks' arrows", () => {
+    const scene = endSceneForAnswer(presets[2], incline), labels = layoutAnalyzeLabels(scene, incline, 1);
+    const badges = labels.filter(({ kind, hidden }) => (kind === "velocity" || kind === "acceleration") && !hidden);
+    expect(badges).toHaveLength(2);
+    expect(new Set(badges.map(({ bodyId }) => bodyId)).size).toBe(1);
+    for (const id of ["b1", "b2"]) {
+      expect(labels.find(({ kind, bodyId }) => kind === "acceleration" && bodyId === id)?.marker).toBeDefined();
+      expect(labels.find(({ kind, bodyId }) => kind === "velocity" && bodyId === id)?.vector).toBeDefined();
+    }
+  });
+
+  it.each([[2, incline], [3, answer(["b1", "b2"])]] as const)("never draws two labels on top of each other while preset %i runs", (index, shown) => {
+    const origin = presets[index];
+    for (const progress of [0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1]) {
+      const drawn = labelsNow(sceneAt(origin, shown, progress), origin, shown, 1).filter(({ hidden, width, height }) => !hidden && width > 0 && height > 0);
+      for (const [i, label] of drawn.entries()) for (const other of drawn.slice(i + 1)) {
+        if (label.bodyId !== undefined && label.bodyId === other.bodyId) continue;
+        expect(overlaps(label, other), `${label.text} / ${other.text} at ${progress}`).toBe(false);
+      }
+    }
+  });
+
+  it("hides the lower-ranked of two labels that meet, and a badge's lines together", () => {
+    const at = (x: number) => ({ x, y: 0, width: 20, height: 10 });
+    const labels = hideCrowded([
+      { ...at(0), kind: "force", text: "T", bodyId: "b2", color: "force-tension" },
+      { ...at(5), kind: "velocity", text: "v", bodyId: "b1", color: "ink" },
+      { ...at(100), kind: "acceleration", text: "a", bodyId: "b1", color: "ink" },
+      { ...at(108), kind: "tension", text: "T = 20.7 N", color: "force-tension" },
+    ]);
+    expect(labels.map(({ hidden }) => !!hidden)).toEqual([true, false, false, true]);
   });
 });

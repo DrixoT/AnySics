@@ -8,7 +8,9 @@ import { RUN_SECONDS } from "./displacement";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
-export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment };
+export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment;
+  /** Draws its `a` marker or `v` lane but no text: the badge is shown once, on another body tied to this one. */
+  hidden?: boolean };
 type Point = { x: number; y: number };
 type Obstacles = { segments: Segment[]; rects: LabelRect[] };
 
@@ -300,12 +302,26 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     obstacles.rects.push(near);
     return near;
   };
-  for (const { body, marker, velocity, along, side } of markers) {
-    // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
-    // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
-    const text = `a = ${signed(answer.acceleration)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
-    const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
-    const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
+  // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
+  // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
+  const text = `a = ${signed(answer.acceleration)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
+  const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
+  const badges = markers.map((item) => {
+    const badge = placeLabel(candidatesAround({ x: item.marker.x2, y: item.marker.y2 }, width, line * 2 + gap, item.along, item.side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
+    return { ...item, badge, room: clearance(badge, obstacles) };
+  });
+  // Blocks tied by the rope move with one speed and one acceleration, so a single badge says it for all of them: it goes
+  // where it has the most room, and the other blocks keep only their v and a arrows.
+  const linked = badges.length > 1 && scene.ropes.length > 0;
+  const shown = linked ? badges.reduce((best, item) => item.room > best.room + 1e-9 ? item : best) : null;
+  for (const item of badges) {
+    const { body, marker, velocity, badge } = item;
+    if (shown && item !== shown) {
+      const middle = { x: (marker.x1 + marker.x2) / 2, y: (marker.y1 + marker.y2) / 2, width: 0, height: 0 };
+      labels.push({ ...middle, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity, hidden: true });
+      labels.push({ ...middle, kind: "acceleration", text, bodyId: body.id, color: "ink", marker, hidden: true });
+      continue;
+    }
     obstacles.rects.push(badge);
     labels.push({ x: badge.x, y: badge.y, width, height: line, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity });
     labels.push({ x: badge.x, y: badge.y + line + gap, width, height: line, kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
@@ -341,14 +357,38 @@ export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: 
   // A spring run's arrows and `a` change length and direction as it swings, so its labels are laid out on the frame at `t`.
   if (t !== undefined && springRun(origin, answer)) return layoutAnalyzeLabels(scene, answerAt(origin, answer, t), scale, overlay, ghosts);
   const endScene = endSceneForAnswer(origin, answer, scale);
-  return layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
+  return hideCrowded(layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
     const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
     const shift = (line?: Segment) => line && { x1: line.x1 + dx, y1: line.y1 + dy, x2: line.x2 + dx, y2: line.y2 + dy };
     return { ...label, x: label.x + dx, y: label.y + dy, marker: shift(label.marker), vector: shift(label.vector) };
-  });
+  }));
 }
+
+/** Which labels win a spot when two meet: the v and a badge, then a spring's x, a tension with its value, a symbol. */
+const LABEL_RANK: Record<AnalyzeLabel["kind"], number> = { velocity: 0, acceleration: 0, stretch: 1, tension: 2, force: 3 };
+
+/**
+ * Labels are laid out clear of each other on the final frame and then ride along with their own body, so mid-run two
+ * blocks passing each other can bring their labels together. Where two drawn labels meet at the frame shown, the
+ * lower-ranked one is hidden for that frame (its arrow stays); the badge's two lines stand or go together.
+ */
+export function hideCrowded(labels: AnalyzeLabel[]): AnalyzeLabel[] {
+  const kept: AnalyzeLabel[] = [], hidden = new Set<AnalyzeLabel>();
+  const order = labels.map((label, index) => ({ label, index })).sort((a, b) => LABEL_RANK[a.label.kind] - LABEL_RANK[b.label.kind] || a.index - b.index);
+  for (const { label } of order) {
+    if (label.hidden || label.width <= 0 || label.height <= 0) continue;
+    // Labels of one body move together and were laid out clear of each other, so only other bodies' labels can meet them.
+    if (kept.some((other) => !(label.bodyId !== undefined && label.bodyId === other.bodyId) && overlaps(label, other))) { hidden.add(label); continue; }
+    kept.push(label);
+  }
+  // A badge is one unit: if either of its lines lost its spot, both go.
+  for (const label of [...hidden]) if (label.kind === "velocity" || label.kind === "acceleration") for (const other of labels) if (sameBadge(label, other)) hidden.add(other);
+  return labels.map((label) => hidden.has(label) ? { ...label, hidden: true } : label);
+}
+
+const sameBadge = (a: AnalyzeLabel, b: AnalyzeLabel) => a.bodyId === b.bodyId && a.bodyId !== undefined && (a.kind === "velocity" || a.kind === "acceleration") && (b.kind === "velocity" || b.kind === "acceleration");
 
 /**
  * Where AI force `index`'s value chip (`chip` in world units) sits: the label candidates around its head,

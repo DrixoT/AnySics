@@ -76,7 +76,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await expect(slider).toHaveAttribute("aria-valuetext", /^t = [\d.]+ s, x = [\d.]+ m, v = [\d.]+ m\/s$/);
   const a = Number((await page.getByRole("status", { name: "Analysis result" }).innerText()).match(/a\s+([\d.]+)/)![1]);
   const speeds = await page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva.stages[0].find("Text").map((node) => node.text()).filter((text) => text.startsWith("v = ")));
-  expect(speeds).toHaveLength(2); // both linked bodies
+  expect(speeds).toHaveLength(1); // one badge speaks for both linked bodies
   for (const speed of speeds) expect(Math.abs(Number(speed.split(" ")[2]) - a * t)).toBeLessThan(0.02);
   const cursors = await page.locator(".analyze-graphs circle[r='4.5']").evaluateAll((circles) => circles.map((circle) => circle.getAttribute("cx")));
   expect(cursors).toHaveLength(2);
