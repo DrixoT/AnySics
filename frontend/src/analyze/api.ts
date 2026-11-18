@@ -68,6 +68,12 @@ export function analyze(scene: Scene) {
 export function check(scene: Scene, studentForces: StudentForce[]) {
   return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
 }
+export type RegimeField = "mass" | "angleDeg" | "muS" | "magnitude" | "k";
+export type RegimeSegment = { start: number; end: number; regime: "static" | "moving" | "unsupported"; way: string | null };
+/** Where, as one value sweeps `low` to `high`, the scene stays at rest or moves (and which way): from the solver. */
+export function regimes(scene: Scene, elementId: string, field: RegimeField, low: number, high: number, scale: "linear" | "log", signal?: AbortSignal) {
+  return request<{ bodyId: string | null; label: string | null; segments: RegimeSegment[] }>("/api/regimes", { method: "POST", body: JSON.stringify({ scene, elementId, field, low, high, scale }), signal });
+}
 export function postEvents(events: Event[]) {
   return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
 }

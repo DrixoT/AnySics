@@ -12,7 +12,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import "./build.css";
 import { forceNames } from "../glyphs/forces";
 import { Feedback } from "./Feedback";
-import { Scrubber } from "./Scrubber";
+import { Scrubber, type Kind } from "./Scrubber";
+import { RegimeStrip } from "./RegimeStrip";
+import { stripRange } from "./regimeStrip";
 import type { StageTransform } from "./camera";
 import type { BuildState } from "./useBuildState";
 
@@ -68,13 +70,20 @@ export function selectionCluster(bounds: { minX: number; minY: number; maxX: num
 /** The g scrubber, the selected element's scrubber chips and the pulley/rope idealization chips. */
 export function BuildScrubbers({ build, scene, mode, transform, size }: { build: BuildState; scene: Scene; mode: Mode; transform: StageTransform; size: { width: number; height: number } }) {
   const { selectionId, hoverId, editorFor, setEditorFor, chips } = build;
+  // The regime strip follows the value last hovered or focused, else the element's first value that can tip the scene.
+  const [stripFor, setStripFor] = useState<{ id: string; kind: Kind } | null>(null);
+  const stripKind = chips.find((chip) => stripFor?.id === selectionId && chip.kind === stripFor.kind && stripRange(chip.kind, chip.value))?.kind ?? chips.find((chip) => stripRange(chip.kind, chip.value))?.kind;
   const bounds = selectionId && elementBounds(scene, selectionId);
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
-  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1 + (stripKind ? 2 : 0), selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
-      {chips.map((chip, index) => <Scrubber key={chip.kind} kind={chip.kind} id={chip.id ?? undefined} value={chip.value} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ position: "relative", width: 144, minWidth: 144 }} />)}
+      {chips.map((chip, index) => <div key={chip.kind} className="contents" onPointerEnter={() => selectionId && setStripFor({ id: selectionId, kind: chip.kind })} onFocusCapture={() => selectionId && setStripFor({ id: selectionId, kind: chip.kind })}>
+        <Scrubber kind={chip.kind} id={chip.id ?? undefined} value={chip.value} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ position: "relative", width: 144, minWidth: 144 }} />
+      </div>)}
+      {/* One strip under the values, describing the one last hovered or focused, so no chip moves under the pointer. */}
+      {(() => { const chip = chips.find((item) => item.kind === stripKind); return chip && selectionId && <RegimeStrip key={`${selectionId}-${chip.kind}`} scene={scene} elementId={selectionId} kind={chip.kind} value={chip.value} />; })()}
       <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Delete" className="build-delete shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" onClick={(event) => { const canvas = event.currentTarget.closest<HTMLElement>('[aria-label="Canvas"]'); if (selectionId) useSceneStore.getState().remove(selectionId); canvas?.focus({ preventScroll: true }); }}><Trash size={20} /></Button></TooltipTrigger><TooltipContent>Delete</TooltipContent></Tooltip>
     </div>}
     {scene.pulleys.filter((item) => item.id === selectionId || item.id === hoverId).map((pulley) => {

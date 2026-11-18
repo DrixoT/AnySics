@@ -47,6 +47,12 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
 
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 3" }).click();
+  // Build: the selected block's regime strip, from the solver. Block B's weight holds block A still between two masses.
+  const hangingBlock = page.locator('#stage-host .canvas-element-button[aria-label="Block B"]');
+  await hangingBlock.focus();
+  await hangingBlock.press("Enter");
+  await expect(page.getByRole("group", { name: /^Regime strip, m: moves up from .* then at rest up to .* then moves down/ })).toBeVisible({ timeout: 8000 });
+  await page.keyboard.press("Escape");
   await page.getByRole("radio", { name: "Analyze" }).click();
   // A backend without a key answers Analyze with 401 (stub mode never does, so a route plays that part): the key
   // dialog opens, and the same Analyze runs on its own once a key is accepted.

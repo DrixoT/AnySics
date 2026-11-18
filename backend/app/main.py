@@ -10,6 +10,7 @@ from sqlmodel import Session, SQLModel
 
 from app import llm
 from app.log import Event, make_engine, write_event
+from app.regimes import RegimeRequest, RegimeStrip, regime_strip
 from app.schemas import Analysis, Finding, Scene, StudentForce, validate_scene
 from app.solver import compare, solve
 
@@ -150,6 +151,12 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
     write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
     return {"findings": rows, "reference": reference, "supported": True, "reason": None}
+
+
+@app.post("/api/regimes", response_model=RegimeStrip)
+def regimes(request: RegimeRequest):
+    """For the regime strip in Build: where, as one value sweeps its range, the scene stays at rest or moves, and which way."""
+    return regime_strip(request)
 
 
 @app.post("/api/events", status_code=204)

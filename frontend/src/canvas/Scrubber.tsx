@@ -3,8 +3,8 @@ import type { CSSProperties } from "react";
 import { useSceneStore } from "../scene/store";
 import { beginGesture, cancelGesture, endGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "k" | "g";
-const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
+export type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "k" | "g";
+export const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
   mass: { symbol: "m", unit: "kg", label: "Mass in kilograms", tip: "Mass", step: .1, min: .1, max: 1000, digits: 1 }, angle: { symbol: "θ", unit: "°", label: "Angle in degrees", tip: "Angle", step: 1, min: 0, max: 75, digits: 0 },
   muS: { symbol: "μs", unit: "", label: "Static friction", tip: "Static", step: .01, min: 0, max: 1.5, digits: 2 }, muK: { symbol: "μk", unit: "", label: "Kinetic friction", tip: "Kinetic", step: .01, min: 0, max: 1.5, digits: 2 },
   force: { symbol: "F", unit: "N", label: "Force in newtons", tip: "Force", step: .5, min: 0, max: 1000, digits: 1 }, k: { symbol: "k", unit: "N/m", label: "Spring constant in newtons per metre", tip: "Stiffness", step: 1, min: 1, max: 2000, digits: 0 }, g: { symbol: "g", unit: "m/s²", label: "Gravity", tip: "Gravity", step: .1, min: 0, max: 100, digits: 1 },

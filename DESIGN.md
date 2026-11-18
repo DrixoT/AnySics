@@ -177,6 +177,18 @@ AI glow. Shadows are tinted from Ink at low alpha.
   Console" link, and the feedback line slot with a Muted lock-glyph trust
   line ("The AI uses your key, and it stays in this browser.") until a
   failure replaces it in Signal.
+- **Regime strip:** in Build, under the selected element's values, one
+  144px Panel card describes the value last hovered or focused (else the
+  first that can tip the scene: m, θ, μs, F or k; μk never changes the
+  regime). Across the value's range (all of θ and μs; a mass, push or
+  stiffness up to a range that doubles past the value, mass and k on a log
+  scale), a bar shows where the solver says the scene stays at rest
+  (hatched, Friction colour) and where it moves (Ink for the first way,
+  Cobalt for the second), an Ink triangle marks the current value, each
+  change carries its value in Mono 10px, and a small key names the states
+  ("at rest", "moves down the slope"). It is computed by the backend's
+  solver (`POST /api/regimes`), so it always agrees with Analyze, and it
+  is not asked again while the value itself is dragged.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
   clear of ropes and the pulley.
