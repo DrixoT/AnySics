@@ -30,7 +30,17 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await page.evaluate(() => localStorage.clear());
   await page.reload();
 
+  // A first visit opens the guide; it walks through its steps and stays closed afterwards.
+  const guide = page.getByRole("dialog");
+  await expect(guide).toContainText("Welcome to AnySics");
+  for (const title of ["Build the situation", "Or start from a preset", "Draw the forces", "Let the AI solve it", "Need this again?"]) {
+    await guide.getByRole("button", { name: "Next" }).click();
+    await expect(guide).toContainText(title);
+  }
+  await guide.getByRole("button", { name: "Done" }).click();
   // No key yet: the app opens straight onto the canvas, and nothing asks for one before Analyze.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await assertTextCensus(page);
 
@@ -139,7 +149,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
 
 test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); localStorage.setItem("anysics.guide.seen", "1"); });
   await page.reload();
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 7" }).click();
@@ -181,7 +191,7 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
 
 test("keyboard only: attach a spring, hear its stretch, undo it", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); localStorage.setItem("anysics.guide.seen", "1"); });
   await page.reload();
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 6" }).click();

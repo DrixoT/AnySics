@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { GlyphRail } from "./GlyphRail";
+import { FirstRunGuide } from "./FirstRunGuide";
 import { KeyGate } from "./KeyGate";
 import { useKeyAccess } from "./keyAccess";
 import { SmallScreenNotice } from "./SmallScreenNotice";
@@ -38,6 +39,7 @@ export default function App() {
           </section>
         </div>
       </main>
+      <FirstRunGuide />
       <KeyGate onVerified={(ok) => { setVerified(ok); if (ok) setKeyFailed(false); }} onFailed={() => setKeyFailed(true)} />
     </>}
   </TooltipProvider>;

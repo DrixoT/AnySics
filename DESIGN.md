@@ -29,9 +29,10 @@ Laws applied everywhere:
   The tool rail is flush with the left edge and the mode switch flush with
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
-- Hick: top bar has exactly five controls. Five tool glyphs. Seven force
-  glyphs in a radial ring. Six preset thumbnails. No inspector panel, no
-  settings page, no nested menus.
+- Hick: the top bar holds the mode switch and four glyph buttons
+  (presets, theme, key, help). Six tool glyphs. Seven force glyphs in a
+  radial ring. Eight preset thumbnails. No inspector panel, no settings
+  page, no nested menus.
 
 ## 2. Color Palette & Roles
 
@@ -93,7 +94,14 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 - **Top bar:** 56px tall, Panel fill, hairline bottom border, flush to
   the top edge. Left: wordmark. Centre: mode switch. Right: presets,
-  theme, key glyphs. Nothing else.
+  theme, key and help glyphs. Nothing else.
+- **First-run guide:** on a first visit, and from the help glyph, six
+  cards walk the student through the work in order: welcome, build (the
+  rail), presets, Exercise, Analyze, help. The screen dims except the
+  step's target, which keeps a 2px Cobalt ring; the card (Panel fill, 12px
+  radius, 340px, Geist 16px title and 14px body) sits beside it with step
+  dots, Back and Next or Done. Escape or the close glyph ends it, and it is
+  remembered as seen.
 - **Mode switch:** segmented group of three 112px buttons, each a glyph
   and its name in Geist 14px (Build: cube; Exercise: a pencil drawing;
   Analyze: a play triangle). Active segment in Cobalt fill with

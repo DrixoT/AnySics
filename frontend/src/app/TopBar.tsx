@@ -1,4 +1,4 @@
-import { Cube, Key, Moon, PencilLine, Play, Sun } from "@phosphor-icons/react";
+import { Cube, Key, Moon, PencilLine, Play, Question, Sun } from "@phosphor-icons/react";
 import { Button } from "../components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
@@ -6,6 +6,7 @@ import { useTheme } from "../theme";
 import { useSceneStore, type Mode } from "../scene/store";
 import { PresetGrid } from "./PresetGrid";
 import { logEvent } from "../events";
+import { useGuide } from "./guide";
 
 function Tip({ children, label }: { children: React.ReactElement; label: string }) {
   return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
@@ -27,6 +28,7 @@ export function TopBar({ onKeyClick, keyVerified, keyFailed }: { onKeyClick: () 
       <PresetGrid onLoad={(scene, index) => useSceneStore.getState().loadScene(scene, index)} />
       <Tip label="Theme"><Button variant="ghost" size="icon" aria-label="Theme" onClick={() => { const next = theme === "dark" ? "light" : "dark"; toggle(); logEvent("theme", { theme: next }); }}>{theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</Button></Tip>
       <Tip label="Key"><Button variant="ghost" size="icon" aria-label="Key" className={keyFailed ? "text-signal" : keyVerified ? "text-accent" : "text-muted"} onClick={onKeyClick}><Key size={20} weight="regular" /></Button></Tip>
+      <Tip label="Guide"><Button variant="ghost" size="icon" aria-label="Help" onClick={() => { useGuide.getState().start(); logEvent("guide", { from: "help" }); }}><Question size={20} weight="regular" /></Button></Tip>
     </div>
   </header>;
 }
