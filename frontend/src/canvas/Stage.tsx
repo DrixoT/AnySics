@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type { Scene } from "../scene/types";
 import { Group, Layer, Stage as KonvaStage } from "react-konva";
 import Konva from "konva";
 import { useSceneStore } from "../scene/store";
@@ -18,6 +19,9 @@ import { ACTION_BAND } from "../analyze/timeline";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
 import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/AnalyzeOverlay";
 import { useAnalyzeScene } from "../analyze/useAnalyzeScene";
+import { FreeBodyHint, FreeBodyPanel } from "../analyze/FreeBodyPanel";
+import { useFreeBody } from "../analyze/freeBody";
+import { BODY_SIZE, bodyPose } from "../scene/geometry";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
@@ -29,9 +33,15 @@ export function Stage({ children }: { children?: ReactNode }) {
   const exercise = useExerciseState({ scene, mode, hostRef });
   const build = useBuildState({
     scene, mode, transform, hostRef, stageRef,
-    onBodyClick: mode === "exercise" ? exercise.openRingOnBody : undefined,
-    onElementDown: mode === "analyze" ? () => analyze.showEditHint(stageRef.current?.getPointerPosition()) : undefined,
+    // In Analyze a block with an answer opens its free-body view; anything else pressed says the scene is edited in Build.
+    onBodyClick: mode === "exercise" ? exercise.openRingOnBody : mode === "analyze" ? (body) => { if (analyze.playback.answer?.supported) useFreeBody.getState().open(body.id); } : undefined,
+    onElementDown: mode === "analyze" ? () => {
+      const pointer = stageRef.current?.getPointerPosition();
+      if (pointer && analyze.playback.answer?.supported && blockUnder(analyze.analysisScene, transform.screenToWorld(pointer.x, pointer.y))) return;
+      analyze.showEditHint(pointer);
+    } : undefined,
   });
+  const inspect = (bodyId: string) => { if (analyze.playback.answer?.supported) useFreeBody.getState().open(bodyId); };
   const { playback } = analyze;
 
   // Keep canvas pixels in sync with pointer conversion and view-transition snapshots.
@@ -45,6 +55,7 @@ export function Stage({ children }: { children?: ReactNode }) {
       }
       const target = event.target as HTMLElement | null, canvasFocused = target === hostRef.current || !!target?.closest(".canvas-element-button");
       if (key === "Escape") {
+        useFreeBody.getState().close();
         build.escape();
         const restoreFocus = exercise.escape();
         useSceneStore.getState().setTool(null);
@@ -77,8 +88,19 @@ export function Stage({ children }: { children?: ReactNode }) {
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />
-    <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} />
+    {mode === "analyze" && <FreeBodyPanel scene={scene} answer={playback.answer} t={analyze.t} />}
+    <FreeBodyHint show={mode === "analyze" && !!playback.answer?.supported && (playback.status === "done" || playback.status === "paused")} />
+    <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} onInspect={inspect} />
     {mode === "build" && <SpringAnnouncer scene={scene} />}
     </div>
   </div>;
+}
+
+/** Whether a world point falls on a block (its square plus a little slack), as the scene is drawn now. */
+function blockUnder(scene: Scene, point: { x: number; y: number }) {
+  return scene.bodies.some((body) => {
+    const pose = bodyPose(scene, body), angle = -pose.rotationDeg * Math.PI / 180, dx = point.x - pose.x, dy = point.y - pose.y;
+    const x = dx * Math.cos(angle) - dy * Math.sin(angle), y = dx * Math.sin(angle) + dy * Math.cos(angle);
+    return Math.abs(x) <= BODY_SIZE / 2 + 6 && Math.abs(y) <= BODY_SIZE / 2 + 6;
+  });
 }

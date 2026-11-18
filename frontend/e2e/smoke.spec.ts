@@ -8,7 +8,8 @@ const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
     // Screen-reader-only summaries are not painted text.
-    const hidden = ['[aria-label="Analysis result"]', '[aria-label="Check result"]'].map((selector) => document.querySelector<HTMLElement>(selector)?.innerText ?? "");
+    // Screen-reader-only summaries are not painted text, and a one-time coach note ([data-coach]) is not a feedback line.
+    const hidden = ['[aria-label="Analysis result"]', '[aria-label="Check result"]', "[data-coach]"].map((selector) => document.querySelector<HTMLElement>(selector)?.innerText ?? "");
     const text = hidden.reduce((all, part) => part ? all.replace(part, " ") : all, document.body.innerText);
     const feedback = [...document.querySelectorAll<HTMLElement>('[role="status"]:not([aria-label="Analysis result"]):not([aria-label="Check result"]), [data-feedback]')]
       .filter((element) => element.innerText.trim())
@@ -59,6 +60,19 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+\d+(?:\.\d+)?\s+m\/s²/);
   await expect(page.locator("[data-feedback]")).toBeVisible();
   await assertTextCensus(page);
+
+  // A block's free-body view: its forces along and across the slope, and ΣF = m·a with the answer's numbers.
+  await expect(page.getByRole("note")).toContainText("free-body diagram");
+  const blockOnSlope = page.getByRole("button", { name: "Block A", exact: true });
+  await blockOnSlope.focus();
+  await blockOnSlope.press("Enter");
+  const freeBody = page.getByRole("region", { name: "Free-body diagram of block A" });
+  await expect(freeBody).toContainText("ΣF∥ = T − mg sin θ − f = m·a");
+  await expect(freeBody).toContainText("ΣF⊥ = N − mg cos θ = 0");
+  await expect(freeBody.getByLabel("adds up")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(freeBody).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
 
   // Time scrubber: dragging the thumb to the middle pauses at t, the v label reads a·t, and both graph cursors follow.
   const slider = page.getByRole("slider", { name: "Time" });

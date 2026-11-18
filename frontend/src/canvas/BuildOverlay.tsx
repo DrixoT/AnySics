@@ -113,7 +113,7 @@ const PICK_TOOLS = ["spring", "rope", "applied"];
  * and focusing it shows the same preview as the pointer's hover. A spring's button carries its k and x, and its block's
  * button is described by the same words.
  */
-export function CanvasElementButtons({ scene, mode, studentForces, openRing, build }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState }) {
+export function CanvasElementButtons({ scene, mode, studentForces, openRing, build, onInspect }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState; onInspect?: (bodyId: string) => void }) {
   const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
@@ -133,7 +133,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
     {scene.springs.map((spring) => <span key={spring.id} id={`spring-state-${spring.id}`} hidden>{springSpeech(scene, spring)}</span>)}
     {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} aria-describedby={item.describedBy}
       onFocus={() => { if (picking) build!.setHoverId(item.id); else useSceneStore.getState().select(item.id); }} onBlur={() => { if (picking) build!.setHoverId(null); }}
-      onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
+      onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else if (mode === "analyze" && onInspect && scene.bodies.some((body) => body.id === item.id)) onInspect(item.id); else useSceneStore.getState().select(item.id); }} />)}
     {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°`} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
   </div>;
 }

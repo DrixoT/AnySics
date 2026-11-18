@@ -147,6 +147,18 @@ AI glow. Shadows are tinted from Ink at low alpha.
   line above Check then compares the two motions (the same; another way;
   into or off its surface; faster or slower), and a small key with a close
   glyph tells the two blocks apart. Escape or an edit ends the play.
+- **Free-body view:** in Analyze, once an answer is shown, clicking a
+  block (or Enter on it) opens a 320px Panel card at the canvas's top left
+  and highlights the block. It draws the block alone with its forces from
+  the centre (length by size, force colours, symbols), the ∥ axis along
+  its motion (else up its surface) and the ⊥ axis across it as dashed
+  hairlines, the dashed parts of any force that lies along neither, and
+  the dashed Cobalt `a`. Under it, in Geist Mono, ΣF∥ = … = m·a and ΣF⊥ =
+  … = 0 (one vertical ΣF for a hanging block) with the answer's numbers
+  and a Cobalt tick when they add up, a Signal warning when they do not
+  (the AI's answer then breaks Newton's second law). Escape or its close
+  glyph ends it; a new answer closes it. Before it is first opened, a
+  one-time note in the same corner says it exists.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
