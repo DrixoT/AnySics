@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
 
 
 Number = StrictFloat | StrictInt
@@ -50,14 +50,23 @@ class AppliedForce(SchemaModel):
     angleDeg: Number
 
 
+class Spring(SchemaModel):
+    id: StrictStr
+    bodyId: StrictStr
+    end: Literal[0, 1]
+    k: Number
+    rest: Number = Field(ge=0)
+
+
 class Scene(SchemaModel):
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 2
     g: Number = 9.8
     surfaces: list[Surface]
     bodies: list[Body]
     pulleys: list[Pulley]
     ropes: list[Rope]
     appliedForces: list[AppliedForce]
+    springs: list[Spring] = []
 
 
 class ValidationIssue(SchemaModel):
@@ -68,7 +77,7 @@ class ValidationIssue(SchemaModel):
 
 class Force(SchemaModel):
     bodyId: StrictStr
-    type: Literal["gravity", "normal", "friction", "tension", "applied"]
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring"]
     magnitude: float
     angleDeg: float
     exertedBy: StrictStr
@@ -96,7 +105,7 @@ class Analysis(SchemaModel):
 class StudentForce(SchemaModel):
     id: StrictStr
     bodyId: StrictStr
-    type: Literal["gravity", "normal", "friction", "tension", "applied", "motion", "air"]
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "motion", "air"]
     exertedBy: StrictStr
     angleDeg: float
     magnitude: float | None = None
@@ -126,6 +135,9 @@ MESSAGES = {
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",
     "force_unknown_body": "Attach the force to a block.",
+    "too_many_springs": "Use one spring at most.",
+    "spring_unknown_ref": "Attach the spring to a block on a surface.",
+    "spring_k": "Give the spring a stiffness above zero.",
 }
 
 
@@ -143,6 +155,8 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         issues.append(_issue("too_many_pulleys"))
     if len(scene.appliedForces) > 1:
         issues.append(_issue("too_many_forces"))
+    if len(scene.springs) > 1:
+        issues.append(_issue("too_many_springs"))
 
     surface_ids = {surface.id for surface in scene.surfaces}
     body_ids = {body.id for body in scene.bodies}
@@ -182,5 +196,12 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
     for force in scene.appliedForces:
         if force.bodyId not in body_ids:
             issues.append(_issue("force_unknown_body", force.id))
+
+    for spring in scene.springs:
+        body = next((body for body in scene.bodies if body.id == spring.bodyId), None)
+        if body is None or body.surfaceId is None or body.surfaceId not in surface_ids:
+            issues.append(_issue("spring_unknown_ref", spring.id))
+        elif spring.k <= 0:
+            issues.append(_issue("spring_k", spring.id))
 
     return issues

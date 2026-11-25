@@ -15,7 +15,8 @@ export default defineConfig({
       allow: [fileURLToPath(new URL("..", import.meta.url))],
     },
     proxy: {
-      "/api": "http://localhost:8000",
+      // ANYSICS_API points the dev server at a backend on another port (a second checkout running beside this one).
+      "/api": process.env.ANYSICS_API ?? "http://localhost:8000",
     },
   },
   test: {

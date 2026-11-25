@@ -15,7 +15,7 @@ function DriveSymbol() {
   return <span className="whitespace-nowrap">F<svg aria-hidden="true" width="0.36em" height="0.5em" viewBox="0 0 4 6" className="ml-px inline align-baseline"><path d="M1 0v6M3 0v6" stroke="currentColor" strokeWidth="0.75" vectorEffect="non-scaling-stroke" /></svg></span>;
 }
 
-export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, gauge, hintAt, tokens, onHintMeasured }: {
+export function NetPullBar({ drive, friction, regime, progress, hint, hintVisible = true, gauge, hintAt, tokens, onHintMeasured, full, pulse = true }: {
   drive: number;
   friction: number;
   regime: "static" | "moving";
@@ -26,6 +26,10 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
   hintAt: Box & { pointer: "up" | "left" | "right" };
   tokens: { friction: string; ink: string };
   onHintMeasured: (size: { width: number; height: number }) => void;
+  /** The pull the track's full width stands for, held over a live run so the friction capacity never jumps. */
+  full?: number;
+  /** Whether the excess pulses once as it fills (only at the release of a live run). */
+  pulse?: boolean;
 }) {
   const hintRef = useRef<HTMLDivElement>(null);
   const [showValues, setShowValues] = useState(false);
@@ -37,7 +41,7 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
     return () => observer.disconnect();
   }, [onHintMeasured, hint]);
   const fill = Math.max(0, Math.min(1, progress));
-  const scale = Math.max(drive, friction, 0.0001), frictionWidth = friction > 0 ? 240 * friction / scale : 0;
+  const scale = Math.max(full ?? drive, friction, 0.0001), frictionWidth = friction > 0 ? 240 * friction / scale : 0;
   const driveWidth = 240 * drive / scale * fill;
   const insideWidth = Math.min(driveWidth, frictionWidth), excessWidth = Math.max(0, driveWidth - frictionWidth);
   return <>
@@ -45,7 +49,7 @@ export function NetPullBar({ drive, friction, regime, progress, hint, hintVisibl
       <div className="relative mt-4 h-[10px] w-[240px] overflow-visible rounded-[5px] border border-hairline bg-paper">
         <div className="absolute inset-y-[1px] left-0" style={{ width: frictionWidth, background: `repeating-linear-gradient(135deg, ${tokens.friction}, ${tokens.friction} 2px, transparent 2px, transparent 5px)` }} />
         <div className="absolute inset-y-0 left-0 rounded-l-[4px]" style={{ width: insideWidth, background: tokens.ink, opacity: 0.45 }} />
-        {excessWidth > 0 && <div className={`absolute inset-y-0 rounded-r-[4px] ${progress >= 1 ? "analyze-excess" : ""}`} style={{ left: frictionWidth, width: excessWidth, background: tokens.ink }} />}
+        {excessWidth > 0 && <div className={`absolute inset-y-0 rounded-r-[4px] ${progress >= 1 && pulse ? "analyze-excess" : ""}`} style={{ left: frictionWidth, width: excessWidth, background: tokens.ink }} />}
         {friction > 0 && <span aria-hidden="true" className="absolute -top-[4px] h-[18px] w-px bg-force-friction" style={{ left: frictionWidth }} />}
         {regime === "static" && <span aria-hidden="true" className="absolute -top-[38px] z-10 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-[3px] border border-hairline bg-panel" style={{ left: frictionWidth, color: tokens.ink }}><LockSimple size={14} weight="regular" /></span>}
       </div>

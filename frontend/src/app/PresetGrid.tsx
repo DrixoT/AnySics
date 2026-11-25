@@ -20,8 +20,8 @@ export function PresetGrid({ onLoad }: { onLoad: (scene: Scene, index: number) =
   const [open, setOpen] = useState(false);
   return <Popover open={open} onOpenChange={setOpen}>
     <Tooltip><TooltipTrigger asChild><PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label="Presets"><SquaresFour size={20} weight="regular" /></Button></PopoverTrigger></TooltipTrigger><TooltipContent>Presets</TooltipContent></Tooltip>
-    <PopoverContent align="end" className="w-[404px] rounded-[8px] border-hairline bg-panel p-3 shadow-lg">
-      <div className="grid grid-cols-3 gap-2">{presets.map((scene, index) => <Button key={index} variant="outline" className="h-[80px] w-[120px] overflow-hidden p-0" aria-label={`Preset ${index + 1}`} onClick={() => { onLoad(scene, index + 1); setOpen(false); }}><SceneSketch scene={scene} /></Button>)}</div>
+    <PopoverContent align="end" className="w-[528px] rounded-[8px] border-hairline bg-panel p-3 shadow-lg">
+      <div className="grid grid-cols-4 gap-2">{presets.map((scene, index) => <Button key={index} variant="outline" className="h-[80px] w-[120px] overflow-hidden p-0" aria-label={`Preset ${index + 1}`} onClick={() => { onLoad(scene, index + 1); setOpen(false); }}><SceneSketch scene={scene} /></Button>)}</div>
     </PopoverContent>
   </Popover>;
 }

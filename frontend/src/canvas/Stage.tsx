@@ -9,12 +9,12 @@ import { handleCanvasKey } from "./keyboard";
 import { useStageCamera } from "./camera";
 import { SceneDrawing } from "./SceneDrawing";
 import { BuildLayer } from "./BuildLayer";
-import { BuildFeedback, BuildScrubbers, CanvasElementButtons } from "./BuildOverlay";
+import { BuildFeedback, BuildScrubbers, CanvasElementButtons, SpringAnnouncer } from "./BuildOverlay";
 import { useBuildState } from "./useBuildState";
 import { HistoryControls } from "./HistoryControls";
 import { ExerciseCanvasLayer, ExerciseLayer } from "../exercise/ExerciseLayer";
 import { useExerciseState } from "../exercise/useExerciseState";
-import { setPlayfieldBottom } from "../analyze/displacement";
+import { ACTION_BAND } from "../analyze/timeline";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
 import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/AnalyzeOverlay";
 import { useAnalyzeScene } from "../analyze/useAnalyzeScene";
@@ -24,8 +24,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   const scene = useSceneStore((state) => state.scene), mode = useSceneStore((state) => state.mode);
   const tokens = useThemeTokens();
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const transform = useStageCamera(scene, size);
-  setPlayfieldBottom(size.height ? transform.screenToWorld(0, size.height).y - 16 / transform.scale : 680);
+  const transform = useStageCamera(scene, size, mode === "analyze" ? ACTION_BAND : 0);
   const analyze = useAnalyzeScene({ scene, mode, transform, size });
   const exercise = useExerciseState({ scene, mode, hostRef });
   const build = useBuildState({
@@ -62,8 +61,11 @@ export function Stage({ children }: { children?: ReactNode }) {
     {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default" }}>
       <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={build.selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <BuildLayer
         build={build} scene={scene} motionScene={mode === "analyze" && analyze.moving ? analyze.analysisScene : scene} mode={mode} tokens={tokens} transform={transform} size={size}
+        // The spring's x readout: an open force ring hides it, and in Analyze it shows until the Analyze layer mounts and
+        // places its own (the same condition as `analyzeLayer` below), so no frame shows two values or none.
+        springReadout={mode === "build" || mode === "exercise" && !exercise.ringBodyId || mode === "analyze" && !(playback.answer?.supported && playback.elapsed > 0)}
         analyzePush={playback.answer?.supported && playback.elapsed > 0 ? false : playback.status === "unsupported" ? "pulse" : "show"}
-        analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
+        analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} time={analyze.t} travel={analyze.travel} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
         exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} />}
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
@@ -75,7 +77,8 @@ export function Stage({ children }: { children?: ReactNode }) {
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />
-    <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} />
+    <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} />
+    {mode === "build" && <SpringAnnouncer scene={scene} />}
     </div>
   </div>;
 }

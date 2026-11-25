@@ -5,11 +5,11 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
 import { beginGesture, cancelGesture, endGesture } from "../scene/history";
-import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget } from "../scene/geometry";
-import { validate } from "../scene/validate";
+import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget, springClamp, springGeometry } from "../scene/geometry";
+import { issue as makeIssue, validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
-import { createPlacement, toolIssue } from "./placement";
+import { canPush, canSpring, createPlacement, createSpring, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 import type { StageTransform } from "./camera";
 import { newId } from "../scene/id";
@@ -17,13 +17,14 @@ import { newId } from "../scene/id";
 type Issue = { code: string; message: string; elementId?: string };
 
 const id = newId;
-function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces].map(({ id: elementId }) => elementId); }
+function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces, ...scene.springs].map(({ id: elementId }) => elementId); }
 function poseCenter(scene: Scene, elementId: string | null) {
   const body = scene.bodies.find((item) => item.id === elementId); if (body) return bodyPose(scene, body);
   const surface = scene.surfaces.find((item) => item.id === elementId); if (surface) return { x: surface.x + 80, y: surface.y - 40 };
   const pulley = scene.pulleys.find((item) => item.id === elementId); if (pulley) return pulley;
   const force = scene.appliedForces.find((item) => item.id === elementId); if (force) { const body = scene.bodies.find((item) => item.id === force.bodyId); if (body) return bodyPose(scene, body); }
   const rope = scene.ropes.find((item) => item.id === elementId); if (rope) { const pulley = scene.pulleys.find((item) => item.id === rope.pulleyId); if (pulley) return { x: pulley.x + pulleyRadius(scene, pulley), y: pulley.y }; }
+  const spring = scene.springs.find((item) => item.id === elementId), layout = spring && springGeometry(scene, spring); if (layout) return { x: (layout.post.x + layout.face.x) / 2, y: (layout.post.y + layout.face.y) / 2 };
   const bounds = sceneBounds(scene);
   return { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY };
 }
@@ -78,8 +79,23 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const clickBody = (body: Body) => {
     if (onBodyClick) { onBodyClick(body); return; }
     if (tool === "rope") { acceptRopePick({ kind: "body", id: body.id }); return; }
+    if (tool === "spring") {
+      const store = useSceneStore.getState(), spring = canSpring(store.scene, body) && createSpring(store.scene, body);
+      if (!spring) { setLiveIssue(toolIssue(store.scene, "spring") ?? makeIssue("spring_unknown_ref")); return; }
+      store.add("spring", spring); setLiveIssue(null); return;
+    }
     if (tool === "applied") return;
     useSceneStore.getState().select(body.id);
+  };
+  /**
+   * A block's hidden button with a pick tool armed: what a pointer click does (a spring or a rope pick), and for the
+   * push the same 10 N at 0° a tap without a drag gives; a block it cannot take says why on the status line.
+   */
+  const pickBody = (body: Body) => {
+    if (tool !== "applied") { clickBody(body); return; }
+    const store = useSceneStore.getState();
+    if (!canPush(store.scene, body)) { setLiveIssue(toolIssue(store.scene, "applied") ?? makeIssue("unknown_surface")); return; }
+    store.add("appliedForce", { id: id("f"), bodyId: body.id, magnitude: 10, angleDeg: 0 }); setLiveIssue(null);
   };
   const clickPulley = (pulley: Pulley) => {
     if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
@@ -109,7 +125,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
 
   const onStageDown = (event: Konva.KonvaEventObject<MouseEvent>) => {
     const point = worldPointer();
-    if (mode === "build" && tool && tool !== "rope" && tool !== "applied") { place(point); return; }
+    if (mode === "build" && tool && tool !== "rope" && tool !== "spring" && tool !== "applied") { place(point); return; }
     if (event.target !== event.target.getStage()) { onElementDown?.(); return; }
     setLiveIssue(null);
     useSceneStore.getState().select(null);
@@ -156,7 +172,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const store = useSceneStore.getState();
     const surface = store.scene.surfaces.find((surface) => surface.id === body.surfaceId);
     const snap = surface && nearestSurface({ ...store.scene, surfaces: [surface] }, { x, y });
-    store.update(body.id, snap ? { s: snap.s } : { x, y });
+    store.update(body.id, snap ? { s: springClamp(store.scene, body, snap.s) } : { x, y });
   };
   const finishBodyDrag = (body: Body, x: number, y: number) => {
     moveBody(body, x, y);
@@ -178,7 +194,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   }, [scene, liveIssue]);
 
   return {
-    tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
+    pickBody, tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
     issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
   };
 }

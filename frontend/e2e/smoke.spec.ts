@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "="]);
-const allowedUnits = new Set(["kg", "N", "m/s²", "°"]);
+const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
+const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -42,6 +42,80 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await expect(page.locator("[data-feedback]")).toBeVisible();
   await assertTextCensus(page);
 
+  // Time scrubber: dragging the thumb to the middle pauses at t, the v label reads a·t, and both graph cursors follow.
+  const slider = page.getByRole("slider", { name: "Time" });
+  await expect(slider).toBeVisible();
+  const end = Number(await slider.getAttribute("aria-valuemax"));
+  expect(end).toBeGreaterThan(0);
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBeCloseTo(end, 2); // playback carried the thumb to the end
+  const rail = await slider.evaluate((element) => { const track = element.parentElement!.getBoundingClientRect(), thumb = element.getBoundingClientRect(); return { left: track.left + thumb.width / 2, right: track.right - thumb.width / 2, y: track.top + track.height / 2, x: thumb.left + thumb.width / 2 }; });
+  await page.mouse.move(rail.x, rail.y);
+  await page.mouse.down();
+  await page.mouse.move((rail.left + rail.right) / 2, rail.y, { steps: 8 });
+  await page.mouse.up();
+  const t = Number(await slider.getAttribute("aria-valuenow"));
+  expect(t).toBeCloseTo(end / 2, 1);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^t = [\d.]+ s, x = [\d.]+ m, v = [\d.]+ m\/s$/);
+  const a = Number((await page.getByRole("status", { name: "Analysis result" }).innerText()).match(/a\s+([\d.]+)/)![1]);
+  const speeds = await page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva.stages[0].find("Text").map((node) => node.text()).filter((text) => text.startsWith("v = ")));
+  expect(speeds).toHaveLength(2); // both linked bodies
+  for (const speed of speeds) expect(Math.abs(Number(speed.split(" ")[2]) - a * t)).toBeLessThan(0.02);
+  const cursors = await page.locator(".analyze-graphs circle[r='4.5']").evaluateAll((circles) => circles.map((circle) => circle.getAttribute("cx")));
+  expect(cursors).toHaveLength(2);
+  expect(cursors[0]).toBe(cursors[1]);
+  // Dragging on a plot scrubs the same t.
+  const card = (await page.locator(".analyze-graphs").boundingBox())!;
+  await page.mouse.move(card.x + card.width - 30, card.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 50, card.y + 60, { steps: 6 });
+  await page.mouse.up();
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBeLessThan(t);
+  await slider.focus();
+  await page.keyboard.press("End");
+  await expect(slider).toHaveAttribute("aria-valuenow", String(end));
+  await assertTextCensus(page);
+
+  // After a resize the run follows the new layout: the last step of the track still moves the bodies.
+  const blocks = () => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { width: () => number; height: () => number; dash: () => number[] | undefined; getClientRect: () => { x: number; y: number } }[] }[] } }).Konva.stages[0].find("Rect")
+    .filter((rect) => rect.width() === 56 && rect.height() === 56 && !rect.dash()?.length).map((rect) => rect.getClientRect()));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.waitForTimeout(800);
+  await slider.focus();
+  await page.keyboard.press("End");
+  const last = await blocks();
+  await page.keyboard.press("ArrowLeft");
+  const previous = await blocks();
+  expect(last.some((rect, index) => Math.hypot(rect.x - previous[index].x, rect.y - previous[index].y) > 0.5)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(600);
+
+  // Held part way, the primary action plays on; at the end it replays.
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await slider.focus();
+  await page.keyboard.press("End");
+  // A resize during playback: the run follows the new layout and ends with the thumb at the end of the new track.
+  await page.getByRole("button", { name: "Replay" }).click();
+  await page.waitForTimeout(1300);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.getByRole("button", { name: "Replay" }).waitFor({ timeout: 5000 });
+  await expect(slider).toHaveAttribute("aria-valuenow", (await slider.getAttribute("aria-valuemax"))!);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(500);
+
+  // Reduced motion switched on mid-run holds the answer; Play then steps to the next equal-time instant, without animating.
+  await page.getByRole("button", { name: "Replay" }).click();
+  await page.waitForTimeout(1300);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await expect(play).toBeVisible();
+  const held = Number(await slider.getAttribute("aria-valuenow")), runEnd = Number(await slider.getAttribute("aria-valuemax"));
+  await page.waitForTimeout(300);
+  expect(Number(await slider.getAttribute("aria-valuenow"))).toBe(held);
+  await play.click();
+  const instants = Array.from({ length: 8 }, (_, step) => Math.round((step + 1) / 8 * runEnd * 100) / 100);
+  await expect(slider).toHaveAttribute("aria-valuenow", String(instants.find((instant) => instant > held + 1e-9) ?? runEnd));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
   await page.getByRole("radio", { name: "Exercise" }).click();
   const blockA = page.getByRole("button", { name: "Block A" });
   await blockA.focus();
@@ -53,4 +127,76 @@ test("key gate, analyze, and exercise smoke", async ({ page, request }) => {
   await assertTextCensus(page);
 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
+});
+
+test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 7" }).click();
+  // Build: the spring's own scrubber sets k, and the stretch reads x by its tick.
+  await page.locator('.canvas-element-button[aria-label^="Spring,"]').focus();
+  await expect(page.getByRole("button", { name: "Spring constant in newtons per metre" })).toContainText("10");
+  await expect(page.getByLabel("Massless")).toHaveCount(1);
+  await assertTextCensus(page);
+
+  // Exercise: the ring always offers Fs; a spring force drawn the wrong way is flagged.
+  await page.getByRole("radio", { name: "Exercise" }).click();
+  const block = page.getByRole("button", { name: "Block A" });
+  await block.focus();
+  await block.press("Enter");
+  await expect(page.locator("[data-force-ring] button")).toHaveCount(8);
+  await page.getByRole("button", { name: "Spring force" }).click();
+  await page.locator('button[title="Spring"]').click();
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("button", { name: /^Flag: Spring force/ })).toHaveCount(1);
+  await assertTextCensus(page);
+
+  // Analyze: the block swings and comes to rest; the time track ends with it still.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  const time = page.getByRole("slider", { name: "Time" });
+  await expect(time).toHaveAttribute("aria-valuemax", "4.97");
+  await time.focus();
+  await page.keyboard.press("End");
+  await expect(time).toHaveAttribute("aria-valuetext", /v = -?0\.00 m\/s/);
+  await assertTextCensus(page);
+
+  // Held at rest on the incline: nothing moves, so there is no time track.
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 8" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await expect(page.getByRole("button", { name: "Replay" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Time" })).toHaveCount(0);
+});
+
+test("keyboard only: attach a spring, hear its stretch, undo it", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 6" }).click();
+  await page.keyboard.press("Escape");
+  // Arm the spring tool from the rail, then Tab to the block's button: no pointer from here on.
+  await page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const block = page.getByRole("button", { name: "Block A" });
+  for (let step = 0; step < 40 && !(await block.evaluate((element) => element === document.activeElement)); step++) await page.keyboard.press("Tab");
+  await expect(block).toBeFocused();
+  // Focus shows the same dashed preview the pointer's hover shows.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { isVisible: () => boolean; points: () => number[]; dash: () => number[] | undefined }[] }[] } }).Konva.stages.some((stage) => stage.find("Line").some((line) => line.isVisible() && line.points().length >= 20 && (line.dash()?.length ?? 0) > 0)))).toBe(true);
+  await page.keyboard.press("Enter");
+  const spring = page.locator('.canvas-element-button[aria-label^="Spring, k 10 N/m"]');
+  await expect(spring).toHaveAttribute("aria-label", "Spring, k 10 N/m, x = 0.00 m");
+  await expect(block).toHaveAccessibleDescription("Spring, k 10 N/m, x = 0.00 m");
+  // A nudge stretches it, and the polite region says the new x.
+  await block.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("[data-spring-state]")).toHaveText(/^x = 0\.\d\d m$/);
+  // Undo twice (the nudge, then the spring) by keyboard.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(spring).toHaveCount(0);
 });

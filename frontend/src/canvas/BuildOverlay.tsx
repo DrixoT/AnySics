@@ -2,9 +2,11 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { elementBounds, pulleyRadius, ropePath, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, elementBounds, signed, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { useHistory } from "../scene/history";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import "./build.css";
@@ -20,18 +22,23 @@ type Point = { x: number; y: number };
 export type ClusterAvoid = { normal: Point; segments: Segment[]; rects: LabelRect[] };
 
 /** For a block on a surface (screen px): the surface's outward normal, plus the ropes, slopes, pulleys and blocks the cluster must clear. */
-export function clusterAvoid(scene: Scene, bodyId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
+  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
   const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!body || !surface) return undefined;
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
   const box = (id: string) => { const b = elementBounds(scene, id)!, min = toScreen(b.minX, b.minY), max = toScreen(b.maxX, b.maxY); return { x: min.x, y: min.y, width: max.x - min.x, height: max.y - min.y }; };
+  const dimensions = scene.springs.flatMap((spring) => { const layout = springGeometry(scene, spring); return layout ? [springDimension(layout)] : []; });
   return {
     normal: surfaceNormal(surface),
     segments: [
       ...scene.ropes.flatMap((rope) => { const path = ropePath(scene, rope); return Array.from({ length: Math.max(0, path.length / 2 - 1) }, (_, i) => segment({ x: path[i * 2], y: path[i * 2 + 1] }, { x: path[i * 2 + 2], y: path[i * 2 + 3] })); }),
       ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
+      // A spring's x dimension line.
+      ...dimensions.map((dim) => segment(dim.from, dim.to)),
     ],
-    rects: [...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)),
+    rects: [...[...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
   };
 }
 
@@ -78,6 +85,12 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       const path = ropePath(scene, rope), index = Math.max(0, Math.floor(path.length / 4)), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
     })}
+    {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
+      // Just clear of the coil on the side away from the surface, as the rope's chip clears the rope.
+      const layout = springGeometry(scene, spring); if (!layout) return null;
+      const lift = SPRING_WIDTH + 4, point = transform.worldToScreen((layout.post.x + layout.face.x) / 2 + layout.normal.x * lift, (layout.post.y + layout.face.y) / 2 + layout.normal.y * lift);
+      return <span key={`ideal-${spring.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y, transform: "translate(-50%, -100%)" }}>m 0 kg</span>;
+    })}
   </>;
 }
 
@@ -86,18 +99,64 @@ export function BuildFeedback({ build, mode, size }: { build: BuildState; mode: 
   return <Feedback issue={mode === "build" ? build.issue : null} anchor={{ x: build.screenAnchor.x + 18, y: build.screenAnchor.y - 34 }} canvas={size} />;
 }
 
-/** Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is listed too. */
-export function CanvasElementButtons({ scene, mode, studentForces, openRing }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void }) {
+/** A spring's state as the screen reader hears it: `Spring, k 10 N/m, x = 1.00 m`. */
+export function springSpeech(scene: Scene, spring: Scene["springs"][number]) {
+  const layout = springGeometry(scene, spring);
+  return `Spring, k ${spring.k.toFixed(0)} N/m${layout ? `, x = ${signed(layout.x)} m` : ""}`;
+}
+
+const PICK_TOOLS = ["spring", "rope", "applied"];
+
+/**
+ * Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is
+ * listed too. With a pick tool armed in build (spring, rope, push) a block or pulley button picks it as a click would,
+ * and focusing it shows the same preview as the pointer's hover. A spring's button carries its k and x, and its block's
+ * button is described by the same words.
+ */
+export function CanvasElementButtons({ scene, mode, studentForces, openRing, build }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState }) {
+  const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
+  const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
-    ...scene.bodies.map((item) => ({ id: item.id, label: `Block ${item.label}` })),
+    ...scene.bodies.map((item) => ({ id: item.id, label: `Block ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` })),
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: "Rope" })),
+    ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
-  ];
+  ] as { id: string; label: string; describedBy?: string }[];
+  const pick = (id: string) => {
+    const body = scene.bodies.find((item) => item.id === id), pulley = scene.pulleys.find((item) => item.id === id);
+    if (body) build!.pickBody(body); else if (pulley) build!.clickPulley(pulley);
+  };
   return <div className="sr-only">
-    {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} onFocus={() => useSceneStore.getState().select(item.id)} onClick={() => { if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
+    {scene.springs.map((spring) => <span key={spring.id} id={`spring-state-${spring.id}`} hidden>{springSpeech(scene, spring)}</span>)}
+    {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} aria-describedby={item.describedBy}
+      onFocus={() => { if (picking) build!.setHoverId(item.id); else useSceneStore.getState().select(item.id); }} onBlur={() => { if (picking) build!.setHoverId(null); }}
+      onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else useSceneStore.getState().select(item.id); }} />)}
     {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°`} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
   </div>;
+}
+
+/**
+ * One polite live region for a spring's state: after a nudge, or once a drag or scrub ends, it says the new `x` (or
+ * `k` when that changed), the last value only. Not a status line, so the one feedback line stays the only one.
+ */
+export function SpringAnnouncer({ scene }: { scene: Scene }) {
+  const gesture = useHistory((state) => state.gesture), last = useRef<Record<string, { k: number; x: string }>>({});
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (gesture) return;
+    const next: typeof last.current = {};
+    let said = "";
+    for (const spring of scene.springs) {
+      const layout = springGeometry(scene, spring), x = layout ? signed(layout.x) : "", before = last.current[spring.id];
+      next[spring.id] = { k: spring.k, x };
+      if (before && before.k !== spring.k) said = `k ${spring.k.toFixed(0)} N/m`;
+      else if (before && before.x !== x) said = `x = ${x} m`;
+    }
+    last.current = next;
+    if (said) setText(said);
+  }, [scene, gesture]);
+  return <div aria-live="polite" data-spring-state className="sr-only">{text}</div>;
 }

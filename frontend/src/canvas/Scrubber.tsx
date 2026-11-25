@@ -3,11 +3,11 @@ import type { CSSProperties } from "react";
 import { useSceneStore } from "../scene/store";
 import { beginGesture, cancelGesture, endGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "g";
+type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "k" | "g";
 const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
   mass: { symbol: "m", unit: "kg", label: "Mass in kilograms", tip: "Mass", step: .1, min: .1, max: 1000, digits: 1 }, angle: { symbol: "θ", unit: "°", label: "Angle in degrees", tip: "Angle", step: 1, min: 0, max: 75, digits: 0 },
   muS: { symbol: "μs", unit: "", label: "Static friction", tip: "Static", step: .01, min: 0, max: 1.5, digits: 2 }, muK: { symbol: "μk", unit: "", label: "Kinetic friction", tip: "Kinetic", step: .01, min: 0, max: 1.5, digits: 2 },
-  force: { symbol: "F", unit: "N", label: "Force in newtons", tip: "Force", step: .5, min: 0, max: 1000, digits: 1 }, g: { symbol: "g", unit: "m/s²", label: "Gravity", tip: "Gravity", step: .1, min: 0, max: 100, digits: 1 },
+  force: { symbol: "F", unit: "N", label: "Force in newtons", tip: "Force", step: .5, min: 0, max: 1000, digits: 1 }, k: { symbol: "k", unit: "N/m", label: "Spring constant in newtons per metre", tip: "Stiffness", step: 1, min: 1, max: 2000, digits: 0 }, g: { symbol: "g", unit: "m/s²", label: "Gravity", tip: "Gravity", step: .1, min: 0, max: 100, digits: 1 },
 };
 export function Scrubber({ kind, id, value, style, onCommit, open = false, editable = true }: { kind: Kind; id?: string; value: number; style: CSSProperties; onCommit?: (value: number) => void; open?: boolean; editable?: boolean }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value.toFixed(spec[kind].digits));
@@ -46,8 +46,10 @@ export function Scrubber({ kind, id, value, style, onCommit, open = false, edita
 }
 export function scrubberSpecs(scene: Scene, id: string | null) {
   const body = scene.bodies.find((item) => item.id === id), surface = scene.surfaces.find((item) => item.id === id), force = scene.appliedForces.find((item) => item.id === id);
+  const spring = scene.springs.find((item) => item.id === id);
   if (body) return [{ kind: "mass" as const, id, value: body.mass }];
   if (surface) return [{ kind: "angle" as const, id, value: surface.angleDeg }, { kind: "muS" as const, id, value: surface.muS }, { kind: "muK" as const, id, value: surface.muK }];
   if (force) return [{ kind: "force" as const, id, value: force.magnitude }];
+  if (spring) return [{ kind: "k" as const, id, value: spring.k }];
   return [];
 }

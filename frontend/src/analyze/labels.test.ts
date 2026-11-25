@@ -72,6 +72,18 @@ describe("analyze label placement", () => {
       for (const body of scene.bodies) expect(rectDistance(label, bodyBox(scene, body))).toBeGreaterThanOrEqual(LABEL_CLEARANCE);
     }
   });
+
+  it("keeps preset 4 force labels within 32 screen px of their tips and 16 screen px from the gauge", () => {
+    const origin = presets[3], forces = answer(["b1", "b2"]), scale = 0.6;
+    const gaugeKeepOut = { x: 340, y: 405, width: 280, height: 76 };
+    const end = endSceneForAnswer(origin, forces, scale), labels = layoutAnalyzeLabels(end, forces, scale, [gaugeKeepOut]);
+    const arrows = aiForceSegments(end, forces, scale);
+    for (const label of labels.filter(({ kind }) => kind === "force" || kind === "tension")) {
+      const tip = arrows.filter(({ force }) => force.bodyId === label.bodyId).map(({ end: point }) => point).sort((a, b) => rectDistance(label, { ...a, width: 0, height: 0 }) - rectDistance(label, { ...b, width: 0, height: 0 }))[0];
+      expect(rectDistance(label, { ...tip, width: 0, height: 0 }) * scale).toBeLessThanOrEqual(32);
+      expect(rectDistance(label, gaugeKeepOut)).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe("gauge and hint placement", () => {

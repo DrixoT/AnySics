@@ -59,12 +59,22 @@ def break_rule(code: str, scene: dict) -> None:
         scene["bodies"][0]["surfaceId"] = "missing"
     elif code == "force_unknown_body":
         scene["appliedForces"].append({"id": "f1", "bodyId": "missing", "magnitude": 1, "angleDeg": 0})
+    elif code == "too_many_springs":
+        scene["springs"] = [
+            {"id": "k1", "bodyId": "b1", "end": 0, "k": 1, "rest": 1},
+            {"id": "k2", "bodyId": "b1", "end": 1, "k": 1, "rest": 1},
+        ]
+    elif code == "spring_unknown_ref":
+        scene["springs"] = [{"id": "k1", "bodyId": "missing", "end": 0, "k": 1, "rest": 1}]
+    elif code == "spring_k":
+        scene["springs"] = [{"id": "k1", "bodyId": "b1", "end": 0, "k": 0, "rest": 1}]
 
 
 RULES = [
     "too_many_bodies", "too_many_ropes", "too_many_pulleys", "too_many_forces",
     "hanging_without_rope", "rope_same_body", "rope_unknown_ref", "body_two_ropes",
     "angle_range", "mass_positive", "friction_order", "unknown_surface", "force_unknown_body",
+    "too_many_springs", "spring_unknown_ref", "spring_k",
 ]
 
 
@@ -89,10 +99,26 @@ def test_structurally_invalid_payload_raises_validation_error() -> None:
         Scene.model_validate(payload)
 
 
+def test_spring_with_negative_natural_length_is_rejected() -> None:
+    payload = clean_scene()
+    payload["springs"] = [{"id": "k1", "bodyId": "b1", "end": 0, "k": 1, "rest": -1}]
+    with pytest.raises(ValidationError):
+        Scene.model_validate(payload)
+
+
 def test_scene_defaults() -> None:
     scene = Scene.model_validate({"surfaces": [], "bodies": [], "pulleys": [], "ropes": [], "appliedForces": []})
-    assert scene.version == 1
+    assert scene.version == 2
     assert scene.g == 9.8
+    assert scene.springs == []
+
+
+def test_version_one_scene_without_springs_still_validates():
+    data = clean_scene()
+    data.pop("springs", None)
+    scene = Scene.model_validate(data)
+    assert scene.version == 1
+    assert scene.springs == []
 
 
 def test_rope_between_two_surface_blocks_needs_a_hanging_block():

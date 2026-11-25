@@ -1,7 +1,11 @@
-import type { Body, Pulley, Rope, Scene, Surface } from "./types";
+import type { Body, Pulley, Rope, Scene, Spring, Surface } from "./types";
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
 export const BODY_SIZE = 56;
+/** World units per metre: spring stretch is read in it, and Analyze moves bodies by it. */
+export const PX_PER_METRE = 40;
+/** The shortest a spring is drawn or squeezed to, in world units (its two leads and a tight coil). */
+export const SPRING_MIN = 24;
 export const surfaceEnd = (surface: Surface) => ({
   x: surface.x + surface.length * Math.cos(radians(surface.angleDeg)),
   y: surface.y - surface.length * Math.sin(radians(surface.angleDeg)),
@@ -46,11 +50,75 @@ export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; 
   const surface = scene.surfaces.find((surface) => surface.id === body.surfaceId);
   if (surface) {
     const snap = nearestSurface({ ...scene, surfaces: [surface] }, point)!;
-    return bodyPose(scene, { ...body, s: snap.s });
+    return bodyPose(scene, { ...body, s: springClamp(scene, body, snap.s) });
   }
   const tied = scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
   return tied ? bodyPose(scene, { ...body, y: point.y }) : { ...point, rotationDeg: 0 };
 }
+/**
+ * A spring's layout on its block's surface: the post on the surface line at `end`, `along` pointing from the post
+ * toward the block, the spring axis at the block's centre height, its length to the block's near face (world units),
+ * the natural-length tick on the surface line, and the signed stretch `x` in metres (positive stretched).
+ */
+export function springGeometry(scene: Scene, spring: Spring) {
+  const body = scene.bodies.find(({ id }) => id === spring.bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!body || !surface) return null;
+  const slope = slopeUnit(surface), sign = spring.end === 0 ? 1 : -1, along = { x: slope.x * sign, y: slope.y * sign };
+  const normal = surfaceNormal(surface), base = pointOnSurface(surface, spring.end), lift = BODY_SIZE / 2;
+  const length = Math.abs(body.s - spring.end) * surface.length - BODY_SIZE / 2, rest = spring.rest * PX_PER_METRE;
+  const post = { x: base.x + normal.x * lift, y: base.y + normal.y * lift };
+  return {
+    body, surface, along, normal, base, post, length, sign,
+    face: { x: post.x + along.x * length, y: post.y + along.y * length },
+    tick: { x: base.x + along.x * rest, y: base.y + along.y * rest },
+    x: length / PX_PER_METRE - spring.rest,
+  };
+}
+
+/** Half-coils in a drawn spring and their half-width (world units): the zigzag stretches, it never adds coils. */
+export const SPRING_COILS = 8, SPRING_WIDTH = 9, SPRING_LEAD = 6;
+
+/** The spring as a flat point list, post to block face: a short lead, the zigzag, a short lead. */
+export function springPoints(layout: NonNullable<ReturnType<typeof springGeometry>>) {
+  const { post, along, normal } = layout, length = Math.max(SPRING_MIN, layout.length), coil = (length - 2 * SPRING_LEAD) / SPRING_COILS;
+  const at = (distance: number, side = 0) => [post.x + along.x * distance + normal.x * side, post.y + along.y * distance + normal.y * side];
+  const zig = Array.from({ length: SPRING_COILS }, (_, index) => at(SPRING_LEAD + coil * (index + .5), index % 2 ? -SPRING_WIDTH : SPRING_WIDTH)).flat();
+  return [...at(0), ...at(SPRING_LEAD), ...zig, ...at(length - SPRING_LEAD), ...at(length)];
+}
+
+/** Height of the `x` dimension line above the surface line: clear of the block (56) and the spring's post. */
+export const DIMENSION_LIFT = BODY_SIZE + 28;
+
+/**
+ * The textbook dimension for `x`: a line at DIMENSION_LIFT from the natural length to the block's attachment face (on
+ * the compressed side when x < 0), its two end ticks, a dashed extension down to the natural-length tick, a short one
+ * up from the block's top corner, and where its value sits, centred on the span. At x = 0 there is no span.
+ */
+export function springDimension(layout: NonNullable<ReturnType<typeof springGeometry>>) {
+  const { base, along, normal, tick } = layout, at = (distance: number, height: number) => ({ x: base.x + along.x * distance + normal.x * height, y: base.y + along.y * distance + normal.y * height });
+  const rest = (tick.x - base.x) * along.x + (tick.y - base.y) * along.y, face = layout.length, lift = DIMENSION_LIFT;
+  const end = (distance: number) => [at(distance, lift - 5), at(distance, lift + 5)] as const;
+  return {
+    from: at(rest, lift), to: at(face, lift), span: Math.abs(face - rest) > 1, ends: [end(rest), end(face)],
+    restExtension: [at(rest, 10), at(rest, lift + 5)] as const, faceExtension: [at(face, BODY_SIZE + 4), at(face, lift + 5)] as const,
+    value: at((rest + face) / 2, lift + 15),
+  };
+}
+
+/** `s` kept where the block's spring (if any) is at least SPRING_MIN long. */
+export function springClamp(scene: Scene, body: Body, s: number) {
+  const spring = scene.springs.find(({ bodyId }) => bodyId === body.id), surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!spring || !surface) return s;
+  const reach = (BODY_SIZE / 2 + SPRING_MIN) / surface.length;
+  return spring.end === 0 ? Math.max(s, Math.min(1, reach)) : Math.min(s, Math.max(0, 1 - reach));
+}
+
+/** Textbook reading of a signed value: two decimals, and never `-0.00`. */
+export function signed(value: number, digits = 2) {
+  const text = value.toFixed(digits);
+  return Number(text) === 0 ? (0).toFixed(digits) : text;
+}
+
 export function pulleyRadius(scene: Scene, pulley: Pulley) {
   const rope = scene.ropes.find((item) => item.pulleyId === pulley.id);
   return rope && [rope.fromBodyId, rope.toBodyId].every((id) => scene.bodies.find((body) => body.id === id)?.surfaceId === null) ? 32 : 20;
@@ -130,6 +198,10 @@ export function sceneBounds(scene: Scene) {
   }
   for (const pulley of scene.pulleys) { const radius = pulleyRadius(scene, pulley); add(pulley.x - radius, pulley.y - radius); add(pulley.x + radius, pulley.y + radius); }
   for (const rope of scene.ropes) { const path = ropePath(scene, rope); for (let i = 0; i + 1 < path.length; i += 2) add(path[i], path[i + 1]); }
+  for (const spring of scene.springs) {
+    const layout = springGeometry(scene, spring); if (!layout) continue;
+    add(layout.base.x, layout.base.y); add(layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE); add(layout.tick.x, layout.tick.y);
+  }
   for (const force of scene.appliedForces) {
     const body = scene.bodies.find((item) => item.id === force.bodyId); if (!body) continue;
     const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6)), angle = -radians(force.angleDeg);
@@ -151,6 +223,9 @@ export function elementBounds(scene: Scene, id: string) {
   if (pulley) { const radius = pulleyRadius(scene, pulley); return { minX: pulley.x - radius, maxX: pulley.x + radius, minY: pulley.y - radius - 16, maxY: pulley.y + radius }; }
   const rope = scene.ropes.find((rope) => rope.id === id);
   let points = rope ? ropePath(scene, rope) : [];
+  const spring = scene.springs.find((spring) => spring.id === id), springLayout = spring && springGeometry(scene, spring);
+  // A spring reaches up to its x dimension and value, so what is placed beside it (its k chip) clears them.
+  if (springLayout) { const value = springDimension(springLayout).value, top = { x: value.x + springLayout.normal.x * 12, y: value.y + springLayout.normal.y * 12 }; points = [springLayout.base.x, springLayout.base.y, springLayout.base.x + springLayout.normal.x * BODY_SIZE, springLayout.base.y + springLayout.normal.y * BODY_SIZE, springLayout.face.x, springLayout.face.y, springLayout.tick.x, springLayout.tick.y, top.x, top.y]; }
   const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
   if (force && forceBody) {
     const pose = bodyPose(scene, forceBody), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6));

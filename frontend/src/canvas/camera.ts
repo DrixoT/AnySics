@@ -2,11 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSceneStore } from "../scene/store";
 import { useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-import { sceneBounds } from "../scene/geometry";
+import { BODY_SIZE, sceneBounds } from "../scene/geometry";
 import { easeOutExpo } from "../analyze/animate";
+import { FALL_ROOM } from "../analyze/displacement";
 
 const WORLD_W = 1100, WORLD_H = 640;
-export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number } };
+export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number }; target?: StageTransform };
 type CameraFrame = Pick<StageTransform, "scale" | "offsetX" | "offsetY">;
 type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
@@ -17,8 +18,11 @@ export function easeCamera(from: CameraFrame, to: CameraFrame, progress: number,
   return { scale, offsetX, offsetY, worldToScreen: (x, y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x, y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) };
 }
 
-/** The frame grows within a scene epoch, holds during gestures, and eases between fits. */
-export function useStageCamera(scene: Scene, size: { width: number; height: number }): StageTransform {
+/**
+ * The frame grows within a scene epoch, holds during gestures, and eases between fits. In Analyze it leaves
+ * `reserveBottom` screen px free under the scene for the action row, and room under each hanging block to fall into.
+ */
+export function useStageCamera(scene: Scene, size: { width: number; height: number }, reserveBottom = 0): StageTransform {
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch), frameRef = useRef<{ epoch: number; box: Box } | null>(null);
   const gesture = useHistory((state) => state.gesture);
   const frame = useMemo(() => {
@@ -31,12 +35,14 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     frameRef.current = { epoch: sceneEpoch, box };
     return box;
   }, [scene, sceneEpoch, gesture]);
+  // Hanging blocks only (not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
+  const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter((body) => !body.surfaceId && scene.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === body.id || toBodyId === body.id)).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
   const target = useMemo(() => {
-    const width = frame.maxX - frame.minX, height = frame.maxY - frame.minY;
-    const scale = Math.min(1.6, size.width / width || 1, size.height / height || 1);
-    const offsetX = (size.width - width * scale) / 2 - frame.minX * scale, offsetY = (size.height - height * scale) / 2 - frame.minY * scale;
+    const maxY = Math.max(frame.maxY, fallBottom), width = frame.maxX - frame.minX, height = maxY - frame.minY, room = Math.max(0, size.height - reserveBottom);
+    const scale = Math.min(1.6, size.width / width || 1, room / height || 1);
+    const offsetX = (size.width - width * scale) / 2 - frame.minX * scale, offsetY = (room - height * scale) / 2 - frame.minY * scale;
     return { scale, offsetX, offsetY };
-  }, [size.width, size.height, frame.minX, frame.minY, frame.maxX, frame.maxY]);
+  }, [size.width, size.height, frame.minX, frame.minY, frame.maxX, frame.maxY, fallBottom, reserveBottom]);
   const [transform, setTransform] = useState(() => easeCamera(target, target, 1));
   const displayed = useRef(transform), initialized = useRef(false);
   useLayoutEffect(() => { displayed.current = transform; window.dispatchEvent(new Event("anysics-stage-transform")); }, [transform]);
@@ -67,5 +73,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     media.addEventListener("change", update);
     return () => { cancel?.(); media.removeEventListener("change", update); };
   }, [target, gesture, size.width, size.height]);
-  return transform;
+  // The frame the ease is heading for: layout that need not move with every eased frame is placed against it once.
+  const settled = useMemo(() => easeCamera(target, target, 1), [target]);
+  return useMemo(() => ({ ...transform, target: settled }), [transform, settled]);
 }

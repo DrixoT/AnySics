@@ -38,3 +38,12 @@ it("puts a sloped block's cluster on the side away from the slope, clear of the 
   // A hanging block has no surface, so it keeps the beside/above layout.
   expect(clusterAvoid(scene, scene.bodies.find(({ surfaceId }) => !surfaceId)!.id, (x, y) => ({ x, y }))).toBeUndefined();
 });
+
+it("keeps a selected spring's k chip and delete off the block it stretches, on both spring presets", () => {
+  for (const scene of [presets[6], presets[7]]) {
+    const spring = scene.springs[0], size = { width: 1280, height: 744 }, avoid = clusterAvoid(scene, spring.id, (x, y) => ({ x, y }))!;
+    const cluster = selectionCluster(elementBounds(scene, spring.id)!, size, 2, avoid), rect = { x: cluster.left, y: cluster.top, width: cluster.width, height: 92 };
+    const block = elementBounds(scene, spring.bodyId)!;
+    expect(overlaps(rect, { x: block.minX, y: block.minY, width: block.maxX - block.minX, height: block.maxY - block.minY })).toBe(false);
+  }
+});

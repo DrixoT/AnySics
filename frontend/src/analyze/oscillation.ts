@@ -1,0 +1,155 @@
+import { BODY_SIZE, PX_PER_METRE, signed, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
+import type { Scene } from "../scene/types";
+import type { Analysis, Force } from "./api";
+
+/** The longest a spring run plays, in seconds: a frictionless spring would swing forever. */
+export const SPRING_RUN_MAX = 6;
+
+/** One swing: from rest at `from` (metres up the slope from release) about `centre`, for `length` seconds (π/ω, or less where a limit stops it). */
+export type Swing = { start: number; from: number; centre: number; length: number };
+
+/**
+ * A released block on a spring, read from the AI's own answer: it sets off at the stated `a` in the stated direction,
+ * so the first half-swing is centred at q = a·m/k (`x_eq = x0 + a0·m/k`) with ω = √(k/m). Each later half-swing is
+ * centred so the AI's kinetic friction opposes it, which shrinks every swing by 2f/k, until the spring's pull at a
+ * turning point no longer beats the AI's μsN. A wrong `a` shows as a wrong centre. A swing that would carry the block
+ * past the surface's end or squeeze the spring below its shortest length ends the run where the block meets that limit.
+ * `q` is metres up the slope from the release; `direction` is +1 when the block sets off up the slope.
+ */
+export function springRun(scene: Scene, answer: Analysis) {
+  const motion = answer.motion[0], spring = motion && scene.springs.find(({ bodyId }) => bodyId === motion.bodyId);
+  const body = spring && scene.bodies.find(({ id }) => id === spring.bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
+  const layout = spring && springGeometry(scene, spring);
+  if (!answer.supported || answer.regime === "static" || !spring || !body || !surface || !layout || !(answer.acceleration > 0) || !(spring.k > 0) || !(body.mass > 0)) return null;
+  const k = spring.k, m = body.mass, omega = Math.sqrt(k / m), half = Math.PI / omega;
+  const angle = motion.directionDeg * Math.PI / 180, slope = slopeUnit(surface);
+  const direction = Math.cos(angle) * slope.x - Math.sin(angle) * slope.y >= 0 ? 1 : -1;
+  const kinetic = answer.forces.find((force) => force.bodyId === body.id && force.type === "friction")?.magnitude ?? 0;
+  const holds = Math.max(0, answer.maxStaticFriction);
+  // The pull along the slope at q, before friction, is drive0 - k·q; at release it must equal m·a + f in the travel direction.
+  const drive0 = direction * (m * answer.acceleration + kinetic);
+  // Where the block can go, in q: the surface's ends and the spring's shortest length.
+  const edge = BODY_SIZE / 2 / surface.length, toQ = (s: number) => (s - body.s) * surface.length / PX_PER_METRE;
+  const low = toQ(Math.max(edge, springClamp(scene, body, 0))), high = toQ(Math.min(1 - edge, springClamp(scene, body, 1)));
+  const swings: Swing[] = [];
+  let q = 0, heading = direction, t = 0, stopped = false, settled = false;
+  while (t < SPRING_RUN_MAX && swings.length < 64) {
+    const centre = (drive0 - heading * kinetic) / k, next = 2 * centre - q;
+    if ((next - q) * heading <= 1e-9) { settled = true; break; }
+    const limit = next > high ? high : next < low ? low : null;
+    if (limit !== null) {
+      // Stopped at the limit: the swing ends when cos(ω·τ) brings it there.
+      const length = Math.acos(Math.max(-1, Math.min(1, (limit - centre) / (q - centre)))) / omega;
+      swings.push({ start: t, from: q, centre, length });
+      q = limit; t += length; stopped = settled = true;
+      break;
+    }
+    swings.push({ start: t, from: q, centre, length: half });
+    q = next; t += half;
+    const pull = drive0 - k * q;
+    if (Math.abs(pull) <= holds + 1e-9) { settled = true; break; }
+    heading = pull > 0 ? 1 : -1;
+  }
+  return { body, spring, surface, direction, omega, half, swings, rest: q, stopped, settled, duration: Math.min(SPRING_RUN_MAX, t), k, m, kinetic, holds, drive0, x0: layout.x, sign: layout.sign, theta: surface.angleDeg };
+}
+
+export type SpringRun = NonNullable<ReturnType<typeof springRun>>;
+
+/** The swing under way at `t` seconds, or null once the block rests. A run cut off by the cap never came to rest, so its last swing still stands at the end. */
+const swingAt = (run: SpringRun, t: number) => run.swings.find(({ start, length }) => t >= start && t < start + length) ?? (run.settled ? null : run.swings[run.swings.length - 1] ?? null);
+
+/** Where the block is (`q`, metres up the slope from release) and how fast it goes (`v`, m/s up the slope) at `t` seconds. */
+export function springState(run: SpringRun, t: number) {
+  const time = Math.max(0, Math.min(run.duration, t)), swing = swingAt(run, time);
+  if (!swing) return { q: run.rest, v: 0 };
+  const phase = run.omega * (time - swing.start), amplitude = swing.from - swing.centre;
+  return { q: swing.centre + amplitude * Math.cos(phase), v: -amplitude * run.omega * Math.sin(phase) };
+}
+
+/** The spring's stretch `x` (metres from its natural length, positive stretched) and `v = dx/dt`: what x(t), v(t), the slider and the tick read. */
+export function springKinematics(run: SpringRun, t: number) {
+  const { q, v } = springState(run, t);
+  return { x: run.x0 + run.sign * q + 0, v: run.sign * v + 0 };
+}
+
+/** Speed along the way the block set off: what the `v` arrow's lane measures. */
+export const springLaneSpeed = (run: SpringRun, t: number) => springState(run, t).v * run.direction;
+
+/**
+ * The AI's forces as they are at `t`, in the answer's order: the spring force is the AI's release value changed by k
+ * times the displacement since release, toward the natural length (zero at the tick, flipping past it); friction is
+ * the AI's kinetic value against the swing under way (at a turning point, against the swing about to start, so the
+ * arrows always add up to m·a), and static at the final rest, balancing the pull up to μsN. N and mg do not change.
+ * `a` is the acceleration up the slope; `aStretch` is d²x/dt² in the stretch's sign.
+ */
+export function springForcesAt(run: SpringRun, answer: Analysis, t: number) {
+  const { q } = springState(run, t), swing = swingAt(run, Math.max(0, Math.min(run.duration, t)));
+  const along = (force: Force) => force.magnitude * Math.cos((force.angleDeg - run.theta) * Math.PI / 180);
+  const released = answer.forces.find((force) => force.bodyId === run.body.id && force.type === "spring");
+  const spring = (released ? along(released) : 0) - run.k * q, pull = run.drive0 - run.k * q;
+  const heading = swing ? Math.sign(swing.centre - swing.from) : 0;
+  const friction = swing ? -heading * run.kinetic : -Math.max(-run.holds, Math.min(run.holds, pull));
+  const a = swing ? (pull + friction) / run.m : 0;
+  const toward = (value: number) => value >= 0 ? run.theta : run.theta + 180;
+  const forces = answer.forces.map((force): Force => force.bodyId !== run.body.id ? force
+    : force.type === "spring" ? { ...force, magnitude: Math.abs(spring) < 1e-9 ? 0 : Math.abs(spring), angleDeg: toward(spring) % 360 }
+    : force.type === "friction" ? { ...force, magnitude: Math.abs(friction) < 1e-9 ? 0 : Math.abs(friction), angleDeg: toward(friction) % 360, regime: swing ? "kinetic" : "static" }
+    : force);
+  return { forces, a, aStretch: run.sign * a + 0, resting: !swing };
+}
+
+/**
+ * The gauge and the feedback line at `t`: the pull along the surface before friction (spring, gravity's component and
+ * any push, from the run model) against the AI's μsN, static at the final rest; the AI's own sentence at release and
+ * while the block swings, and at rest one sentence on why it stopped, from the run's own numbers.
+ */
+export function springGaugeAt(run: SpringRun, answer: Analysis, t: number) {
+  const { q } = springState(run, t), resting = !swingAt(run, Math.max(0, Math.min(run.duration, t)));
+  const pull = Math.abs(run.drive0 - run.k * q), full = Math.max(Math.abs(run.drive0), ...run.swings.map(({ from }) => Math.abs(run.drive0 - run.k * from)), pull);
+  return { drive: pull, full, regime: resting ? "static" as const : "moving" as const, hint: resting ? stopSentence(run, answer) : answer.hint };
+}
+
+/** Why a spring run's block is still: under friction's limit, squeezed as short as the spring goes, or at the surface's end. */
+export function stopSentence(run: SpringRun, answer: Analysis) {
+  const x = run.x0 + run.sign * run.rest, at = `At x = ${signed(x)} m`;
+  if (run.stopped) {
+    const last = run.swings[run.swings.length - 1], towardPost = run.sign * (run.rest - last.from) < 0;
+    return towardPost ? `${at} the spring is squeezed as short as it goes, so the block stops.` : `${at} the block reaches the end of the surface, so it stops.`;
+  }
+  const pull = Math.abs(run.drive0 - run.k * run.rest).toFixed(1), word = x < 0 ? "push" : "pull";
+  const others = [...(run.theta > 0 ? ["gravity"] : []), ...(answer.forces.some((force) => force.bodyId === run.body.id && force.type === "applied") ? ["the hand"] : [])];
+  const what = others.length ? `the ${pull} N ${word} of the spring and ${others.join(" and ")}` : `the spring's ${pull} N ${word}`;
+  return `${at} ${what} is under friction's ${run.holds.toFixed(1)} N limit, so the block stops.`;
+}
+
+/** World length of a spring run's largest force: every arrow of the run shares this one scale. */
+export const SPRING_ARROW_MAX = 96;
+
+/** An answer as drawn at one instant; `newtonLength` (world units per newton) sets its arrows' scale when given. */
+export type ShownAnalysis = Analysis & { newtonLength?: number };
+
+/**
+ * The answer as drawn at `t`: for a spring run, live forces, `acceleration` = d²x/dt², and one arrow scale for the
+ * whole run (its largest force, at release or at a turning point, is SPRING_ARROW_MAX long), so Fs visibly grows,
+ * shrinks and vanishes; the answer itself otherwise.
+ */
+export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalysis {
+  const run = springRun(scene, answer);
+  if (!run) return answer;
+  const live = springForcesAt(run, answer, t);
+  const largest = Math.max(...answer.forces.map(({ magnitude }) => magnitude), ...[0, ...run.swings.map(({ start }) => start), run.duration].flatMap((time) => springForcesAt(run, answer, time).forces.map(({ magnitude }) => magnitude)));
+  return { ...answer, forces: live.forces, acceleration: live.aStretch, newtonLength: SPRING_ARROW_MAX / Math.max(1e-9, largest) };
+}
+
+/**
+ * The scene at `t` seconds of the run. The run already ends at the surface's end or the spring's shortest length,
+ * so the clamp here only guards rounding.
+ */
+export function springSceneAt(scene: Scene, run: SpringRun, t: number): Scene {
+  const { q } = springState(run, t), { body, surface } = run, edge = BODY_SIZE / 2 / surface.length;
+  const s = springClamp(scene, body, Math.max(edge, Math.min(1 - edge, body.s + q * PX_PER_METRE / surface.length)));
+  return { ...scene, bodies: scene.bodies.map((item) => item.id === body.id ? { ...item, s } : item) };
+}
+
+/** Seconds of the first turning point: the run's widest reach from the release (every later swing is narrower). */
+export const firstTurn = (run: SpringRun) => Math.min(run.duration, run.swings[0]?.length ?? 0);

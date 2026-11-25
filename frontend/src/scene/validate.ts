@@ -15,6 +15,9 @@ const messages = {
   friction_order: "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
   unknown_surface: "Place the block on a surface.",
   force_unknown_body: "Attach the force to a block.",
+  too_many_springs: "Use one spring at most.",
+  spring_unknown_ref: "Attach the spring to a block on a surface.",
+  spring_k: "Give the spring a stiffness above zero.",
 } as const;
 
 type IssueCode = keyof typeof messages;
@@ -76,5 +79,38 @@ export function validate(scene: Scene): ValidationIssue[] {
     if (!bodyIds.has(force.bodyId)) issues.push(issue("force_unknown_body", force.id));
   }
 
+  if (scene.springs.length > 1) issues.push(issue("too_many_springs"));
+  for (const spring of scene.springs) {
+    const body = scene.bodies.find(({ id }) => id === spring.bodyId);
+    if (!body || body.surfaceId === null || !surfaceIds.has(body.surfaceId)) issues.push(issue("spring_unknown_ref", spring.id));
+    else if (!(spring.k > 0)) issues.push(issue("spring_k", spring.id));
+  }
+
   return issues;
+}
+
+/**
+ * A stored scene, upgraded: version 1 (saved before springs) is the same scene with no springs, so it opens unchanged
+ * as version 2. Anything else that does not check out is null.
+ */
+export function upgradeScene(value: unknown): Scene | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Scene | (Omit<Scene, "version" | "springs"> & { version: 1 });
+  const scene = raw.version === 1 && !("springs" in raw) ? { ...raw, version: 2 as const, springs: [] } : raw as Scene;
+  return validScene(scene) ? scene : null;
+}
+export function validScene(value: unknown): value is Scene {
+  if (!value || typeof value !== "object") return false;
+  try {
+    const scene = value as Scene;
+    const finite = (item: object, keys: string[]) => keys.every((key) => Number.isFinite((item as Record<string, unknown>)[key]));
+    const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
+    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs].every(Array.isArray)
+      && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0)
+      && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string"))
+      && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]))
+      && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId", "pulleyId"]))
+      && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]))
+      && scene.springs.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["k", "rest"]) && item.rest >= 0 && (item.end === 0 || item.end === 1));
+  } catch { return false; }
 }

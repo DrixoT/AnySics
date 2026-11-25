@@ -1,6 +1,7 @@
 from app.schemas import Analysis, Force, StudentForce
+from app.hints import templates
 from app.solver import compare, solve
-from tests.test_solver import b1_scene
+from tests.test_solver import b1_scene, spring_scene
 
 
 def reference() -> Analysis:
@@ -77,3 +78,50 @@ def test_perfect_student_diagram_for_running_example_has_no_findings():
         exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude,
     ) for index, force in enumerate(result.forces)]
     assert compare(result, student) == []
+
+
+def spring_reference():
+    return solve(spring_scene())
+
+
+def student_spring(**overrides):
+    values = {"id": "sf-spring", "bodyId": "a", "type": "spring", "exertedBy": "k1", "angleDeg": 180, "magnitude": 30}
+    values.update(overrides)
+    return StudentForce.model_validate(values)
+
+
+def test_spring_force_can_be_missing():
+    findings = compare(spring_reference(), [])
+    spring = next(finding for finding in findings if finding.forceType == "spring")
+    assert spring.kind == "missing"
+
+
+def test_spring_force_can_be_misdirected():
+    finding = compare(spring_reference(), [student_spring(angleDeg=0)])[0]
+    assert finding.kind == "misdirected" and finding.forceType == "spring"
+
+
+def test_spring_force_can_have_wrong_agent():
+    finding = compare(spring_reference(), [student_spring(exertedBy="hand")])[0]
+    assert finding.kind == "wrong_agent" and finding.forceType == "spring"
+
+
+def test_spring_force_can_have_wrong_magnitude():
+    scene = spring_scene()
+    reference = solve(scene)
+    finding = compare(reference, [student_spring(magnitude=20)])[0]
+    assert finding.kind == "wrong_magnitude" and finding.forceType == "spring"
+    assert "Fs = k|x|" in templates([finding], reference, scene)[0]["explanation"]
+
+
+def test_spring_agent_hint_names_the_spring():
+    scene = spring_scene()
+    reference = solve(scene)
+    finding = compare(reference, [student_spring(exertedBy="hand")])[0]
+    assert "exerted by the spring" in templates([finding], reference, scene)[0]["explanation"]
+
+
+def test_spring_force_is_extra_at_natural_length():
+    reference = solve(spring_scene(s=0.26))
+    finding = compare(reference, [student_spring()])[0]
+    assert finding.kind == "extra" and finding.forceType == "spring"
