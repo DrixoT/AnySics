@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "../scene/presets";
-import { stripKey, stripPosition, stripRange, stripSentence, stripStates } from "./regimeStrip";
+import { stripKey, stripPosition, stripRange, stripSentence, stripStates } from "./regimeSweep";
 
 const band = [
   { start: 0.1, end: 0.31, regime: "moving" as const, way: "up" },

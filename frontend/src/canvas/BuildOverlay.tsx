@@ -14,7 +14,7 @@ import { forceNames } from "../glyphs/forces";
 import { Feedback } from "./Feedback";
 import { Scrubber, type Kind } from "./Scrubber";
 import { RegimeStrip } from "./RegimeStrip";
-import { stripRange } from "./regimeStrip";
+import { stripRange } from "./regimeSweep";
 import type { StageTransform } from "./camera";
 import type { BuildState } from "./useBuildState";
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { regimes, type RegimeSegment } from "../analyze/api";
 import type { Scene } from "../scene/types";
 import { spec, type Kind } from "./Scrubber";
-import { stripKey, stripPosition, stripRange, stripSentence, stripStates } from "./regimeStrip";
+import { stripKey, stripPosition, stripRange, stripSentence, stripStates } from "./regimeSweep";
 
 type Strip = { segments: RegimeSegment[]; label: string | null };
 const cache = new Map<string, Strip>();
