@@ -102,7 +102,8 @@ def test_applied_force_is_kept_in_the_same_angle_frame():
 def test_a_rope_with_missing_ends_is_left_undescribed_instead_of_failing():
     data = load("03-incline-hanging.json")
     data["ropes"][0]["toBodyId"] = "nobody"
-    assert physical_scene(Scene.model_validate(data))["relations"] == []
+    # No rope line; the block the rope no longer reaches is described as free in the air.
+    assert physical_scene(Scene.model_validate(data))["relations"] == ["b2 is in the air with nothing holding it."]
 
 
 @pytest.mark.parametrize("name", ["07-spring-flat.json", "08-spring-incline-held.json"])
@@ -135,3 +136,41 @@ def test_squeezed_spring_pushes_away_from_its_post():
     described = physical_scene(Scene.model_validate(data))
     assert described["springs"][0]["stretchM"] == pytest.approx(-0.7)
     assert "Spring k1 is squeezed by 0.700 m, so it pushes b1 to the right." in described["relations"]
+
+
+def test_new_setups_are_described_without_screen_positions():
+    from tests.test_system import double_incline, hanging_table_hanging, hook, pushed_pair, stack
+    for built in (hanging_table_hanging(), double_incline(), pushed_pair(), stack(10, "b"), hook(0)):
+        described = physical_scene(built)
+        assert not keys(described) & {"x", "y", "s", "length", "hookY"}
+        assert described["relations"]
+
+
+def test_hanging_table_hanging_names_both_ropes():
+    from tests.test_system import hanging_table_hanging
+    relations = physical_scene(hanging_table_hanging())["relations"]
+    assert "The pulley is to the left from b, so the rope pulls b to the left along s1." in relations
+    assert "The pulley is to the right from b, so the rope pulls b to the right along s1." in relations
+
+
+def test_double_incline_says_up_each_slope():
+    from tests.test_system import double_incline
+    relations = physical_scene(double_incline())["relations"]
+    assert "The pulley is up the slope from a, so the rope pulls a up the slope along s1." in relations
+    assert "The pulley is up the slope from b, so the rope pulls b up the slope along s2." in relations
+
+
+def test_touching_and_stacked_blocks_are_spelled_out():
+    from tests.test_system import pushed_pair, stack
+    assert physical_scene(pushed_pair())["relations"] == ["a and b touch on s1, b to the right from a: each can push the other but not pull it."]
+    described = physical_scene(stack(10, "b"))
+    assert described["bodies"][1] == {"id": "a", "label": "A", "massKg": 1.0, "onBlock": "b", "muS": 0.5, "muK": 0.3}
+    assert "a sits on top of b; between them muS is 0.5 and muK is 0.3." in described["relations"]
+
+
+def test_free_block_and_hook_spring():
+    from tests.test_system import hook, scene, block
+    assert physical_scene(scene(bodies=[block("a", "A", 2, None, x=1, y=1)]))["bodies"][0]["free"] is True
+    described = physical_scene(hook(0.5))
+    assert described["springs"][0]["stretchM"] == 0.5
+    assert "Spring k1 is stretched by 0.500 m, so it pulls a up." in described["relations"]

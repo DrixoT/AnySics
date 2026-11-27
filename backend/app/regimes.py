@@ -48,7 +48,7 @@ def with_value(scene: Scene, element_id: str, field: RegimeField, value: float) 
         for item in data[group]:
             if item["id"] == element_id and field in item:
                 item[field] = value
-                if field == "muS":
+                if field == "muS" and item.get("muK") is not None:
                     item["muK"] = min(item["muK"], value)
     return Scene.model_validate(data)
 
@@ -60,15 +60,23 @@ def subject(scene: Scene, element_id: str) -> Body | None:
         or (scene.bodies[0] if scene.bodies else None)
 
 
+def _support(scene: Scene, body: Body):
+    """The surface a block moves along: its own, or the one under the block it sits on."""
+    base = next((b for b in scene.bodies if b.id == body.onBodyId), None)
+    return next((s for s in scene.surfaces if s.id == (base.surfaceId if base is not None else body.surfaceId)), None)
+
+
 def _way(scene: Scene, body: Body, direction_deg: float, slope: bool) -> str:
     """The motion in words. `slope` keeps slope words even at 0°, so an angle sweep does not change words at the start."""
-    surface = next((s for s in scene.surfaces if s.id == body.surfaceId), None)
+    surface = _support(scene, body)
     if surface is None:
         return "up" if sin(radians(direction_deg)) > 0 else "down"
-    along = cos(radians(direction_deg - float(surface.angleDeg)))
     if not slope:
-        return "to the right" if along > 0 else "to the left"
-    return "up the slope" if along > 0 else "down the slope"
+        return "to the right" if cos(radians(direction_deg)) > 0 else "to the left"
+    # Up the slope is the way that climbs, whichever way the surface leans.
+    along = cos(radians(direction_deg - float(surface.angleDeg)))
+    rises = along * (1 if float(surface.angleDeg) >= 0 else -1) > 0
+    return "up the slope" if rises else "down the slope"
 
 
 def state(scene: Scene, element_id: str, field: RegimeField, value: float) -> tuple[str, str | None]:
@@ -84,8 +92,8 @@ def state(scene: Scene, element_id: str, field: RegimeField, value: float) -> tu
     motion = next((m for m in analysis.motion if body is not None and m.bodyId == body.id), None)
     if body is None or motion is None:
         return "moving", None
-    surface = next((item for item in changed.surfaces if item.id == body.surfaceId), None)
-    slope = field == "angleDeg" or (surface is not None and float(surface.angleDeg) > 0)
+    surface = _support(changed, body)
+    slope = field == "angleDeg" or (surface is not None and float(surface.angleDeg) != 0)
     return "moving", _way(changed, body, motion.directionDeg, slope)
 
 

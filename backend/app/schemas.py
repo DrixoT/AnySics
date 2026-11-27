@@ -20,14 +20,21 @@ class Surface(SchemaModel):
     muK: Number
 
 
+Label = Literal["A", "B", "C", "D"]
+
+
 class Body(SchemaModel):
     id: StrictStr
-    label: Literal["A", "B"]
+    label: Label
     mass: Number
     surfaceId: StrictStr | None
     s: Number
     x: Number
     y: Number
+    # A block resting on top of another block (its base); muS and muK are the friction between the two.
+    onBodyId: StrictStr | None = None
+    muS: Number | None = None
+    muK: Number | None = None
 
 
 class Pulley(SchemaModel):
@@ -40,7 +47,8 @@ class Rope(SchemaModel):
     id: StrictStr
     fromBodyId: StrictStr
     toBodyId: StrictStr
-    pulleyId: StrictStr
+    # None: the rope ties two blocks on one surface straight to each other.
+    pulleyId: StrictStr | None
 
 
 class AppliedForce(SchemaModel):
@@ -53,9 +61,11 @@ class AppliedForce(SchemaModel):
 class Spring(SchemaModel):
     id: StrictStr
     bodyId: StrictStr
-    end: Literal[0, 1]
+    # 0 or 1: a post at that end of the block's surface. "hook": a hook straight above a hanging block, at height hookY.
+    end: Literal[0, 1, "hook"]
     k: Number
     rest: Number = Field(ge=0)
+    hookY: Number | None = None
 
 
 class Scene(SchemaModel):
@@ -82,11 +92,16 @@ class Force(SchemaModel):
     angleDeg: float
     exertedBy: StrictStr
     regime: Literal["static", "kinetic"] | None = None
+    # True when the force's size is not fixed by Newton's laws alone (two rough blocks tied together at rest share
+    # the load in many ways): a student may draw it or leave it out.
+    optional: bool = False
 
 
 class Motion(SchemaModel):
     bodyId: StrictStr
     directionDeg: float
+    # This body's own acceleration in m/s² (blocks that slip on each other differ); None means the answer's acceleration.
+    acceleration: float | None = None
 
 
 class Analysis(SchemaModel):
@@ -120,23 +135,36 @@ class Finding(SchemaModel):
     expectedMagnitude: float | None
 
 
+MAX_BODIES, MAX_ROPES, MAX_PULLEYS = 4, 3, 3
+# World units, as the canvas draws them: a block's side and the slack allowed when two blocks touch.
+BODY_SIZE = 56
+CONTACT_TOLERANCE = 1.0
+
 MESSAGES = {
-    "too_many_bodies": "Use at most two blocks.",
-    "too_many_ropes": "Use one rope at most.",
-    "too_many_pulleys": "Use one pulley at most.",
-    "too_many_forces": "Use one applied force at most.",
-    "hanging_without_rope": "A hanging block needs a rope over a pulley.",
+    "too_many_bodies": "Use at most four blocks.",
+    "too_many_ropes": "Use at most three ropes.",
+    "too_many_pulleys": "Use at most three pulleys.",
+    "too_many_forces": "Give each block one push at most.",
     "rope_same_body": "Tie the rope between two different blocks.",
-    "rope_unknown_ref": "Connect the rope to two blocks and a pulley.",
-    "body_two_ropes": "A block can hold only one rope.",
-    "rope_needs_hanging": "Hang one block below the pulley.",
-    "angle_range": "Keep the slope between 0° and 75°.",
+    "rope_unknown_ref": "Connect the rope to two blocks, over a pulley or straight between them.",
+    "body_two_ropes": "A block can hold two ropes at most, one on each side.",
+    "hanging_two_ropes": "A hanging block hangs from one rope only.",
+    "pulley_one_rope": "A pulley carries one rope only.",
+    "rope_needs_pulley": "Run a rope between blocks on different surfaces over a pulley.",
+    "rope_same_surface": "Tie two blocks on one surface straight to each other, without a pulley.",
+    "angle_range": "Keep the slope between -75° and 75°.",
     "mass_positive": "Give every block a mass above zero.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",
+    "blocks_overlap": "Keep blocks on one surface from overlapping.",
+    "stack_unknown": "Stack the block on another block.",
+    "stack_base": "Stack a block only on a block that rests on a surface.",
+    "stack_one": "Put one block on another at most.",
+    "stack_rope": "A block on another block cannot hold a rope yet.",
     "force_unknown_body": "Attach the force to a block.",
     "too_many_springs": "Use one spring at most.",
-    "spring_unknown_ref": "Attach the spring to a block on a surface.",
+    "spring_unknown_ref": "Attach the spring to a block on a surface, or hang a block from it.",
+    "spring_hook": "Hang the spring from a hook above its block.",
     "spring_k": "Give the spring a stiffness above zero.",
 }
 
@@ -145,26 +173,28 @@ def _issue(code: str, element_id: str | None = None) -> ValidationIssue:
     return ValidationIssue(code=code, message=MESSAGES[code], elementId=element_id)
 
 
+def friction_pair(item: Surface | Body) -> tuple[float, float]:
+    """(μs, μk) of a surface, or of a stacked block on its base (unset reads as frictionless)."""
+    return float(item.muS or 0), float(item.muK or 0)
+
+
 def validate_scene(scene: Scene) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
-    if len(scene.bodies) > 2:
+    if len(scene.bodies) > MAX_BODIES:
         issues.append(_issue("too_many_bodies"))
-    if len(scene.ropes) > 1:
+    if len(scene.ropes) > MAX_ROPES:
         issues.append(_issue("too_many_ropes"))
-    if len(scene.pulleys) > 1:
+    if len(scene.pulleys) > MAX_PULLEYS:
         issues.append(_issue("too_many_pulleys"))
-    if len(scene.appliedForces) > 1:
-        issues.append(_issue("too_many_forces"))
     if len(scene.springs) > 1:
         issues.append(_issue("too_many_springs"))
 
-    surface_ids = {surface.id for surface in scene.surfaces}
-    body_ids = {body.id for body in scene.bodies}
-    pulley_ids = {pulley.id for pulley in scene.pulleys}
-    attached_bodies: set[str] = set()
+    surfaces = {surface.id: surface for surface in scene.surfaces}
+    bodies = {body.id: body for body in scene.bodies}
+    pulleys = {pulley.id: pulley for pulley in scene.pulleys}
 
     for surface in scene.surfaces:
-        if not 0 <= surface.angleDeg <= 75:
+        if not -75 <= surface.angleDeg <= 75:
             issues.append(_issue("angle_range", surface.id))
         if not 0 <= surface.muK <= surface.muS <= 1.5:
             issues.append(_issue("friction_order", surface.id))
@@ -172,34 +202,84 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
     for body in scene.bodies:
         if body.mass <= 0:
             issues.append(_issue("mass_positive", body.id))
-        if body.surfaceId is not None and body.surfaceId not in surface_ids:
+        if body.surfaceId is not None and body.surfaceId not in surfaces:
             issues.append(_issue("unknown_surface", body.id))
+        if body.onBodyId is not None:
+            base = bodies.get(body.onBodyId)
+            if base is None or base.id == body.id or body.surfaceId is not None:
+                issues.append(_issue("stack_unknown", body.id))
+            elif base.surfaceId is None or base.surfaceId not in surfaces or base.onBodyId is not None:
+                issues.append(_issue("stack_base", body.id))
+            elif sum(1 for other in scene.bodies if other.onBodyId == base.id) > 1:
+                issues.append(_issue("stack_one", body.id))
+            mu_s, mu_k = friction_pair(body)
+            if not 0 <= mu_k <= mu_s <= 1.5:
+                issues.append(_issue("friction_order", body.id))
 
+    for index, first in enumerate(scene.bodies):
+        for second in scene.bodies[index + 1:]:
+            surface = surfaces.get(first.surfaceId) if first.surfaceId is not None else None
+            if surface is None or second.surfaceId != first.surfaceId:
+                continue
+            if abs(float(first.s) - float(second.s)) * float(surface.length) < BODY_SIZE - CONTACT_TOLERANCE:
+                issues.append(_issue("blocks_overlap", second.id))
+
+    ropes_on: dict[str, int] = {}
+    ropes_over: dict[str, int] = {}
     for rope in scene.ropes:
-        if rope.fromBodyId not in body_ids or rope.toBodyId not in body_ids or rope.pulleyId not in pulley_ids:
+        ends = [bodies.get(rope.fromBodyId), bodies.get(rope.toBodyId)]
+        pulley = pulleys.get(rope.pulleyId) if rope.pulleyId is not None else None
+        if None in ends or (rope.pulleyId is not None and pulley is None):
             issues.append(_issue("rope_unknown_ref", rope.id))
             continue
         if rope.fromBodyId == rope.toBodyId:
             issues.append(_issue("rope_same_body", rope.id))
-        for body_id in dict.fromkeys((rope.fromBodyId, rope.toBodyId)):
-            if body_id in attached_bodies:
-                issues.append(_issue("body_two_ropes", body_id))
-            attached_bodies.add(body_id)
-        ends = [body for body in scene.bodies if body.id in (rope.fromBodyId, rope.toBodyId)]
-        if rope.fromBodyId != rope.toBodyId and all(body.surfaceId is not None for body in ends):
-            issues.append(_issue("rope_needs_hanging", rope.id))
+            continue
+        for body in ends:
+            ropes_on[body.id] = ropes_on.get(body.id, 0) + 1
+            if body.onBodyId is not None:
+                issues.append(_issue("stack_rope", body.id))
+        if pulley is None:
+            if ends[0].surfaceId is None or ends[0].surfaceId != ends[1].surfaceId:
+                issues.append(_issue("rope_needs_pulley", rope.id))
+            continue
+        ropes_over[pulley.id] = ropes_over.get(pulley.id, 0) + 1
+        if ends[0].surfaceId is not None and ends[0].surfaceId == ends[1].surfaceId:
+            issues.append(_issue("rope_same_surface", rope.id))
 
     for body in scene.bodies:
-        if body.surfaceId is None and body.id not in attached_bodies:
-            issues.append(_issue("hanging_without_rope", body.id))
+        count = ropes_on.get(body.id, 0)
+        airborne = body.surfaceId is None and body.onBodyId is None
+        if airborne and count > 1:
+            issues.append(_issue("hanging_two_ropes", body.id))
+        elif count > 2:
+            issues.append(_issue("body_two_ropes", body.id))
+    for pulley_id, count in ropes_over.items():
+        if count > 1:
+            issues.append(_issue("pulley_one_rope", pulley_id))
 
+    pushed: dict[str, int] = {}
     for force in scene.appliedForces:
-        if force.bodyId not in body_ids:
+        if force.bodyId not in bodies:
             issues.append(_issue("force_unknown_body", force.id))
+            continue
+        pushed[force.bodyId] = pushed.get(force.bodyId, 0) + 1
+        if pushed[force.bodyId] == 2:
+            issues.append(_issue("too_many_forces", force.id))
 
     for spring in scene.springs:
-        body = next((body for body in scene.bodies if body.id == spring.bodyId), None)
-        if body is None or body.surfaceId is None or body.surfaceId not in surface_ids:
+        body = bodies.get(spring.bodyId)
+        if body is None:
+            issues.append(_issue("spring_unknown_ref", spring.id))
+        elif spring.end == "hook":
+            airborne = body.surfaceId is None and body.onBodyId is None
+            if not airborne:
+                issues.append(_issue("spring_unknown_ref", spring.id))
+            elif spring.hookY is None or float(spring.hookY) >= float(body.y) - BODY_SIZE / 2:
+                issues.append(_issue("spring_hook", spring.id))
+            elif spring.k <= 0:
+                issues.append(_issue("spring_k", spring.id))
+        elif body.surfaceId is None or body.surfaceId not in surfaces:
             issues.append(_issue("spring_unknown_ref", spring.id))
         elif spring.k <= 0:
             issues.append(_issue("spring_k", spring.id))

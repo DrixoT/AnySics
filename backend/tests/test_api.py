@@ -87,7 +87,7 @@ def test_unsupported_scene_returns_reference(client):
 
 def test_check_motion_finding_and_logs(client):
     reference = solve(Scene.model_validate(PRESET))
-    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime"})} for i, force in enumerate(reference.forces)]
+    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"})} for i, force in enumerate(reference.forces)]
     forces.append({"id": "motion", "bodyId": "b1", "type": "motion", "exertedBy": "b1", "angleDeg": 30})
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": forces})
     assert response.status_code == 200
@@ -201,7 +201,7 @@ def test_wrong_agent_template_maps_scene_surface_id(client):
     reference = solve(scene)
     surface_force = next(force for force in reference.forces if force.exertedBy in {surface.id for surface in scene.surfaces})
     students = [
-        {"id": f"f{i}", **(force.model_dump(exclude={"regime"}) | ({"exertedBy": "hand"} if force.type == surface_force.type and force.bodyId == surface_force.bodyId else {}))}
+        {"id": f"f{i}", **(force.model_dump(exclude={"regime", "optional"}) | ({"exertedBy": "hand"} if force.type == surface_force.type and force.bodyId == surface_force.bodyId else {}))}
         for i, force in enumerate(reference.forces)
     ]
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": students})

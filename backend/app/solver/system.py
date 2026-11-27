@@ -1,0 +1,645 @@
+"""The general solver: blocks on surfaces, stacked on other blocks or in the air, linked by ropes or by touching.
+
+Every block moves along one line, its track: along its surface, along the surface under the block it sits on, or
+straight up and down in the air. A rope keeps two blocks moving together (toward its pulley, or toward each other) as
+long as it is taut; two blocks that touch on one surface move together as long as they press on each other; friction
+between a block and what it rests on either holds (static, up to μs·N) or slips (kinetic, μk·N against the slip).
+
+Which of these happens is decided by cases, as an expert would: every combination of taut or slack ropes, touching or
+parting blocks, and holding or slipping friction is solved as a linear system, and the first combination whose answer
+is consistent (taut ropes pull, touching blocks push, held friction stays within μs·N, slipping blocks slip the way
+their friction assumes) wins, preferring friction that holds and links that stay. All bodies start at rest, so the
+accelerations found at release stay the same for the whole run (only a spring changes its force as it stretches).
+"""
+
+from dataclasses import dataclass, field
+from itertools import product
+from math import atan2, cos, degrees, hypot, radians, sin
+
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair
+
+UNITS_PER_METRE = 40
+EPSILON = 1e-9
+
+
+def _unsupported(reason: str) -> Analysis:
+    return Analysis(supported=False, reason=reason)
+
+
+def _round(value: float) -> float:
+    return round(float(value), 4)
+
+
+def _angle(value: float) -> float:
+    rounded = _round(value % 360)
+    return 0.0 if rounded >= 360 else rounded
+
+
+@dataclass
+class Member:
+    """A block and the line it moves along: `e` is the track's unit vector in a y-up frame, `n` its support's normal."""
+    body: Body
+    kind: str  # "surface", "stacked" or "air"
+    e: tuple[float, float]
+    n: tuple[float, float] | None
+    theta: float
+    surface: Surface | None = None
+    base: Body | None = None
+    normal: float = 0.0  # the push of its support on it (N), for blocks on a surface or on a block
+    known: float = 0.0  # the sum along e of the forces fixed in advance (weight, push, spring)
+    spring: Spring | None = None
+    spring_force: float = 0.0  # along e
+
+
+@dataclass
+class Link:
+    """A rope (pulls, tension ≥ 0) or two touching blocks (push, ≥ 0). `sa`/`sb`: ±1, the way along each block's track
+    toward its pulley or toward the other block."""
+    kind: str
+    id: str
+    a: str
+    b: str
+    sa: int
+    sb: int
+
+
+@dataclass
+class Rub:
+    """Friction between a block and its support (a surface, or the block under it)."""
+    body: str
+    support: str
+    base: str | None
+    mu_s: float
+    mu_k: float
+    normal: float
+
+    @property
+    def limit(self) -> float:
+        return self.mu_s * self.normal
+
+
+@dataclass
+class Outcome:
+    accelerations: dict[str, float]
+    links: dict[str, float]  # active link id -> its force (≥ 0)
+    frictions: dict[str, float]  # rub body id -> friction along that body's track
+    states: dict[str, str]  # rub body id -> "static" or "kinetic"
+    optional: set[str] = field(default_factory=set)  # ids (link ids, rub body ids) whose size the laws leave open
+
+
+def _surface_point(surface: Surface, s: float) -> tuple[float, float]:
+    theta = radians(float(surface.angleDeg))
+    return float(surface.x) + float(surface.length) * s * cos(theta), float(surface.y) - float(surface.length) * s * sin(theta)
+
+
+def _centre(scene: Scene, body: Body) -> tuple[float, float]:
+    """The block's centre in screen units (y down), as the canvas places it."""
+    surface = next((s for s in scene.surfaces if s.id == body.surfaceId), None)
+    if surface is not None:
+        theta = radians(float(surface.angleDeg))
+        x, y = _surface_point(surface, float(body.s))
+        return x - sin(theta) * BODY_SIZE / 2, y - cos(theta) * BODY_SIZE / 2
+    base = next((b for b in scene.bodies if b.id == body.onBodyId), None)
+    if base is not None:
+        bx, by = _centre(scene, base)
+        surface = next((s for s in scene.surfaces if s.id == base.surfaceId), None)
+        theta = radians(float(surface.angleDeg)) if surface is not None else 0.0
+        return bx - sin(theta) * BODY_SIZE, by - cos(theta) * BODY_SIZE
+    return float(body.x), float(body.y)
+
+
+def hook_stretch(scene: Scene, spring: Spring) -> float | None:
+    """A hook spring's stretch in metres (negative when squeezed): from the hook down to the top of its block."""
+    body = next((b for b in scene.bodies if b.id == spring.bodyId), None)
+    if body is None or spring.hookY is None:
+        return None
+    length = (float(body.y) - BODY_SIZE / 2 - float(spring.hookY)) / UNITS_PER_METRE
+    return length - float(spring.rest)
+
+
+def surface_stretch(scene: Scene, spring: Spring) -> float | None:
+    """A post spring's stretch in metres, by the same rule as the canvas (block face to post)."""
+    body = next((b for b in scene.bodies if b.id == spring.bodyId), None)
+    surface = next((s for s in scene.surfaces if body is not None and s.id == body.surfaceId), None)
+    if body is None or surface is None:
+        return None
+    length = (abs(float(body.s) - spring.end) * float(surface.length) - BODY_SIZE / 2) / UNITS_PER_METRE
+    return length - float(spring.rest)
+
+
+def _echelon(matrix: list[list[float]], tol: float) -> tuple[list[list[float]], list[int]]:
+    """Reduced row echelon form and its pivot columns (Gauss-Jordan with partial pivoting)."""
+    rows = [row[:] for row in matrix]
+    pivots: list[int] = []
+    r = 0
+    columns = len(rows[0]) if rows else 0
+    for c in range(columns):
+        best = max(range(r, len(rows)), key=lambda i: abs(rows[i][c]), default=None)
+        if best is None or abs(rows[best][c]) <= tol:
+            continue
+        rows[r], rows[best] = rows[best], rows[r]
+        lead = rows[r][c]
+        rows[r] = [value / lead for value in rows[r]]
+        for i in range(len(rows)):
+            if i != r and rows[i][c] != 0.0:
+                factor = rows[i][c]
+                rows[i] = [a - factor * b for a, b in zip(rows[i], rows[r])]
+        pivots.append(c)
+        r += 1
+        if r == len(rows):
+            break
+    return rows, pivots
+
+
+def _linear_solve(matrix: list[list[float]], vector: list[float], weights: list[float]) -> tuple[list[float], set[int]] | None:
+    """A solution of matrix·x = vector, and the unknowns it leaves open (None when there is no solution).
+
+    When the system has many solutions, the one with the least weighted size Σ w·x² is returned: the solution of
+    the normal equations (A W⁻¹ Aᵀ) λ = b over independent rows, x = W⁻¹ Aᵀ λ.
+    """
+    columns = len(weights)
+    size = max([1.0] + [abs(value) for row in matrix for value in row])
+    tol = 1e-12 * size
+    augmented = [row + [b] for row, b in zip(matrix, vector)]
+    reduced, pivots = _echelon(augmented, tol)
+    if columns in pivots:
+        return None  # inconsistent
+    if len(pivots) == columns:
+        solution = [0.0] * columns
+        for row, c in zip(reduced, pivots):
+            solution[c] = row[-1]
+        return solution, set()
+    free = [c for c in range(columns) if c not in pivots]
+    # The null space: one vector per free column; an unknown is open when any of them moves it.
+    open_unknowns = set(free)
+    for row, c in zip(reduced, pivots):
+        if any(abs(row[f]) > 1e-9 for f in free):
+            open_unknowns.add(c)
+    basis = [matrix[i] for i in _independent_rows(matrix, tol)]
+    targets = [vector[i] for i in _independent_rows(matrix, tol)]
+    inverse = [1.0 / w for w in weights]
+    gram = [[sum(a * wi * b for a, wi, b in zip(first, inverse, second)) for second in basis] for first in basis]
+    reduced_gram, gram_pivots = _echelon([row + [t] for row, t in zip(gram, targets)], tol * 1e-3)
+    if len(gram_pivots) < len(basis):
+        return None
+    multipliers = [0.0] * len(basis)
+    for row, c in zip(reduced_gram, gram_pivots):
+        multipliers[c] = row[-1]
+    solution = [inverse[j] * sum(basis[i][j] * multipliers[i] for i in range(len(basis))) for j in range(columns)]
+    return solution, open_unknowns
+
+
+def _independent_rows(matrix: list[list[float]], tol: float) -> list[int]:
+    """Indices of a maximal set of linearly independent rows, in order."""
+    chosen: list[int] = []
+    kept: list[list[float]] = []
+    for index, row in enumerate(matrix):
+        trial = kept + [row]
+        _, pivots = _echelon(trial, tol)
+        if len(pivots) == len(trial):
+            chosen.append(index)
+            kept.append(row)
+    return chosen
+
+
+class System:
+    def __init__(self, scene: Scene):
+        self.scene = scene
+        self.g = float(scene.g)
+        self.members: dict[str, Member] = {}
+        self.links: list[Link] = []
+        self.rubs: list[Rub] = []
+        self.failure: str | None = None
+        self._build()
+
+    # -- the model --------------------------------------------------------------------------------------------------
+    def _build(self) -> None:
+        scene, g = self.scene, self.g
+        surfaces = {s.id: s for s in scene.surfaces}
+        bodies = {b.id: b for b in scene.bodies}
+        pushes = {force.bodyId: force for force in scene.appliedForces}
+
+        for body in scene.bodies:
+            if body.surfaceId is not None:
+                surface = surfaces[body.surfaceId]
+                theta = float(surface.angleDeg)
+                member = Member(body, "surface", (cos(radians(theta)), sin(radians(theta))), (-sin(radians(theta)), cos(radians(theta))), theta, surface=surface)
+            elif body.onBodyId is not None:
+                base = bodies[body.onBodyId]
+                surface = surfaces[base.surfaceId]
+                theta = float(surface.angleDeg)
+                member = Member(body, "stacked", (cos(radians(theta)), sin(radians(theta))), (-sin(radians(theta)), cos(radians(theta))), theta, surface=surface, base=base)
+            else:
+                member = Member(body, "air", (0.0, 1.0), None, 90.0)
+            mass = float(body.mass)
+            member.known = -mass * g * member.e[1]
+            force = pushes.get(body.id)
+            if force is not None:
+                fx, fy = float(force.magnitude) * cos(radians(float(force.angleDeg))), float(force.magnitude) * sin(radians(float(force.angleDeg)))
+                if member.kind == "air" and abs(fx) > 1e-6 * max(1.0, float(force.magnitude)):
+                    self.failure = "On a block in the air, aim the push straight up or down."
+                    return
+                member.known += fx * member.e[0] + fy * member.e[1]
+            self.members[body.id] = member
+
+        # Normal forces: nothing moves across a track, so each is fixed by the forces across it (the top block first).
+        for member in sorted(self.members.values(), key=lambda m: m.kind != "stacked"):
+            if member.n is None:
+                continue
+            body, force = member.body, pushes.get(member.body.id)
+            across = -float(body.mass) * g * member.n[1]
+            if force is not None:
+                across += float(force.magnitude) * (cos(radians(float(force.angleDeg))) * member.n[0] + sin(radians(float(force.angleDeg))) * member.n[1])
+            loaded = next((m for m in self.members.values() if m.base is not None and m.base.id == body.id), None)
+            normal = -across + (loaded.normal if loaded is not None else 0.0)
+            if normal <= EPSILON:
+                self.failure = ("The push lifts the top block off the block under it, so make it smaller or aim it lower." if member.kind == "stacked"
+                                else "The push lifts the block off the surface, so make it smaller or aim it lower.")
+                return
+            member.normal = normal
+
+        for member in self.members.values():
+            if member.kind == "surface":
+                mu_s, mu_k = friction_pair(member.surface)
+                if mu_s > 0:
+                    self.rubs.append(Rub(member.body.id, member.surface.id, None, mu_s, mu_k, member.normal))
+            elif member.kind == "stacked":
+                mu_s, mu_k = friction_pair(member.body)
+                if mu_s > 0:
+                    self.rubs.append(Rub(member.body.id, member.base.id, member.base.id, mu_s, mu_k, member.normal))
+
+        for rope in scene.ropes:
+            a, b = self.members[rope.fromBodyId], self.members[rope.toBodyId]
+            if rope.pulleyId is None:
+                ax, ay = _centre(scene, a.body)
+                bx, by = _centre(scene, b.body)
+                toward = 1 if (bx - ax) * a.e[0] - (by - ay) * a.e[1] > 0 else -1
+                self.links.append(Link("rope", rope.id, a.body.id, b.body.id, toward, -toward))
+            else:
+                pulley = next(p for p in scene.pulleys if p.id == rope.pulleyId)
+                self.links.append(Link("rope", rope.id, a.body.id, b.body.id, self._toward(a, pulley), self._toward(b, pulley)))
+
+        on_surface = [m for m in self.members.values() if m.kind == "surface"]
+        for index, first in enumerate(on_surface):
+            for second in on_surface[index + 1:]:
+                if first.surface.id != second.surface.id:
+                    continue
+                gap = abs(float(first.body.s) - float(second.body.s)) * float(first.surface.length)
+                if abs(gap - BODY_SIZE) <= CONTACT_TOLERANCE:
+                    toward = 1 if float(second.body.s) > float(first.body.s) else -1
+                    self.links.append(Link("contact", f"contact:{first.body.id}:{second.body.id}", first.body.id, second.body.id, toward, -toward))
+
+        for spring in scene.springs:
+            member = self.members.get(spring.bodyId)
+            if member is None:
+                continue
+            if spring.end == "hook":
+                stretch = hook_stretch(scene, spring) or 0.0
+                force = float(spring.k) * stretch  # up when stretched
+            else:
+                stretch = surface_stretch(scene, spring) or 0.0
+                post = 1 if spring.end == 1 else -1  # the way to the post along the surface's rising direction
+                force = float(spring.k) * stretch * post
+            member.spring, member.spring_force = spring, force
+            member.known += force
+
+    def _toward(self, member: Member, pulley) -> int:
+        """+1 when the pulley lies ahead along the block's track (up for a block in the air), else -1."""
+        if member.kind == "air":
+            return 1
+        x, y = _centre(self.scene, member.body)
+        dx, dy = float(pulley.x) - x, -(float(pulley.y) - y)
+        return 1 if dx * member.e[0] + dy * member.e[1] > 0 else -1
+
+    # -- solving by cases -------------------------------------------------------------------------------------------
+    def _solve_case(self, taut: tuple[bool, ...], slips: tuple[int, ...]) -> tuple[Outcome, float] | None:
+        """One combination: active links (taut ropes, touching blocks) and each rub's state (0 holds, ±1 slips that way)."""
+        ids = list(self.members)
+        index = {body_id: i for i, body_id in enumerate(ids)}
+        active = [link for link, on in zip(self.links, taut) if on]
+        holding = [rub for rub, slip in zip(self.rubs, slips) if slip == 0]
+        n, columns = len(ids), len(ids) + len(active) + len(holding)
+        rows: list[list[float]] = []
+        rhs: list[float] = []
+        known = {body_id: self.members[body_id].known for body_id in ids}
+        for rub, slip in zip(self.rubs, slips):
+            if slip:
+                friction = -slip * rub.mu_k * rub.normal
+                known[rub.body] += friction
+                if rub.base is not None:
+                    known[rub.base] -= friction
+        for body_id in ids:
+            row = [0.0] * columns
+            row[index[body_id]] = float(self.members[body_id].body.mass)
+            for j, link in enumerate(active):
+                if link.a == body_id:
+                    row[n + j] -= link.sa if link.kind == "rope" else -link.sa
+                if link.b == body_id:
+                    row[n + j] -= link.sb if link.kind == "rope" else -link.sb
+            for j, rub in enumerate(holding):
+                if rub.body == body_id:
+                    row[n + len(active) + j] -= 1.0
+                if rub.base == body_id:
+                    row[n + len(active) + j] += 1.0
+            rows.append(row)
+            rhs.append(known[body_id])
+        for link in active:
+            row = [0.0] * columns
+            row[index[link.a]] += link.sa
+            row[index[link.b]] += link.sb
+            rows.append(row)
+            rhs.append(0.0)
+        for rub in holding:
+            row = [0.0] * columns
+            row[index[rub.body]] = 1.0
+            if rub.base is not None:
+                row[index[rub.base]] = -1.0
+            rows.append(row)
+            rhs.append(0.0)
+
+        size = max([1.0] + [abs(value) for value in rhs])
+        # Held friction shares a load in proportion to what each contact can hold; everything else is nearly free.
+        weights = [1e-6] * (n + len(active)) + [1.0 / max(EPSILON, rub.limit) for rub in holding]
+        solved = _linear_solve(rows, rhs, weights)
+        if solved is None:
+            return None
+        solution, open_unknowns = solved
+        if max([0.0] + [abs(sum(a * x for a, x in zip(row, solution)) - b) for row, b in zip(rows, rhs)]) > 1e-7 * size:
+            return None
+        if any(j < n for j in open_unknowns):
+            return None  # the accelerations themselves are open: never the case for a well-posed scene
+        optional: set[str] = {link.id for j, link in enumerate(active) if n + j in open_unknowns}
+        optional |= {rub.body for j, rub in enumerate(holding) if n + len(active) + j in open_unknowns}
+
+        accelerations = {body_id: float(solution[index[body_id]]) for body_id in ids}
+        tol_a = 1e-9 * max(1.0, self.g)
+        tol_f = 1e-7 * size
+        for j, link in enumerate(active):
+            if solution[n + j] < -tol_f:
+                return None
+        for link, on in zip(self.links, taut):
+            if on:
+                continue
+            closing = link.sa * accelerations[link.a] + link.sb * accelerations[link.b]
+            # A slack rope's blocks must not pull it longer; parted blocks must not run into each other.
+            if link.kind == "rope" and closing < -tol_a:
+                return None
+            if link.kind == "contact" and closing > tol_a:
+                return None
+        frictions: dict[str, float] = {}
+        states: dict[str, str] = {}
+        for j, rub in enumerate(holding):
+            value = float(solution[n + len(active) + j])
+            if abs(value) > rub.limit + tol_f:
+                return None
+            frictions[rub.body], states[rub.body] = value, "static"
+        for rub, slip in zip(self.rubs, slips):
+            if not slip:
+                continue
+            relative = accelerations[rub.body] - (accelerations[rub.base] if rub.base is not None else 0.0)
+            if slip * relative <= tol_a:
+                return None
+            frictions[rub.body], states[rub.body] = -slip * rub.mu_k * rub.normal, "kinetic"
+        links = {link.id: max(0.0, float(solution[n + j])) for j, link in enumerate(active)}
+        rank = sum(1 for slip in slips if slip == 0) * 1000 + sum(taut)
+        return Outcome(accelerations, links, frictions, states, optional), rank
+
+    def solve(self) -> Outcome | None:
+        """The most-holding, most-linked consistent case: cases are tried in that order, so the first one found wins."""
+        cases = [(taut, slips) for taut in product((True, False), repeat=len(self.links)) for slips in product((0, 1, -1), repeat=len(self.rubs))]
+        cases.sort(key=lambda case: -(sum(1 for slip in case[1] if slip == 0) * 1000 + sum(case[0])))
+        for taut, slips in cases:
+            found = self._solve_case(taut, slips)
+            if found is not None:
+                return found[0]
+        return None
+
+
+# -- the answer -------------------------------------------------------------------------------------------------------
+def _label(scene: Scene, body_id: str) -> str:
+    return next((b.label for b in scene.bodies if b.id == body_id), body_id)
+
+
+def _groups(system: System, outcome: Outcome) -> list[list[str]]:
+    """Blocks that move as one: joined by taut ropes, by blocks pressing on each other, or by friction that holds."""
+    parent = {body_id: body_id for body_id in system.members}
+
+    def find(item: str) -> str:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    for link in system.links:
+        if link.id in outcome.links:
+            parent[find(link.a)] = find(link.b)
+    for rub in system.rubs:
+        if rub.base is not None and outcome.states.get(rub.body) == "static":
+            parent[find(rub.body)] = find(rub.base)
+    groups: dict[str, list[str]] = {}
+    for body_id in system.members:
+        groups.setdefault(find(body_id), []).append(body_id)
+    return sorted(groups.values(), key=lambda group: min(_label(system.scene, body_id) for body_id in group))
+
+
+def _gear(system: System, outcome: Outcome, group: list[str]) -> dict[str, int]:
+    """How each block of a linked group moves when the first one moves +1 along its track: ±1 per block."""
+    gears = {group[0]: 1}
+    changed = True
+    while changed:
+        changed = False
+        for link in system.links:
+            if link.id not in outcome.links:
+                continue
+            for here, there, s_here, s_there in ((link.a, link.b, link.sa, link.sb), (link.b, link.a, link.sb, link.sa)):
+                if here in gears and there in group and there not in gears:
+                    gears[there] = -gears[here] * s_here * s_there
+                    changed = True
+        for rub in system.rubs:
+            if rub.base is not None and outcome.states.get(rub.body) == "static":
+                for here, there in ((rub.body, rub.base), (rub.base, rub.body)):
+                    if here in gears and there in group and there not in gears:
+                        gears[there] = gears[here]
+                        changed = True
+    return gears
+
+
+def _way(member: Member, sign: float) -> str:
+    """Plain words for moving `sign` along a block's track."""
+    if member.kind == "air":
+        return "up" if sign > 0 else "down"
+    if abs(member.theta) < 1e-9:
+        return "to the right" if sign > 0 else "to the left"
+    rising = member.e[1] * sign > 0
+    return "up the slope" if rising else "down the slope"
+
+
+def solve_system(scene: Scene) -> Analysis:
+    if scene.springs and (len(scene.bodies) > 1 or scene.ropes):
+        return _unsupported("A spring works with one block on its own, so remove the other blocks and ropes.")
+    if not scene.bodies:
+        return _unsupported("Add a block, then press play.")
+    system = System(scene)
+    if system.failure:
+        return _unsupported(system.failure)
+    outcome = system.solve()
+    if outcome is None:
+        return _unsupported("The solver cannot settle this setup, so change a value or try a preset.")
+    return _answer(system, outcome)
+
+
+def _answer(system: System, outcome: Outcome) -> Analysis:
+    scene, g = system.scene, system.g
+    forces: list[Force] = []
+    moving = {body_id: a for body_id, a in outcome.accelerations.items() if abs(a) > 1e-9 * max(1.0, g)}
+
+    def add(body_id: str, kind: str, magnitude: float, angle: float, agent: str, regime: str | None = None, optional: bool = False) -> None:
+        if magnitude <= 1e-9:
+            return
+        forces.append(Force(bodyId=body_id, type=kind, magnitude=_round(magnitude), angleDeg=_angle(angle), exertedBy=agent, regime=regime, optional=optional))
+
+    def along(member: Member, value: float) -> float:
+        """The angle of a force `value` along the member's track (its sign picks the way)."""
+        base = degrees(atan2(member.e[1], member.e[0]))
+        return base if value >= 0 else base + 180
+
+    pushes = {force.bodyId: force for force in scene.appliedForces}
+    stacked_on = {m.base.id: m for m in system.members.values() if m.base is not None}
+    for body_id, member in system.members.items():
+        body = member.body
+        add(body_id, "gravity", float(body.mass) * g, 270, "earth")
+        if member.kind == "surface":
+            add(body_id, "normal", member.normal, member.theta + 90, member.surface.id)
+        elif member.kind == "stacked":
+            add(body_id, "normal", member.normal, member.theta + 90, member.base.id)
+        top = stacked_on.get(body_id)
+        if top is not None:
+            # The block on top presses down on this one, and its friction pulls back on it.
+            add(body_id, "normal", top.normal, top.theta + 270, top.body.id)
+            friction = outcome.frictions.get(top.body.id, 0.0)
+            add(body_id, "friction", abs(friction), along(member, -friction), top.body.id, outcome.states.get(top.body.id), top.body.id in outcome.optional)
+        if body_id in outcome.frictions:
+            rub = next(r for r in system.rubs if r.body == body_id)
+            friction = outcome.frictions[body_id]
+            add(body_id, "friction", abs(friction), along(member, friction), rub.support, outcome.states[body_id], body_id in outcome.optional)
+        for link in system.links:
+            if link.id not in outcome.links:
+                continue
+            for end, sign in ((link.a, link.sa), (link.b, link.sb)):
+                if end != body_id:
+                    continue
+                value = outcome.links[link.id]
+                if link.kind == "rope":
+                    add(body_id, "tension", value, along(member, sign), link.id, optional=link.id in outcome.optional)
+                else:
+                    other = link.b if end == link.a else link.a
+                    add(body_id, "normal", value, along(member, -sign), other, optional=link.id in outcome.optional)
+        if body_id in pushes:
+            add(body_id, "applied", float(pushes[body_id].magnitude), float(pushes[body_id].angleDeg), "hand")
+        if member.spring is not None:
+            add(body_id, "spring", abs(member.spring_force), along(member, member.spring_force), member.spring.id)
+
+    order = sorted(moving, key=lambda body_id: _label(scene, body_id))
+    motion = [Motion(bodyId=body_id, directionDeg=_angle(along(system.members[body_id], moving[body_id])), acceleration=_round(abs(moving[body_id]))) for body_id in order]
+    groups = _groups(system, outcome)
+    drive, limit = 0.0, 0.0
+    single = len(groups) == 1 and not any(m.kind == "stacked" for m in system.members.values())
+    if single:
+        gears = _gear(system, outcome, groups[0])
+        if len(gears) == len(groups[0]):
+            drive = sum(gears[body_id] * system.members[body_id].known for body_id in groups[0])
+            limit = sum(rub.limit for rub in system.rubs if rub.body in gears)
+            if moving:
+                lead = order[0]
+                if gears[lead] * moving[lead] < 0:
+                    drive = -drive
+    tension = next((outcome.links[link.id] for link in system.links if link.kind == "rope" and link.id in outcome.links), None)
+    if tension is None and scene.ropes:
+        tension = 0.0
+    acceleration = abs(moving[order[0]]) if order else 0.0
+    return Analysis(
+        supported=True,
+        forces=forces,
+        drive=_round(drive),
+        maxStaticFriction=_round(limit),
+        regime="moving" if moving else "static",
+        acceleration=_round(acceleration),
+        tension=None if tension is None else _round(tension),
+        motion=motion,
+        hint=_hint(system, outcome, groups, moving, drive, limit, single),
+    )
+
+
+def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dict[str, float], drive: float, limit: float, single: bool) -> str:
+    scene = system.scene
+    members = system.members
+    label = lambda body_id: _label(scene, body_id)  # noqa: E731
+    stacked = next((m for m in members.values() if m.kind == "stacked"), None)
+    contacts = [link for link in system.links if link.kind == "contact" and link.id in outcome.links and outcome.links[link.id] > 1e-6]
+
+    if stacked is not None:
+        top, base = stacked.body.id, stacked.base.id
+        friction = abs(outcome.frictions.get(top, 0.0))
+        cap = next((rub.limit for rub in system.rubs if rub.body == top), 0.0)
+        if not moving:
+            return "Friction holds both blocks, so nothing moves."
+        if outcome.states.get(top) == "static" or top not in outcome.states and abs(moving.get(top, 0) - moving.get(base, 0)) < 1e-9:
+            a = abs(moving.get(top, moving.get(base, 0.0)))
+            return f"The top block needs {friction:.1f} N of friction to keep up and can get up to {cap:.1f} N, so both blocks move together at {a:.2f} m/s²."
+        parts = [f"{label(body_id)} at {abs(moving.get(body_id, 0.0)):.2f} m/s²" if body_id in moving else f"{label(body_id)} stays put" for body_id in sorted(members, key=label)]
+        if cap > 0:
+            return f"Friction between the blocks can give the top block only {cap:.1f} N, so it slips: {', '.join(parts)}."
+        return f"Nothing grips the top block, so it slips: {', '.join(parts)}."
+
+    if len(members) == 1:
+        member = next(iter(members.values()))
+        weight = float(member.body.mass) * system.g
+        if member.kind == "air":
+            if member.spring is not None:
+                pull = member.spring_force
+                if not moving:
+                    return f"The spring's {abs(pull):.1f} N pull balances the {weight:.1f} N weight, so the block hangs still."
+                a = moving[member.body.id]
+                if abs(pull) < 1e-9:
+                    return f"The spring starts at its natural length, so the block sets off {_way(member, a)} at {abs(a):.2f} m/s²."
+                word = "pull" if pull > 0 else "push"
+                return f"The spring's {abs(pull):.1f} N {word} and the {weight:.1f} N weight leave a net force, so the block sets off {_way(member, a)} at {abs(a):.2f} m/s²."
+            push = next((f for f in scene.appliedForces if f.bodyId == member.body.id), None)
+            if not moving:
+                return f"The {weight:.1f} N weight is balanced, so the block stays where it is."
+            a = moving[member.body.id]
+            if push is None:
+                return f"Only gravity acts, so the block falls at {abs(a):.2f} m/s²."
+            return f"The {float(push.magnitude):.1f} N push and the {weight:.1f} N weight leave {abs(a) * float(member.body.mass):.1f} N, so the block accelerates {_way(member, a)} at {abs(a):.2f} m/s²."
+
+    # On level ground every pull along the track comes from a hand: call it a push, as students do.
+    pushed_on_flat = bool(scene.appliedForces) and all(m.kind != "air" and abs(m.theta) < 1e-9 for m in members.values())
+    if single:
+        if not moving:
+            if limit > 0:
+                noun = "push" if pushed_on_flat else "pull"
+                return f"Friction can hold up to {limit:.1f} N, more than the {abs(drive):.1f} N {noun}, so nothing moves."
+            return "The pulls balance, so nothing moves."
+        a = abs(next(iter(moving.values())))
+        many = len(members) > 1
+        who = "the blocks accelerate together" if many else "the block accelerates"
+        tail = ""
+        if contacts:
+            link = contacts[0]
+            pusher = link.a if members[link.a].known * link.sa > members[link.b].known * link.sb else link.b
+            pushed = link.b if pusher == link.a else link.a
+            tail = f", and {label(pusher)} pushes {label(pushed)} with {outcome.links[link.id]:.1f} N"
+        noun = "push" if pushed_on_flat else "pull"
+        if limit > 0:
+            return f"The {abs(drive):.1f} N {noun} beats friction's {limit:.1f} N limit, so {who} at {a:.2f} m/s²{tail}."
+        return f"The {abs(drive):.1f} N {noun} is not balanced, so {who} at {a:.2f} m/s²{tail}."
+
+    parts = []
+    for group in groups:
+        names = " and ".join(label(body_id) for body_id in sorted(group, key=label))
+        lead = next((body_id for body_id in group if body_id in moving), None)
+        if lead is None:
+            parts.append(f"{names} {'stay' if len(group) > 1 else 'stays'} put")
+        else:
+            parts.append(f"{names} {'move' if len(group) > 1 else 'moves'} at {abs(moving[lead]):.2f} m/s²")
+    return f"The blocks do not all move together: {', '.join(parts)}."

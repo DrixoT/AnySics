@@ -7,8 +7,9 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import cos, radians, sin
 
-from app.schemas import Body, Pulley, Scene, Spring, Surface
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
+from app.solver.system import hook_stretch
 
 
 def toward_pulley(body: Body, surface: Surface, pulley: Pulley) -> int:
@@ -26,16 +27,20 @@ def toward_pulley(body: Body, surface: Surface, pulley: Pulley) -> int:
 
 
 def _way(surface: Surface, direction: int) -> str:
-    if float(surface.angleDeg) == 0:
+    """Words for moving `direction` (+1: toward the surface's far end) along a surface, whichever way it leans."""
+    angle = float(surface.angleDeg)
+    if angle == 0:
         return "to the right" if direction > 0 else "to the left"
-    return "up the slope" if direction > 0 else "down the slope"
+    return "up the slope" if direction * angle > 0 else "down the slope"
 
 
 def spring_stretch(scene: Scene, spring: Spring) -> tuple[Surface, Body, float, float] | None:
     """The spring's surface, block, length and stretch in metres (stretch < 0 when squeezed), by the solver's rule.
 
-    None when the spring's block is not resting on a surface, which validation reports.
+    None when the spring's block is not resting on a surface (or hangs from a hook), which validation reports.
     """
+    if spring.end == "hook":
+        return None
     body = next((b for b in scene.bodies if b.id == spring.bodyId), None)
     surface = next((s for s in scene.surfaces if body is not None and s.id == body.surfaceId), None)
     if body is None or surface is None:
@@ -52,6 +57,18 @@ def _post_way(surface: Surface, spring: Spring) -> str:
 def _spring_relations(scene: Scene) -> list[str]:
     lines = []
     for spring in scene.springs:
+        if spring.end == "hook":
+            stretch = hook_stretch(scene, spring)
+            if stretch is None:
+                continue
+            lines.append(f"Spring {spring.id} hangs from a fixed hook straight above {spring.bodyId} and holds it from above.")
+            if abs(stretch) < 1e-9:
+                lines.append(f"Spring {spring.id} is at its natural length, so it exerts no force.")
+            elif stretch > 0:
+                lines.append(f"Spring {spring.id} is stretched by {stretch:.3f} m, so it pulls {spring.bodyId} up.")
+            else:
+                lines.append(f"Spring {spring.id} is squeezed by {-stretch:.3f} m, so it pushes {spring.bodyId} down.")
+            continue
         found = spring_stretch(scene, spring)
         if found is None:
             continue
@@ -69,14 +86,44 @@ def _spring_relations(scene: Scene) -> list[str]:
 
 
 def _relations(scene: Scene) -> list[str]:
-    """Plain statements of how the rope and any spring act on the blocks; empty when there is neither."""
-    return _rope_relations(scene) + _spring_relations(scene)
+    """Plain statements of how the ropes, touching or stacked blocks and any spring act on the blocks."""
+    return [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
 
 
-def _rope_relations(scene: Scene) -> list[str]:
-    if not scene.ropes:
-        return []
-    rope = scene.ropes[0]
+def _contact_relations(scene: Scene) -> list[str]:
+    lines = []
+    surfaces = {s.id: s for s in scene.surfaces}
+    on_surface = [b for b in scene.bodies if b.surfaceId in surfaces]
+    for index, first in enumerate(on_surface):
+        for second in on_surface[index + 1:]:
+            surface = surfaces[first.surfaceId]
+            if second.surfaceId != first.surfaceId:
+                continue
+            if abs(abs(float(first.s) - float(second.s)) * float(surface.length) - BODY_SIZE) <= CONTACT_TOLERANCE:
+                ahead, behind = (second, first) if float(second.s) > float(first.s) else (first, second)
+                lines.append(f"{behind.id} and {ahead.id} touch on {surface.id}, {ahead.id} {_way(surface, 1)} from {behind.id}: each can push the other but not pull it.")
+    for body in scene.bodies:
+        if body.onBodyId is not None:
+            mu_s, mu_k = friction_pair(body)
+            lines.append(f"{body.id} sits on top of {body.onBodyId}; between them muS is {mu_s} and muK is {mu_k}.")
+    return lines
+
+
+def _air_relations(scene: Scene) -> list[str]:
+    held = {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs}
+    return [f"{body.id} is in the air with nothing holding it." for body in scene.bodies
+            if body.surfaceId is None and body.onBodyId is None and body.id not in held]
+
+
+def _rope_relations(scene: Scene, rope) -> list[str]:
+    if rope.pulleyId is None:
+        ends = [next((b for b in scene.bodies if b.id == body_id), None) for body_id in (rope.fromBodyId, rope.toBodyId)]
+        surface = next((s for s in scene.surfaces if ends[0] is not None and s.id == ends[0].surfaceId), None)
+        if None in ends or surface is None:
+            return []
+        first, second = ends
+        toward = 1 if float(second.s) > float(first.s) else -1
+        return [f"Rope {rope.id} ties {first.id} straight to {second.id} along {surface.id}: it can pull {first.id} {_way(surface, toward)} and {second.id} {_way(surface, -toward)}, never push."]
     pulley = next((p for p in scene.pulleys if p.id == rope.pulleyId), None)
     ends = [next((b for b in scene.bodies if b.id == body_id), None) for body_id in (rope.fromBodyId, rope.toBodyId)]
     if pulley is None or None in ends:
@@ -102,18 +149,32 @@ def _rope_relations(scene: Scene) -> list[str]:
             f"Rope {rope.id} joins {left.id} and {right.id} over pulley {pulley.id}.",
             f"Both blocks hang straight down from the pulley, {left.id} on the left and {right.id} on the right.",
         ]
+    if len(resting) == 2:
+        lines = [f"Rope {rope.id} joins {first.id} and {second.id} over pulley {pulley.id}."]
+        for block in resting:
+            surface = next((s for s in scene.surfaces if s.id == block.surfaceId), None)
+            if surface is not None:
+                way = _way(surface, toward_pulley(block, surface, pulley))
+                lines.append(f"The pulley is {way} from {block.id}, so the rope pulls {block.id} {way} along {surface.id}.")
+        return lines
     return []
 
 
 def physical_scene(scene: Scene) -> dict:
     """The scene in a y-up frame without pixel positions, plus the relations the diagram makes visible."""
     bodies = []
+    held = {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs}
     for body in scene.bodies:
         entry: dict = {"id": body.id, "label": body.label, "massKg": float(body.mass)}
-        if body.surfaceId is None:
+        if body.onBodyId is not None:
+            mu_s, mu_k = friction_pair(body)
+            entry.update(onBlock=body.onBodyId, muS=mu_s, muK=mu_k)
+        elif body.surfaceId is not None:
+            entry["on"] = body.surfaceId
+        elif body.id in held:
             entry["hanging"] = True
         else:
-            entry["on"] = body.surfaceId
+            entry["free"] = True
         bodies.append(entry)
     return {
         "g": float(scene.g),
@@ -137,6 +198,13 @@ def _springs(scene: Scene) -> list[dict]:
     out = []
     for spring in scene.springs:
         entry: dict = {"id": spring.id, "onBody": spring.bodyId, "kNPerM": float(spring.k), "restM": float(spring.rest)}
+        if spring.end == "hook":
+            stretch = hook_stretch(scene, spring)
+            if stretch is not None:
+                entry["stretchM"] = round(stretch, 4)
+                entry["post"] = "a hook straight above the block"
+            out.append(entry)
+            continue
         found = spring_stretch(scene, spring)
         if found is not None:
             surface, _, _, stretch = found

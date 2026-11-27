@@ -8,9 +8,9 @@ FORCES = {
 
 DIRECTIONS = {
     "gravity": "straight down",
-    "normal": "straight out of the surface",
+    "normal": "straight out of the surface that pushes",
     "friction": "along the surface, against the slide",
-    "tension": "along the rope, toward the pulley",
+    "tension": "along the rope, away from the block",
     "applied": "the way the hand pushes",
     "spring": "along the spring, back toward its natural length",
 }
@@ -27,6 +27,9 @@ def _agent(value: str, scene: Scene) -> str:
         return "rope"
     if value in {spring.id for spring in scene.springs}:
         return "spring"
+    block = next((body for body in scene.bodies if body.id == value), None)
+    if block is not None:
+        return f"block {block.label}"
     return value
 
 
@@ -45,7 +48,8 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
     if finding.kind == "misdirected":
         return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points {DIRECTIONS.get(finding.forceType, 'another way')}."}
     if finding.kind == "wrong_agent":
-        force = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == finding.forceType), None)
+        same = [f for f in reference.forces if f.bodyId == finding.bodyId and f.type == finding.forceType]
+        force = next((f for f in same if finding.expectedAngleDeg is not None and abs((f.angleDeg - finding.expectedAngleDeg + 180) % 360 - 180) < 1e-6), same[0] if same else None)
         agent = _agent(force.exertedBy, scene) if force else "the object"
         return {"question": f"Which object exerts the {name} ({sym})?", "explanation": f"The {name} is exerted by the {agent}."}
     value = finding.expectedMagnitude or 0
