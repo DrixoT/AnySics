@@ -5,11 +5,11 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
 import { beginGesture, cancelGesture, endGesture } from "../scene/history";
-import { bodyPose, nearestSurface, pulleyRadius, sceneBounds, snapTarget, springClamp, springGeometry } from "../scene/geometry";
+import { bodyPose, inAir, nearestSurface, pulleyRadius, sceneBounds, snapTarget, springClamp, springGeometry, stackTarget, touchSnap } from "../scene/geometry";
 import { issue as makeIssue, validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
-import { canPush, canSpring, createPlacement, createSpring, toolIssue } from "./placement";
+import { airAngle, canPush, canSpring, createPlacement, createSpring, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
 import type { StageTransform } from "./camera";
 import { newId } from "../scene/id";
@@ -71,7 +71,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
       if (checked.issue) { setLiveIssue(checked.issue); return; }
       beginGesture();
       useSceneStore.getState().add("rope", result.rope);
-      for (const body of repositionHangingBodies(scene, result.rope)) useSceneStore.getState().update(body.id, { x: body.x });
+      for (const body of repositionHangingBodies(scene, result.rope)) useSceneStore.getState().update(body.id, { x: body.x, y: body.y });
       endGesture();
       setLiveIssue(null);
     }
@@ -95,7 +95,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     if (tool !== "applied") { clickBody(body); return; }
     const store = useSceneStore.getState();
     if (!canPush(store.scene, body)) { setLiveIssue(toolIssue(store.scene, "applied") ?? makeIssue("unknown_surface")); return; }
-    store.add("appliedForce", { id: id("f"), bodyId: body.id, magnitude: 10, angleDeg: 0 }); setLiveIssue(null);
+    store.add("appliedForce", { id: id("f"), bodyId: body.id, magnitude: 10, angleDeg: inAir(body) ? 90 : 0 }); setLiveIssue(null);
   };
   const clickPulley = (pulley: Pulley) => {
     if (tool === "rope") { acceptRopePick({ kind: "pulley", id: pulley.id }); return; }
@@ -134,7 +134,8 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const onStageUp = () => {
     if (!forceStart) return;
     const point = worldPointer(), dx = point.x - forceStart.x, dy = point.y - forceStart.y, dragged = Math.hypot(dx, dy) >= 5;
-    const force: AppliedForce = { id: id("f"), bodyId: forceStart.bodyId, magnitude: dragged ? Math.min(1000, Math.max(1, Math.hypot(dx, dy) / 6)) : 10, angleDeg: dragged ? -Math.atan2(dy, dx) * 180 / Math.PI : 0 };
+    const pushed = useSceneStore.getState().scene.bodies.find((item) => item.id === forceStart.bodyId), aimed = dragged ? -Math.atan2(dy, dx) * 180 / Math.PI : 0;
+    const force: AppliedForce = { id: id("f"), bodyId: forceStart.bodyId, magnitude: dragged ? Math.min(1000, Math.max(1, Math.hypot(dx, dy) / 6)) : 10, angleDeg: pushed && inAir(pushed) ? airAngle(dragged ? aimed : 90) : aimed };
     useSceneStore.getState().add("appliedForce", force);
     setForceStart(null);
   };
@@ -172,12 +173,23 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const store = useSceneStore.getState();
     const surface = store.scene.surfaces.find((surface) => surface.id === body.surfaceId);
     const snap = surface && nearestSurface({ ...store.scene, surfaces: [surface] }, { x, y });
-    store.update(body.id, snap ? { s: springClamp(store.scene, body, snap.s) } : { x, y });
+    // A block lifted off the block under it travels free until it is dropped.
+    store.update(body.id, snap ? { s: springClamp(store.scene, body, snap.s) } : current(body.id)?.onBodyId ? { onBodyId: null, x, y } : { x, y });
   };
+  const current = (bodyId: string) => useSceneStore.getState().scene.bodies.find((item) => item.id === bodyId);
   const finishBodyDrag = (body: Body, x: number, y: number) => {
     moveBody(body, x, y);
-    const store = useSceneStore.getState(), snap = !body.surfaceId && snapTarget(store.scene, { x, y });
-    if (snap) store.update(body.id, { surfaceId: snap.surfaceId, s: snap.s });
+    const store = useSceneStore.getState(), now = current(body.id) ?? body;
+    if (now.surfaceId) {
+      // Dropped beside a block on its surface: it settles touching it.
+      store.update(body.id, { s: springClamp(store.scene, now, touchSnap(store.scene, now.surfaceId, now.s, body.id)) });
+    } else {
+      // A block on a rope or a spring stays off other blocks' tops (a stacked block holds neither).
+      const held = store.scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || store.scene.springs.some((spring) => spring.bodyId === body.id);
+      const stack = held ? null : stackTarget(store.scene, { x, y }, body.id), snap = !stack && snapTarget(store.scene, { x, y });
+      if (stack) store.update(body.id, { onBodyId: stack.baseId, s: 0, muS: now.muS ?? .4, muK: now.muK ?? .3 });
+      else if (snap) store.update(body.id, { surfaceId: snap.surfaceId, s: touchSnap(store.scene, snap.surfaceId, snap.s, body.id) });
+    }
     setDraggedBodyId(null);
   };
   const onKey = (event: KeyboardEvent, key: string, canvasFocused: boolean) => {

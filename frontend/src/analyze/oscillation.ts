@@ -1,6 +1,7 @@
-import { BODY_SIZE, PX_PER_METRE, signed, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, signed, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis, Force } from "./api";
+import { FALL_ROOM, accelerationOf } from "./displacement";
 
 /** The longest a spring run plays, in seconds: a frictionless spring would swing forever. */
 export const SPRING_RUN_MAX = 6;
@@ -14,23 +15,27 @@ export type Swing = { start: number; from: number; centre: number; length: numbe
  * centred so the AI's kinetic friction opposes it, which shrinks every swing by 2f/k, until the spring's pull at a
  * turning point no longer beats the AI's μsN. A wrong `a` shows as a wrong centre. A swing that would carry the block
  * past the surface's end or squeeze the spring below its shortest length ends the run where the block meets that limit.
- * `q` is metres up the slope from the release; `direction` is +1 when the block sets off up the slope.
+ * `q` is metres up the slope from the release; `direction` is +1 when the block sets off up the slope. A block hung
+ * from a hook swings straight up and down (`q` metres up) with no friction, so its run lasts SPRING_RUN_MAX.
  */
 export function springRun(scene: Scene, answer: Analysis) {
   const motion = answer.motion[0], spring = motion && scene.springs.find(({ bodyId }) => bodyId === motion.bodyId);
-  const body = spring && scene.bodies.find(({ id }) => id === spring.bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
-  const layout = spring && springGeometry(scene, spring);
-  if (!answer.supported || answer.regime === "static" || !spring || !body || !surface || !layout || !(answer.acceleration > 0) || !(spring.k > 0) || !(body.mass > 0)) return null;
+  const body = spring && scene.bodies.find(({ id }) => id === spring.bodyId), hook = spring?.end === "hook";
+  const surface = body && !hook ? scene.surfaces.find(({ id }) => id === body.surfaceId) : undefined;
+  const layout = spring && springGeometry(scene, spring), acceleration = accelerationOf(answer);
+  if (!answer.supported || answer.regime === "static" || !spring || !body || !(hook || surface) || !layout || !(acceleration > 0) || !(spring.k > 0) || !(body.mass > 0)) return null;
   const k = spring.k, m = body.mass, omega = Math.sqrt(k / m), half = Math.PI / omega;
-  const angle = motion.directionDeg * Math.PI / 180, slope = slopeUnit(surface);
+  const angle = motion.directionDeg * Math.PI / 180, slope = surface ? slopeUnit(surface) : { x: 0, y: -1 };
   const direction = Math.cos(angle) * slope.x - Math.sin(angle) * slope.y >= 0 ? 1 : -1;
-  const kinetic = answer.forces.find((force) => force.bodyId === body.id && force.type === "friction")?.magnitude ?? 0;
-  const holds = Math.max(0, answer.maxStaticFriction);
+  const kinetic = surface ? answer.forces.find((force) => force.bodyId === body.id && force.type === "friction")?.magnitude ?? 0 : 0;
+  const holds = surface ? Math.max(0, answer.maxStaticFriction) : 0;
   // The pull along the slope at q, before friction, is drive0 - k·q; at release it must equal m·a + f in the travel direction.
-  const drive0 = direction * (m * answer.acceleration + kinetic);
-  // Where the block can go, in q: the surface's ends and the spring's shortest length.
-  const edge = BODY_SIZE / 2 / surface.length, toQ = (s: number) => (s - body.s) * surface.length / PX_PER_METRE;
-  const low = toQ(Math.max(edge, springClamp(scene, body, 0))), high = toQ(Math.min(1 - edge, springClamp(scene, body, 1)));
+  const drive0 = direction * (m * acceleration + kinetic);
+  // Where the block can go, in q: the surface's ends and the spring's shortest length; under a hook, the spring's
+  // shortest length above and the fall room below.
+  const edge = surface ? BODY_SIZE / 2 / surface.length : 0, toQ = (s: number) => (s - body.s) * (surface?.length ?? 0) / PX_PER_METRE;
+  const low = surface ? toQ(Math.max(edge, springClamp(scene, body, 0))) : -(FALL_ROOM - BODY_SIZE / 2) / PX_PER_METRE;
+  const high = surface ? toQ(Math.min(1 - edge, springClamp(scene, body, 1))) : Math.max(0, layout.length - SPRING_MIN) / PX_PER_METRE;
   const swings: Swing[] = [];
   let q = 0, heading = direction, t = 0, stopped = false, settled = false;
   while (t < SPRING_RUN_MAX && swings.length < 64) {
@@ -50,7 +55,7 @@ export function springRun(scene: Scene, answer: Analysis) {
     if (Math.abs(pull) <= holds + 1e-9) { settled = true; break; }
     heading = pull > 0 ? 1 : -1;
   }
-  return { body, spring, surface, direction, omega, half, swings, rest: q, stopped, settled, duration: Math.min(SPRING_RUN_MAX, t), k, m, kinetic, holds, drive0, x0: layout.x, sign: layout.sign, theta: surface.angleDeg };
+  return { body, spring, surface, direction, omega, half, swings, rest: q, stopped, settled, duration: Math.min(SPRING_RUN_MAX, t), k, m, kinetic, holds, drive0, x0: layout.x, sign: layout.sign, theta: surface ? surface.angleDeg : 90 };
 }
 
 export type SpringRun = NonNullable<ReturnType<typeof springRun>>;
@@ -85,13 +90,15 @@ export const springLaneSpeed = (run: SpringRun, t: number) => springState(run, t
 export function springForcesAt(run: SpringRun, answer: Analysis, t: number) {
   const { q } = springState(run, t), swing = swingAt(run, Math.max(0, Math.min(run.duration, t)));
   const along = (force: Force) => force.magnitude * Math.cos((force.angleDeg - run.theta) * Math.PI / 180);
+  // A spring released at its natural length has no force in the answer yet: it starts from zero.
   const released = answer.forces.find((force) => force.bodyId === run.body.id && force.type === "spring");
+  const listed = released ? answer.forces : [...answer.forces, { bodyId: run.body.id, type: "spring" as const, magnitude: 0, angleDeg: run.theta, exertedBy: run.spring.id, regime: null }];
   const spring = (released ? along(released) : 0) - run.k * q, pull = run.drive0 - run.k * q;
   const heading = swing ? Math.sign(swing.centre - swing.from) : 0;
   const friction = swing ? -heading * run.kinetic : -Math.max(-run.holds, Math.min(run.holds, pull));
   const a = swing ? (pull + friction) / run.m : 0;
   const toward = (value: number) => value >= 0 ? run.theta : run.theta + 180;
-  const forces = answer.forces.map((force): Force => force.bodyId !== run.body.id ? force
+  const forces = listed.map((force): Force => force.bodyId !== run.body.id ? force
     : force.type === "spring" ? { ...force, magnitude: Math.abs(spring) < 1e-9 ? 0 : Math.abs(spring), angleDeg: toward(spring) % 360 }
     : force.type === "friction" ? { ...force, magnitude: Math.abs(friction) < 1e-9 ? 0 : Math.abs(friction), angleDeg: toward(friction) % 360, regime: swing ? "kinetic" : "static" }
     : force);
@@ -114,7 +121,8 @@ export function stopSentence(run: SpringRun, answer: Analysis) {
   const x = run.x0 + run.sign * run.rest, at = `At x = ${signed(x)} m`;
   if (run.stopped) {
     const last = run.swings[run.swings.length - 1], towardPost = run.sign * (run.rest - last.from) < 0;
-    return towardPost ? `${at} the spring is squeezed as short as it goes, so the block stops.` : `${at} the block reaches the end of the surface, so it stops.`;
+    if (towardPost) return `${at} the spring is squeezed as short as it goes, so the block stops.`;
+    return run.surface ? `${at} the block reaches the end of the surface, so it stops.` : `${at} the block has dropped as far as the view goes, so the run stops.`;
   }
   const pull = Math.abs(run.drive0 - run.k * run.rest).toFixed(1), word = x < 0 ? "push" : "pull";
   const others = [...(run.theta > 0 ? ["gravity"] : []), ...(answer.forces.some((force) => force.bodyId === run.body.id && force.type === "applied") ? ["the hand"] : [])];
@@ -138,7 +146,7 @@ export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalys
   if (!run) return answer;
   const live = springForcesAt(run, answer, t);
   const largest = Math.max(...answer.forces.map(({ magnitude }) => magnitude), ...[0, ...run.swings.map(({ start }) => start), run.duration].flatMap((time) => springForcesAt(run, answer, time).forces.map(({ magnitude }) => magnitude)));
-  return { ...answer, forces: live.forces, acceleration: live.aStretch, newtonLength: SPRING_ARROW_MAX / Math.max(1e-9, largest) };
+  return { ...answer, forces: live.forces, acceleration: live.aStretch, motion: answer.motion.map((item) => item.bodyId === run.body.id ? { ...item, acceleration: live.aStretch } : item), newtonLength: SPRING_ARROW_MAX / Math.max(1e-9, largest) };
 }
 
 /**
@@ -146,7 +154,9 @@ export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalys
  * so the clamp here only guards rounding.
  */
 export function springSceneAt(scene: Scene, run: SpringRun, t: number): Scene {
-  const { q } = springState(run, t), { body, surface } = run, edge = BODY_SIZE / 2 / surface.length;
+  const { q } = springState(run, t), { body, surface } = run;
+  if (!surface) return { ...scene, bodies: scene.bodies.map((item) => item.id === body.id ? { ...item, y: body.y - q * PX_PER_METRE } : item) };
+  const edge = BODY_SIZE / 2 / surface.length;
   const s = springClamp(scene, body, Math.max(edge, Math.min(1 - edge, body.s + q * PX_PER_METRE / surface.length)));
   return { ...scene, bodies: scene.bodies.map((item) => item.id === body.id ? { ...item, s } : item) };
 }

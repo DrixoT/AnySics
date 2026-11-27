@@ -91,7 +91,8 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       return <span key={`ideal-${pulley.id}`} title="Frictionless" aria-label="Frictionless" className={idealizationChip} style={{ left: point.x, top: point.y }}>μ 0</span>;
     })}
     {scene.ropes.filter((item) => item.id === selectionId || item.id === hoverId).map((rope) => {
-      const path = ropePath(scene, rope), index = Math.max(0, Math.floor(path.length / 4)), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
+      // The middle point of the path (an x, so an even index into the flat list).
+      const path = ropePath(scene, rope), index = 2 * Math.floor(path.length / 4), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
     })}
     {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
@@ -126,10 +127,10 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
   const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
-    ...scene.bodies.map((item) => ({ id: item.id, label: `Block ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` })),
+    ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `Block ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
-    ...scene.ropes.map((item) => ({ id: item.id, label: "Rope" })),
+    ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
     ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },

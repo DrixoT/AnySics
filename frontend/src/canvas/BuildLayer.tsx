@@ -6,7 +6,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { bodyPose, forceEdgePoint, snapTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd } from "../scene/geometry";
+import { bodyPose, forceEdgePoint, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, touchSnap } from "../scene/geometry";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
@@ -65,7 +65,9 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" || tool === "spring" ? "pointer" : tool ? "crosshair" : "grab";
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
-  const dragSnap = draggedBody && !draggedBody.surfaceId ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
+  const held = draggedBody && (scene.ropes.some((rope) => rope.fromBodyId === draggedBody.id || rope.toBodyId === draggedBody.id) || scene.springs.some((spring) => spring.bodyId === draggedBody.id));
+  const dragStack = draggedBody && !draggedBody.surfaceId && !held ? stackTarget(scene, bodyPose(scene, draggedBody), draggedBody.id) : null;
+  const dragSnap = draggedBody && !draggedBody.surfaceId && !dragStack ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
   const placement = preview && mode === "build" ? createPlacement(scene, tool, preview) : null;
   const targetSurface = dragSnap?.surfaceId ?? (placement?.kind === "body" ? placement.element.surfaceId : null);
   return <>
@@ -102,12 +104,13 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       return mode === "build" && !tool && <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active && !covered ? .8 : 0} listening={!covered} hitStrokeWidth={44 / transform.scale} draggable={mode === "build" && !tool && !covered} onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
         const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y;
-        const angle = Math.min(75, Math.max(0, Math.round(Math.atan2(dy, dx) * 180 / Math.PI)));
+        const angle = Math.min(75, Math.max(-75, Math.round(Math.atan2(dy, dx) * 180 / Math.PI)));
         useSceneStore.getState().update(surface.id, { angleDeg: angle, length: Math.max(100, Math.hypot(dx, dy)) });
         event.target.position(surfaceEnd(useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!));
       }} onDragEnd={(event) => { endGesture(); event.target.getStage()!.container().style.cursor = "grab"; }} />;
     })}
-    {draggedBody && dragSnap && <BlockElement body={{ ...draggedBody, surfaceId: dragSnap.surfaceId, s: dragSnap.s }} scene={scene} tokens={tokens} preview />}
+    {draggedBody && dragSnap && <BlockElement body={{ ...draggedBody, surfaceId: dragSnap.surfaceId, s: touchSnap(scene, dragSnap.surfaceId, dragSnap.s, draggedBody.id) }} scene={scene} tokens={tokens} preview />}
+    {draggedBody && dragStack && <BlockElement body={{ ...draggedBody, surfaceId: null, onBodyId: dragStack.baseId, s: 0 }} scene={scene} tokens={tokens} preview />}
     {placement?.kind === "body" && <BlockElement body={placement.element} scene={scene} tokens={tokens} preview />}
     {placement?.kind === "surface" && <SurfaceElement surface={placement.element} tokens={tokens} preview />}
     {placement?.kind === "pulley" && <PulleyElement pulley={placement.element} scene={scene} tokens={tokens} preview />}

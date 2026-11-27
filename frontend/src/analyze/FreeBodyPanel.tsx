@@ -31,7 +31,7 @@ function Diagram({ view }: { view: FreeBody }) {
   const largest = Math.max(...view.forces.map(({ magnitude }) => magnitude), 1e-6);
   // Length by size, never so long that the arrow's label leaves the drawing.
   const reach = (magnitude: number, deg: number) => Math.min(20 + 48 * magnitude / largest, room(deg) - 14);
-  const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: "∥" }, { deg: view.axisDeg + 90, name: "⊥" }];
+  const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: "∥" }, { deg: view.acrossDeg, name: "⊥" }];
   const tilt = view.slopeDeg ?? 0;
   return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Free-body diagram of block ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
     {axes.map(({ deg, name }) => {
@@ -45,7 +45,7 @@ function Diagram({ view }: { view: FreeBody }) {
       const split = Math.abs(force.along) > 0.05 && Math.abs(force.across) > 0.05;
       if (!split) return null;
       const scale = reach(force.magnitude, force.angleDeg) / force.magnitude;
-      const along = step(view.axisDeg, force.along * scale), across = step(view.axisDeg + 90, force.across * scale);
+      const along = step(view.axisDeg, force.along * scale), across = step(view.acrossDeg, force.across * scale);
       return <g key={`parts-${index}`}>
         <ArrowLine from={C} to={{ x: C.x + along.x, y: C.y + along.y }} color={colour(force)} dashed width={1.5} opacity={.7} />
         <ArrowLine from={C} to={{ x: C.x + across.x, y: C.y + across.y }} color={colour(force)} dashed width={1.5} opacity={.7} />

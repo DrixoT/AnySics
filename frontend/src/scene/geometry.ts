@@ -1,4 +1,5 @@
 import type { Body, Pulley, Rope, Scene, Spring, Surface } from "./types";
+import { CONTACT_TOLERANCE } from "./validate";
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
 export const BODY_SIZE = 56;
@@ -15,17 +16,41 @@ export function pointOnSurface(surface: Surface, s: number) {
 }
 export function slopeUnit(surface: Surface) { return { x: Math.cos(radians(surface.angleDeg)), y: -Math.sin(radians(surface.angleDeg)) }; }
 export function surfaceNormal(surface: Surface) { const slope = slopeUnit(surface); return { x: slope.y, y: -slope.x }; }
-export function bodyPose(scene: Scene, body: Body) {
+/** In the air: on no surface and on no block (hanging from a rope or a hook spring, or falling free). */
+export const inAir = (body: Body) => body.surfaceId === null && !body.onBodyId;
+/** The block a stacked block sits on, when it really is on one. */
+export function baseOf(scene: Scene, body: Body) {
+  const base = body.onBodyId ? scene.bodies.find(({ id }) => id === body.onBodyId) : undefined;
+  return base && base.id !== body.id && !base.onBodyId && scene.surfaces.some(({ id }) => id === base.surfaceId) ? base : undefined;
+}
+/** The blocks this one presses on: the block under it, a block on it, and blocks touching it on its surface. */
+export function blocksTouching(scene: Scene, body: Body) {
+  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  return scene.bodies.filter((other) => other.id !== body.id && (baseOf(scene, body)?.id === other.id || baseOf(scene, other)?.id === body.id
+    || (!!surface && other.surfaceId === surface.id && Math.abs(other.s - body.s) * surface.length - BODY_SIZE <= CONTACT_TOLERANCE)));
+}
+/** The surface a block moves along: its own, or the one under the block it sits on. */
+export function supportSurface(scene: Scene, body: Body) {
+  const holder = baseOf(scene, body) ?? body;
+  return scene.surfaces.find(({ id }) => id === holder.surfaceId);
+}
+export function bodyPose(scene: Scene, body: Body): { x: number; y: number; rotationDeg: number } {
   const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!surface) {
-    const rope = scene.ropes.find((item) => item.fromBodyId === body.id || item.toBodyId === body.id);
+    const base = baseOf(scene, body);
+    if (base) {
+      // Centred on its base's top face, plus `s` world units along it (Analyze slides a block that slips).
+      const support = scene.surfaces.find(({ id }) => id === base.surfaceId)!, pose = bodyPose(scene, base), normal = surfaceNormal(support), unit = slopeUnit(support);
+      return { x: pose.x + normal.x * BODY_SIZE + unit.x * body.s, y: pose.y + normal.y * BODY_SIZE + unit.y * body.s, rotationDeg: pose.rotationDeg };
+    }
+    const rope = scene.ropes.find((item) => item.pulleyId !== null && (item.fromBodyId === body.id || item.toBodyId === body.id));
     const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
     if (!pulley) return { x: body.x, y: body.y, rotationDeg: 0 };
     const radius = pulleyRadius(scene, pulley);
     const otherId = rope.fromBodyId === body.id ? rope.toBodyId : rope.fromBodyId;
     const other = scene.bodies.find((item) => item.id === otherId);
-    const direction = other?.surfaceId === null && scene.bodies.length === 2
-      ? (body.x <= (other?.x ?? body.x) ? -1 : 1)
+    const direction = other && inAir(other)
+      ? (body.x <= other.x ? -1 : 1)
       : body.x < pulley.x ? -1 : 1;
     return { x: pulley.x + direction * radius, y: body.y, rotationDeg: 0 };
   }
@@ -46,14 +71,54 @@ export function snapTarget(scene: Scene, point: { x: number; y: number }) {
   const snap = nearestSurface(scene, point);
   return snap && snap.distance <= 60 ? snap : null;
 }
+/** The lowest y a hanging block may rise to: clear of its pulley, or with its hook spring at its shortest. */
+export function hangingTop(scene: Scene, body: Body) {
+  const rope = scene.ropes.find((item) => item.pulleyId !== null && (item.fromBodyId === body.id || item.toBodyId === body.id));
+  const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
+  const hook = scene.springs.find((spring) => spring.bodyId === body.id && spring.end === "hook");
+  return Math.max(-Infinity, ...(pulley ? [pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2] : []), ...(hook?.hookY != null ? [hook.hookY + SPRING_MIN + BODY_SIZE / 2] : []));
+}
 export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; y: number }) {
   const surface = scene.surfaces.find((surface) => surface.id === body.surfaceId);
   if (surface) {
     const snap = nearestSurface({ ...scene, surfaces: [surface] }, point)!;
     return bodyPose(scene, { ...body, s: springClamp(scene, body, snap.s) });
   }
-  const tied = scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
-  return tied ? bodyPose(scene, { ...body, y: point.y }) : { ...point, rotationDeg: 0 };
+  if (body.onBodyId) return { ...point, rotationDeg: 0 };
+  const tied = scene.ropes.some((rope) => rope.pulleyId !== null && (rope.fromBodyId === body.id || rope.toBodyId === body.id));
+  const y = Math.max(hangingTop(scene, body), point.y);
+  return tied ? bodyPose(scene, { ...body, y }) : { x: point.x, y, rotationDeg: 0 };
+}
+/** Where a dropped block lands on another block: the nearest free top face within reach of `point`, or null. */
+export function stackTarget(scene: Scene, point: { x: number; y: number }, movingId?: string) {
+  let best: { baseId: string; distance: number } | null = null;
+  for (const base of scene.bodies) {
+    if (base.id === movingId || !base.surfaceId || scene.bodies.some((other) => other.onBodyId === base.id && other.id !== movingId)) continue;
+    const surface = scene.surfaces.find(({ id }) => id === base.surfaceId);
+    if (!surface) continue;
+    const pose = bodyPose(scene, base), normal = surfaceNormal(surface), top = { x: pose.x + normal.x * BODY_SIZE, y: pose.y + normal.y * BODY_SIZE };
+    const distance = Math.hypot(point.x - top.x, point.y - top.y);
+    if (distance <= 36 && (!best || distance < best.distance)) best = { baseId: base.id, distance };
+  }
+  return best;
+}
+/**
+ * Where a block at `s` on a surface settles beside the other blocks there: within a hand's breadth (16 units) of
+ * touching one, it is moved to touch it exactly, on the side it came from; otherwise it stays.
+ */
+export function touchSnap(scene: Scene, surfaceId: string, s: number, movingId?: string) {
+  const surface = scene.surfaces.find(({ id }) => id === surfaceId);
+  if (!surface) return s;
+  for (const other of scene.bodies) {
+    if (other.id === movingId || other.surfaceId !== surfaceId) continue;
+    const gap = (s - other.s) * surface.length;
+    if (Math.abs(gap) < BODY_SIZE + 16) {
+      const side = gap === 0 ? 1 : Math.sign(gap), snapped = other.s + side * BODY_SIZE / surface.length;
+      if (snapped >= 0 && snapped <= 1) return snapped;
+      return other.s - side * BODY_SIZE / surface.length;
+    }
+  }
+  return s;
 }
 /**
  * A spring's layout on its block's surface: the post on the surface line at `end`, `along` pointing from the post
@@ -61,14 +126,25 @@ export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; 
  * the natural-length tick on the surface line, and the signed stretch `x` in metres (positive stretched).
  */
 export function springGeometry(scene: Scene, spring: Spring) {
-  const body = scene.bodies.find(({ id }) => id === spring.bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
+  const body = scene.bodies.find(({ id }) => id === spring.bodyId);
+  if (spring.end === "hook") {
+    // A ceiling hook straight above the block: the coil hangs down from it to the block's top face.
+    if (!body || spring.hookY == null) return null;
+    const pose = bodyPose(scene, body), base = { x: pose.x, y: spring.hookY }, along = { x: 0, y: 1 }, normal = { x: -1, y: 0 };
+    const length = pose.y - BODY_SIZE / 2 - spring.hookY, rest = spring.rest * PX_PER_METRE;
+    return {
+      body, surface: undefined, along, normal, base, post: base, length, sign: -1 as const, hook: true,
+      face: { x: base.x, y: base.y + length }, tick: { x: base.x, y: base.y + rest }, x: length / PX_PER_METRE - spring.rest,
+    };
+  }
+  const surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!body || !surface) return null;
   const slope = slopeUnit(surface), sign = spring.end === 0 ? 1 : -1, along = { x: slope.x * sign, y: slope.y * sign };
   const normal = surfaceNormal(surface), base = pointOnSurface(surface, spring.end), lift = BODY_SIZE / 2;
   const length = Math.abs(body.s - spring.end) * surface.length - BODY_SIZE / 2, rest = spring.rest * PX_PER_METRE;
   const post = { x: base.x + normal.x * lift, y: base.y + normal.y * lift };
   return {
-    body, surface, along, normal, base, post, length, sign,
+    body, surface, along, normal, base, post, length, sign, hook: false,
     face: { x: post.x + along.x * length, y: post.y + along.y * length },
     tick: { x: base.x + along.x * rest, y: base.y + along.y * rest },
     x: length / PX_PER_METRE - spring.rest,
@@ -108,7 +184,7 @@ export function springDimension(layout: NonNullable<ReturnType<typeof springGeom
 /** `s` kept where the block's spring (if any) is at least SPRING_MIN long. */
 export function springClamp(scene: Scene, body: Body, s: number) {
   const spring = scene.springs.find(({ bodyId }) => bodyId === body.id), surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!spring || !surface) return s;
+  if (!spring || !surface || spring.end === "hook") return s;
   const reach = (BODY_SIZE / 2 + SPRING_MIN) / surface.length;
   return spring.end === 0 ? Math.max(s, Math.min(1, reach)) : Math.min(s, Math.max(0, 1 - reach));
 }
@@ -121,14 +197,21 @@ export function signed(value: number, digits = 2) {
 
 export function pulleyRadius(scene: Scene, pulley: Pulley) {
   const rope = scene.ropes.find((item) => item.pulleyId === pulley.id);
-  return rope && [rope.fromBodyId, rope.toBodyId].every((id) => scene.bodies.find((body) => body.id === id)?.surfaceId === null) ? 32 : 20;
+  return rope && [rope.fromBodyId, rope.toBodyId].every((id) => { const body = scene.bodies.find((item) => item.id === id); return !!body && inAir(body); }) ? 32 : 20;
 }
 export function ropePath(scene: Scene, rope: Rope): number[] {
   const pulley = scene.pulleys.find(({ id }) => id === rope.pulleyId);
   const from = scene.bodies.find(({ id }) => id === rope.fromBodyId), to = scene.bodies.find(({ id }) => id === rope.toBodyId);
-  if (!pulley || !from || !to) return [];
+  if (!from || !to) return [];
+  if (!pulley) {
+    // Tied straight between two blocks on one surface: from the face of one to the facing face of the other.
+    const surface = scene.surfaces.find(({ id }) => id === from.surfaceId);
+    if (!surface) return [];
+    const unit = slopeUnit(surface), side = to.s >= from.s ? 1 : -1, a = bodyPose(scene, from), b = bodyPose(scene, to), half = BODY_SIZE / 2;
+    return [a.x + unit.x * half * side, a.y + unit.y * half * side, b.x - unit.x * half * side, b.y - unit.y * half * side];
+  }
   const radius = pulleyRadius(scene, pulley);
-  const hanging = (body: Body) => body.surfaceId === null;
+  const hanging = (body: Body) => inAir(body);
   if (hanging(from) && hanging(to)) {
     const left = from.x <= to.x ? from : to, right = left === from ? to : from;
     const leftPose = bodyPose(scene, left), rightPose = bodyPose(scene, right);
@@ -145,22 +228,24 @@ export function ropePath(scene: Scene, rope: Rope): number[] {
   const pose = bodyPose(scene, onSurface), surface = scene.surfaces.find(({ id }) => id === onSurface.surfaceId);
   const unit = surface ? slopeUnit(surface) : { x: 1, y: 0 };
   const dropPose = bodyPose(scene, drop);
+  // The pulley on the block's right (side 1) or left (-1): the rope leaves that face and runs over the top.
+  const side = pulley.x >= pose.x ? 1 : -1, toward = unit.x * side >= 0 ? 1 : -1;
   const arc = Array.from({ length: 9 }, (_, index) => {
-    const angle = Math.PI + Math.PI * index / 8;
+    const angle = side > 0 ? Math.PI + Math.PI * index / 8 : 2 * Math.PI - Math.PI * index / 8;
     return [pulley.x + Math.cos(angle) * radius, pulley.y + Math.sin(angle) * radius];
   }).flat();
-  return [pose.x + unit.x * BODY_SIZE / 2, pose.y + unit.y * BODY_SIZE / 2, pulley.x - radius, pulley.y, ...arc, pulley.x + radius, pulley.y, dropPose.x, pulley.y, dropPose.x, dropPose.y - BODY_SIZE / 2];
+  return [pose.x + unit.x * toward * BODY_SIZE / 2, pose.y + unit.y * toward * BODY_SIZE / 2, pulley.x - side * radius, pulley.y, ...arc, pulley.x + side * radius, pulley.y, dropPose.x, pulley.y, dropPose.x, dropPose.y - BODY_SIZE / 2];
 }
 
 /** Drawing geometry only; ropePath remains the shared layout/physics contract. */
 export function ropeDrawingPath(scene: Scene, rope: Rope) {
   const pulley = scene.pulleys.find((item) => item.id === rope.pulleyId);
   const bodies = [rope.fromBodyId, rope.toBodyId].map((id) => scene.bodies.find((body) => body.id === id));
-  if (!pulley || !bodies[0] || !bodies[1] || bodies.every((body) => body?.surfaceId !== null)) return null;
+  if (!pulley || !bodies[0] || !bodies[1] || bodies.some((body) => body!.onBodyId)) return null;
   const radius = pulleyRadius(scene, pulley);
   const ends = bodies.map((body) => {
     const pose = bodyPose(scene, body!);
-    if (body!.surfaceId === null) {
+    if (inAir(body!)) {
       const angle = pose.x < pulley.x ? Math.PI : 0;
       return { point: { x: pose.x, y: pose.y - BODY_SIZE / 2 }, angle };
     }
@@ -184,6 +269,30 @@ export function forceEdgePoint(center: { x: number; y: number }, angleDeg: numbe
   return { x: center.x + dx * scale, y: center.y + dy * scale };
 }
 
+/** Whether `point` lies on or inside a block other than `body` (within `tolerance` world units of its box). */
+function underAnotherBlock(scene: Scene, body: Body, point: { x: number; y: number }, tolerance = 1) {
+  return scene.bodies.some((other) => {
+    if (other.id === body.id) return false;
+    const pose = bodyPose(scene, other), angle = radians(pose.rotationDeg), dx = point.x - pose.x, dy = point.y - pose.y;
+    const localX = dx * Math.cos(angle) + dy * Math.sin(angle), localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
+    return Math.abs(localX) <= BODY_SIZE / 2 + tolerance && Math.abs(localY) <= BODY_SIZE / 2 + tolerance;
+  });
+}
+
+/**
+ * Where a force arrow `length` long sits on a block: its tail on the face it points out of, or, when a touching or
+ * stacked block covers that face, its head on the opposite face, so the force is drawn as a push and keeps off the
+ * other block. `pushed` says which.
+ */
+export function forceAnchor(scene: Scene, body: Body, angleDeg: number, length: number) {
+  const pose = bodyPose(scene, body), angle = -radians(angleDeg), direction = { x: Math.cos(angle), y: Math.sin(angle) };
+  const tail = forceEdgePoint(pose, angleDeg, pose.rotationDeg), head = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg);
+  if (underAnotherBlock(scene, body, tail) && !underAnotherBlock(scene, body, head)) {
+    return { start: { x: head.x - direction.x * length, y: head.y - direction.y * length }, end: head, direction, pushed: true };
+  }
+  return { start: tail, end: { x: tail.x + direction.x * length, y: tail.y + direction.y * length }, direction, pushed: false };
+}
+
 export function sceneBounds(scene: Scene) {
   const points: { x: number; y: number }[] = [];
   const add = (x: number, y: number) => points.push({ x, y });
@@ -191,6 +300,7 @@ export function sceneBounds(scene: Scene) {
     const end = surfaceEnd(surface);
     add(surface.x, surface.y); add(end.x, end.y);
     if (surface.angleDeg > 0) add(end.x, surface.y);
+    if (surface.angleDeg < 0) add(surface.x, end.y);
   }
   for (const body of scene.bodies) {
     const pose = bodyPose(scene, body), angle = radians(pose.rotationDeg);
@@ -204,8 +314,8 @@ export function sceneBounds(scene: Scene) {
   }
   for (const force of scene.appliedForces) {
     const body = scene.bodies.find((item) => item.id === force.bodyId); if (!body) continue;
-    const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6)), angle = -radians(force.angleDeg);
-    add(start.x, start.y); add(start.x + Math.cos(angle) * length, start.y + Math.sin(angle) * length);
+    const { start, end } = forceAnchor(scene, body, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));
+    add(start.x, start.y); add(end.x, end.y);
   }
   if (!points.length) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
   return { minX: Math.min(...points.map(({ x }) => x)), minY: Math.min(...points.map(({ y }) => y)), maxX: Math.max(...points.map(({ x }) => x)), maxY: Math.max(...points.map(({ y }) => y)) };
@@ -228,8 +338,8 @@ export function elementBounds(scene: Scene, id: string) {
   if (springLayout) { const value = springDimension(springLayout).value, top = { x: value.x + springLayout.normal.x * 12, y: value.y + springLayout.normal.y * 12 }; points = [springLayout.base.x, springLayout.base.y, springLayout.base.x + springLayout.normal.x * BODY_SIZE, springLayout.base.y + springLayout.normal.y * BODY_SIZE, springLayout.face.x, springLayout.face.y, springLayout.tick.x, springLayout.tick.y, top.x, top.y]; }
   const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
   if (force && forceBody) {
-    const pose = bodyPose(scene, forceBody), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), length = Math.max(30, Math.min(180, force.magnitude * 6));
-    points = [pose.x, pose.y, start.x, start.y, start.x + Math.cos(radians(force.angleDeg)) * length, start.y - Math.sin(radians(force.angleDeg)) * length];
+    const pose = bodyPose(scene, forceBody), { start, end } = forceAnchor(scene, forceBody, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));
+    points = [pose.x, pose.y, start.x, start.y, end.x, end.y];
   }
   if (!points.length) return null;
   const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);

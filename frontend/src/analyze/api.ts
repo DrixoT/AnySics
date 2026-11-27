@@ -1,8 +1,10 @@
 import type { Scene } from "../scene/types";
 
 export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied" | "spring";
-export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null };
-export type Motion = { bodyId: string; directionDeg: number };
+/** `optional`: one way to share a load the solver cannot split on its own (two frictions, say); a drawing may leave it out. */
+export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null; optional?: boolean };
+/** `acceleration`: this body's own, in m/s², when bodies move at different rates (a block slipping on another). */
+export type Motion = { bodyId: string; directionDeg: number; acceleration?: number | null };
 export type Analysis = {
   supported: boolean;
   reason?: string | null;

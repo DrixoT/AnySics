@@ -83,12 +83,16 @@ export const useSceneStore = create<SceneStore>((set) => ({
   setGravity: (gravity) => { if (useSceneStore.getState().scene.g === gravity) return; set((state) => sceneChange(state, { ...state.scene, g: gravity })); logEdit({ action: "update", elementType: "gravity" }); },
   remove: (id) => { const before = useSceneStore.getState().scene; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : before.springs.some((item) => item.id === id) ? "spring" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces, ...before.springs].some((item) => item.id === id)) return; set((state) => {
     const scene = structuredClone(state.scene);
+    // A block on top of one that leaves (or whose surface leaves) stays where it is, in the air.
+    const unstack = (baseIds: Set<string>) => { for (const top of scene.bodies.filter((item) => item.onBodyId && baseIds.has(item.onBodyId))) { const pose = bodyPose(scene, top); top.onBodyId = null; top.x = pose.x; top.y = pose.y; } };
     if (scene.bodies.some((body) => body.id === id)) {
+      unstack(new Set([id]));
       scene.ropes = scene.ropes.filter((rope) => rope.fromBodyId !== id && rope.toBodyId !== id);
       scene.appliedForces = scene.appliedForces.filter((force) => force.bodyId !== id);
       scene.springs = scene.springs.filter((spring) => spring.bodyId !== id);
       scene.bodies = scene.bodies.filter((body) => body.id !== id);
     } else if (scene.surfaces.some((surface) => surface.id === id)) {
+      unstack(new Set(scene.bodies.filter((item) => item.surfaceId === id).map((item) => item.id)));
       for (const body of scene.bodies.filter((item) => item.surfaceId === id)) { const pose = bodyPose(scene, body); body.surfaceId = null; body.x = pose.x; body.y = pose.y; scene.springs = scene.springs.filter((spring) => spring.bodyId !== body.id); }
       scene.surfaces = scene.surfaces.filter((surface) => surface.id !== id);
     } else if (scene.pulleys.some((pulley) => pulley.id === id)) {

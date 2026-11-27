@@ -10,14 +10,21 @@ import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
 import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
-import { aiForceSegments, endSceneForAnswer, labelsNow, LINE_SAMPLE, type LabelRect } from "./labels";
+import { aiForceSegments, endSceneForAnswer, labelsNow, ropeTensions, LINE_SAMPLE, type LabelRect } from "./labels";
+import { accelerationOf } from "./displacement";
 import { motionDiagram, visibleDots } from "./motionDiagram";
 import { laneSpeedAt, motionAt, roundTime } from "./timeline";
 import { answerAt, springForcesAt, springRun } from "./oscillation";
 import { signed } from "../scene/geometry";
 
-export function analyzeLiveText(answer: Analysis) {
-  return answer.regime === "static" ? "a 0 m/s²" : `a ${answer.acceleration.toFixed(2)} m/s²${answer.tension == null ? "" : ` T ${answer.tension.toFixed(1)} N`}`;
+/** The answer's numbers as the screen reader hears them; blocks moving at different rates each say their own `a`. */
+export function analyzeLiveText(answer: Analysis, scene?: Scene) {
+  if (answer.regime === "static") return "a 0 m/s²";
+  const own = answer.motion.map(({ bodyId }) => accelerationOf(answer, bodyId)), apart = own.some((value) => Math.abs(value - own[0]) > 5e-3);
+  const label = (bodyId: string) => scene?.bodies.find(({ id }) => id === bodyId)?.label ?? bodyId;
+  const accelerations = apart ? answer.motion.map(({ bodyId }) => `${label(bodyId)} a ${accelerationOf(answer, bodyId).toFixed(2)} m/s²`).join(", ") : `a ${answer.acceleration.toFixed(2)} m/s²`;
+  const pulls = scene && scene.ropes.length > 1 ? ropeTensions(scene, answer).map(({ tension }) => tension) : answer.tension == null ? [] : [answer.tension];
+  return `${accelerations}${pulls.length ? ` T ${pulls.map((value) => `${value.toFixed(1)} N`).join(", ")}` : ""}`;
 }
 
 /** Which AI force's value chip is open (hover, focus or tap); one at a time. */
@@ -31,9 +38,9 @@ function setCursor(event: Konva.KonvaEventObject<Event>, cursor: string) {
 
 export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2, scale, reduced, tokens, overlay = [] }: { scene: Scene; origin: Scene; answer: Analysis; elapsed: number; time?: number; travel?: number; scale: number; reduced: boolean; tokens: ThemeTokens; overlay?: LabelRect[] }) {
   const timing = beats(answer, travel), order = [...new Set(answer.forces.map(({ bodyId }) => bodyId))];
-  const t = time ?? Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = motionAt(origin, answer, roundTime(t)).v;
-  // The `v` arrow's length is v over the run's top speed: v = a·t for a run from rest, a swing that flips for a spring.
-  const topSpeed = useMemo(() => Math.max(1e-9, ...Array.from({ length: 97 }, (_, index) => Math.abs(laneSpeedAt(origin, answer, travel * index / 96)))), [origin, answer, travel]);
+  const t = time ?? Math.max(0, Math.min(travel, (elapsed - timing.motionStart) / 1000)), speed = (bodyId?: string) => motionAt(origin, answer, roundTime(t), bodyId).v;
+  // The `v` arrow's length is v over the run's top speed (the fastest block's): v = a·t for a run from rest, a swing that flips for a spring.
+  const topSpeed = useMemo(() => Math.max(1e-9, ...answer.motion.flatMap(({ bodyId }) => Array.from({ length: 97 }, (_, index) => Math.abs(laneSpeedAt(origin, answer, travel * index / 96, bodyId))))), [origin, answer, travel]);
   // A spring run's forces and `a` are drawn as they are at t; any other answer's are its own.
   const run = useMemo(() => springRun(origin, answer), [origin, answer]), live = run && springForcesAt(run, answer, t), shown = answerAt(origin, answer, t);
   // Longest first, so a shorter arrow on the same line (friction along the spring force) stays visible on top.
@@ -68,7 +75,7 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
   // `v` grows along its lane in proportion to v = a·t, reaching the lane's full length at the end of the run:
   // solid with a filled head, where the `a` marker beside it is dashed with an open head.
   const velocities = travel > 0 ? labels.flatMap(({ vector, bodyId }) => {
-    const reach = Math.max(-1, Math.min(1, laneSpeedAt(origin, answer, t) / topSpeed));
+    const reach = Math.max(-1, Math.min(1, laneSpeedAt(origin, answer, t, bodyId) / topSpeed));
     if (!vector || Math.abs(reach) < 1e-3) return [];
     // Backwards (a spring swinging back) grows from the lane's far end, so the arrow never leaves its lane.
     const tail = reach > 0 ? { x: vector.x1, y: vector.y1 } : { x: vector.x2, y: vector.y2 }, to = reach > 0 ? { x: vector.x2, y: vector.y2 } : { x: vector.x1, y: vector.y1 };
@@ -89,6 +96,6 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
     {/* Panel knockout: no label is read through a ghost outline, a motion dot or a rope. */}
     <Rect x={label.x - 2 / scale} y={label.y - 1 / scale} width={label.width + 4 / scale} height={label.height + 2 / scale} cornerRadius={2 / scale} fill={tokens.panel} />
     {(label.kind === "velocity" || label.kind === "acceleration") && <Line points={[label.x + 1 / scale, label.y + label.height / 2 - 2 / scale, label.x + 13 / scale, label.y + label.height / 2 - 2 / scale]} stroke={tokens.accent} strokeWidth={2 / scale} dash={label.kind === "acceleration" ? [4 / scale, 3 / scale] : undefined} lineCap="round" />}
-    <Text x={label.x + (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} y={label.y} width={label.width - (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} height={label.height} text={label.kind === "velocity" ? `v = ${signed(speed)} m/s` : label.kind === "stretch" && run ? `x = ${signed(motionAt(origin, answer, roundTime(t)).x)} m` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
+    <Text x={label.x + (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} y={label.y} width={label.width - (label.kind === "velocity" || label.kind === "acceleration" ? LINE_SAMPLE / scale : 0)} height={label.height} text={label.kind === "velocity" ? `v = ${signed(speed(label.bodyId))} m/s` : label.kind === "stretch" && run ? `x = ${signed(motionAt(origin, answer, roundTime(t)).x)} m` : label.text} fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={label.kind === "velocity" ? tokens.accent : label.color === "ink" ? tokens.ink : color(label.color)} />
   </Group>)}{masses}</>;
 }

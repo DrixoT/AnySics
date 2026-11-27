@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { presets } from "../scene/presets";
-import { bodyPose, snapTarget, springGeometry, surfaceEnd } from "../scene/geometry";
-import { canSpring, createPlacement, createSpring, toolIssue } from "./placement";
+import { BODY_SIZE, bodyPose, pointOnSurface, snapTarget, springGeometry, surfaceEnd } from "../scene/geometry";
+import type { Body } from "../scene/types";
+import { airAngle, canSpring, createPlacement, createSpring, nextLabel, toolIssue } from "./placement";
 
 it("uses the preview snap for block placement and the endpoint snap for pulleys", () => {
   const scene = presets[1], surface = scene.surfaces[0], point = { x: surface.x + 100, y: surface.y - 60 };
@@ -17,20 +18,55 @@ it("uses the preview snap for block placement and the endpoint snap for pulleys"
 
 it("says why each tool can do nothing in a full or unfit scene", () => {
   const [flatPush, , inclineHanging, atwood] = presets;
-  expect(toolIssue(inclineHanging, "block")).toMatchObject({ message: "This scene already has two blocks, so delete one to add another.", elementId: inclineHanging.bodies[1].id });
-  expect(createPlacement(inclineHanging, "block", { x: 0, y: 0 })).toBeNull();
-  expect(toolIssue(inclineHanging, "pulley")).toMatchObject({ message: "This scene already has its pulley, so delete it to place a new one.", elementId: inclineHanging.pulleys[0].id });
-  expect(createPlacement(inclineHanging, "pulley", { x: 0, y: 0 })).toBeNull();
-  expect(toolIssue(inclineHanging, "rope")).toMatchObject({ message: "This scene already has its rope, so delete it to draw a new one.", elementId: inclineHanging.ropes[0].id });
-  expect(toolIssue(inclineHanging, "applied")).toBeNull();
-  expect(toolIssue(inclineHanging, "surface")).toBeNull();
-  expect(toolIssue(flatPush, "applied")).toMatchObject({ message: "This scene already has its push, so delete it to add a new one.", elementId: flatPush.appliedForces[0].id });
-  expect(toolIssue(atwood, "applied")?.message).toBe("Place the block on a surface.");
+  const blocks = Array.from({ length: 4 }, (_, index) => ({ id: `q${index}`, label: (["A", "B", "C", "D"] as const)[index], mass: 1, surfaceId: flatPush.surfaces[0].id, s: .1 + index * .2, x: 0, y: 0 }));
+  const crowded = { ...flatPush, bodies: blocks, appliedForces: [] };
+  expect(toolIssue(crowded, "block")).toMatchObject({ message: "This scene already has four blocks, so delete one to add another.", elementId: "q3" });
+  expect(createPlacement(crowded, "block", { x: 0, y: 0 })).toBeNull();
+  const wheels = { ...inclineHanging, pulleys: [...inclineHanging.pulleys, { id: "p8", x: 10, y: 10 }, { id: "p9", x: 20, y: 10 }] };
+  expect(toolIssue(wheels, "pulley")).toMatchObject({ message: "This scene already has three pulleys, so delete one to place another.", elementId: "p9" });
+  expect(createPlacement(wheels, "pulley", { x: 0, y: 0 })).toBeNull();
+  const tied = { ...crowded, ropes: [0, 1, 2].map((index) => ({ id: `r${index}`, fromBodyId: `q${index}`, toBodyId: `q${index + 1}`, pulleyId: null })) };
+  expect(toolIssue(tied, "rope")).toMatchObject({ message: "This scene already has three ropes, so delete one to draw another.", elementId: "r2" });
+  for (const tool of ["block", "pulley", "rope", "applied", "surface"] as const) expect(toolIssue(inclineHanging, tool)).toBeNull();
+  expect(toolIssue(flatPush, "applied")).toMatchObject({ message: "Every block already has its push, so delete one to add another.", elementId: flatPush.appliedForces[0].id });
+  // A hanging block takes a push too, straight up or down.
+  expect(toolIssue(atwood, "applied")).toBeNull();
   expect(toolIssue({ ...flatPush, bodies: [], appliedForces: [] }, "applied")?.message).toBe("Attach the force to a block.");
   // One block and no pulley: the block is a valid first pick, then nothing else is.
   const block = flatPush.bodies[0];
   expect(toolIssue(flatPush, "rope")).toBeNull();
-  expect(toolIssue(flatPush, "rope", [{ kind: "body", id: block.id }])).toEqual({ code: "rope_unknown_ref", message: "Connect the rope to two blocks and a pulley." });
+  expect(toolIssue(flatPush, "rope", [{ kind: "body", id: block.id }])).toEqual({ code: "rope_unknown_ref", message: "Connect the rope to two blocks, over a pulley or straight between them." });
+});
+
+it("places a new block on a block's top, touching a block beside it, or in the air", () => {
+  const scene = structuredClone(presets[0]), base = scene.bodies[0], pose = bodyPose(scene, base);
+  const top = createPlacement(scene, "block", { x: pose.x + 6, y: pose.y - BODY_SIZE })!;
+  expect(top.element).toMatchObject({ label: "B", onBodyId: base.id, surfaceId: null, s: 0, muS: .4, muK: .3 });
+  const surface = scene.surfaces[0], beside = createPlacement(scene, "block", pointOnSurface(surface, base.s + 70 / surface.length))!;
+  expect((beside.element as Body).surfaceId).toBe(surface.id);
+  expect(((beside.element as Body).s - base.s) * surface.length).toBeCloseTo(BODY_SIZE);
+  const air = createPlacement(scene, "block", { x: pose.x, y: pose.y - 400 })!;
+  expect(air.element).toMatchObject({ surfaceId: null, x: pose.x, y: pose.y - 400 });
+  expect((air.element as Body).onBodyId).toBeUndefined();
+});
+
+it("labels new blocks with the first free letter", () => {
+  const scene = structuredClone(presets[2]);
+  expect(nextLabel(scene)).toBe("C");
+  scene.bodies[0].label = "C";
+  expect(nextLabel(scene)).toBe("A");
+});
+
+it("snaps a new pulley to either end of a surface", () => {
+  const scene = structuredClone(presets[0]), surface = scene.surfaces[0];
+  const start = createPlacement(scene, "pulley", { x: surface.x + 4, y: surface.y - 4 })!, end = createPlacement(scene, "pulley", surfaceEnd(surface))!;
+  expect(start.element).toMatchObject({ x: surface.x, y: surface.y });
+  expect(end.element).toMatchObject(surfaceEnd(surface));
+});
+
+it("aims a push on a block in the air straight up or down", () => {
+  expect(airAngle(10)).toBe(90);
+  expect(airAngle(-120)).toBe(270);
 });
 
 it("creates a zero-stretch spring at the nearer surface end", () => {
@@ -56,7 +92,11 @@ it("reports when the spring tool is ready, blocked, or has no surface block", ()
   const spring = createSpring(scene, body)!;
   expect(canSpring({ ...scene, springs: [spring] }, body)).toBe(false);
   expect(toolIssue({ ...scene, springs: [spring] }, "spring")).toMatchObject({ code: "too_many_springs", message: "This scene already has its spring, so delete it to add a new one.", elementId: spring.id });
-  const hanging = { ...scene, bodies: scene.bodies.map((item) => ({ ...item, surfaceId: null })) };
-  expect(canSpring(hanging, hanging.bodies[0])).toBe(false);
-  expect(toolIssue(hanging, "spring")?.code).toBe("spring_unknown_ref");
+  // A hanging block on a rope cannot take a spring; a free one hangs from a hook at its natural length.
+  const atwood = presets[3];
+  expect(canSpring(atwood, atwood.bodies[0])).toBe(false);
+  expect(toolIssue(atwood, "spring")?.code).toBe("spring_unknown_ref");
+  const free = { ...scene, bodies: scene.bodies.map((item) => ({ ...item, surfaceId: null, x: 300, y: 300 })) }, hook = createSpring(free, free.bodies[0])!;
+  expect(hook).toMatchObject({ end: "hook", k: 20, rest: 1.5 });
+  expect(springGeometry({ ...free, springs: [hook] }, hook)?.x).toBeCloseTo(0);
 });

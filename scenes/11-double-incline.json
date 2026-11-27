@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "g": 9.8,
+  "surfaces": [
+    { "id": "s1", "x": 180, "y": 540, "length": 340, "angleDeg": 30, "muS": 0.2, "muK": 0.15 },
+    { "id": "s2", "x": 474.45, "y": 370, "length": 240.42, "angleDeg": -45, "muS": 0.2, "muK": 0.15 }
+  ],
+  "bodies": [
+    { "id": "b1", "label": "A", "mass": 2.0, "surfaceId": "s1", "s": 0.45, "x": 0, "y": 0 },
+    { "id": "b2", "label": "B", "mass": 3.0, "surfaceId": "s2", "s": 0.4, "x": 0, "y": 0 }
+  ],
+  "pulleys": [{ "id": "p1", "x": 474.45, "y": 370 }],
+  "ropes": [{ "id": "r1", "fromBodyId": "b1", "toBodyId": "b2", "pulleyId": "p1" }],
+  "appliedForces": [],
+  "springs": []
+}

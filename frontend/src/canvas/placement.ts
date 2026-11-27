@@ -1,17 +1,29 @@
-import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, snapTarget, surfaceEnd } from "../scene/geometry";
-import type { Body, Scene, Spring, Surface, ValidationIssue } from "../scene/types";
+import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, inAir, snapTarget, stackTarget, surfaceEnd, touchSnap } from "../scene/geometry";
+import type { Body, Label, Scene, Spring, Surface, ValidationIssue } from "../scene/types";
 import type { Tool } from "../scene/store";
-import { issue } from "../scene/validate";
+import { MAX_BODIES, MAX_PULLEYS, MAX_ROPES, issue } from "../scene/validate";
 import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
 import { newId } from "../scene/id";
 
-/** A block can take the push only while it sits on a surface and the scene has no push yet. */
-export const canPush = (scene: Scene, body: Body) => body.surfaceId !== null && scene.appliedForces.length === 0;
-export const canSpring = (scene: Scene, body: Body) => body.surfaceId !== null && scene.springs.length === 0;
+/** Every block can take one push; on a block in the air it points straight up or down. */
+export const canPush = (scene: Scene, body: Body) => !scene.appliedForces.some((force) => force.bodyId === body.id);
+const roped = (scene: Scene, body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
+/** The scene's one spring: from a post along a block's surface, or from a hook above a block in the air with no rope. */
+export const canSpring = (scene: Scene, body: Body) => scene.springs.length === 0 && (body.surfaceId !== null || (inAir(body) && !roped(scene, body)));
+/** The first letter no block uses yet. */
+export const nextLabel = (scene: Scene): Label => (["A", "B", "C", "D"] as const).find((label) => !scene.bodies.some((item) => item.label === label)) ?? "D";
+/** A pushed block in the air: straight up unless the drag points down. */
+export const airAngle = (angleDeg: number) => Math.sin(angleDeg * Math.PI / 180) < 0 ? 270 : 90;
 
 export function createSpring(scene: Scene, body: Body): Spring | null {
+  if (!canSpring(scene, body)) return null;
+  if (inAir(body)) {
+    // Hung from a hook 1.5 m above the block's top, at its natural length: let go, the block bounces.
+    const rest = 1.5;
+    return { id: newId("k"), bodyId: body.id, end: "hook", k: 20, rest, hookY: body.y - BODY_SIZE / 2 - rest * PX_PER_METRE };
+  }
   const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!surface || !canSpring(scene, body)) return null;
+  if (!surface) return null;
   const nearer: (0 | 1) = body.s <= .5 ? 0 : 1, ends: (0 | 1)[] = [nearer, nearer === 0 ? 1 : 0];
   const end = ends.find((value) => Math.abs(body.s - value) * surface.length - BODY_SIZE / 2 >= SPRING_MIN);
   if (end === undefined) return null;
@@ -24,19 +36,18 @@ const full = (code: string, message: string, elementId: string): ValidationIssue
 
 /** Why the active tool can do nothing here (a full scene, or no element it may pick), or null when it can act. */
 export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []): ValidationIssue | null {
-  if (tool === "block") return scene.bodies.length >= 2 ? full("too_many_bodies", "This scene already has two blocks, so delete one to add another.", scene.bodies[scene.bodies.length - 1].id) : null;
-  if (tool === "pulley") return scene.pulleys.length ? full("too_many_pulleys", "This scene already has its pulley, so delete it to place a new one.", scene.pulleys[0].id) : null;
+  if (tool === "block") return scene.bodies.length >= MAX_BODIES ? full("too_many_bodies", "This scene already has four blocks, so delete one to add another.", scene.bodies[scene.bodies.length - 1].id) : null;
+  if (tool === "pulley") return scene.pulleys.length >= MAX_PULLEYS ? full("too_many_pulleys", "This scene already has three pulleys, so delete one to place another.", scene.pulleys[scene.pulleys.length - 1].id) : null;
   if (tool === "applied") {
-    if (scene.appliedForces.length) return full("too_many_forces", "This scene already has its push, so delete it to add a new one.", scene.appliedForces[0].id);
     if (!scene.bodies.length) return issue("force_unknown_body");
-    return scene.bodies.some((body) => canPush(scene, body)) ? null : issue("unknown_surface");
+    return scene.bodies.some((body) => canPush(scene, body)) ? null : full("too_many_forces", "Every block already has its push, so delete one to add another.", scene.appliedForces[scene.appliedForces.length - 1].id);
   }
   if (tool === "spring") {
     if (scene.springs.length) return full("too_many_springs", "This scene already has its spring, so delete it to add a new one.", scene.springs[0].id);
     return scene.bodies.some((body) => canSpring(scene, body)) ? null : issue("spring_unknown_ref");
   }
   if (tool !== "rope") return null;
-  if (scene.ropes.length) return full("too_many_ropes", "This scene already has its rope, so delete it to draw a new one.", scene.ropes[0].id);
+  if (scene.ropes.length >= MAX_ROPES) return full("too_many_ropes", "This scene already has three ropes, so delete one to draw another.", scene.ropes[scene.ropes.length - 1].id);
   const picked = new Set(ropePicks.map(({ id }) => id));
   const candidates: RopePick[] = [...scene.bodies.map(({ id }) => ({ kind: "body" as const, id })), ...scene.pulleys.map(({ id }) => ({ kind: "pulley" as const, id }))].filter(({ id }) => !picked.has(id));
   let first: ValidationIssue | undefined;
@@ -52,13 +63,17 @@ export function createPlacement(scene: Scene, tool: Tool, point: { x: number; y:
   const makeId = newId;
   if (toolIssue(scene, tool)) return null;
   if (tool === "block") {
-    const surface = snapTarget(scene, point);
-    const body: Body = { id: makeId("b"), label: scene.bodies.some((item) => item.label === "A") ? "B" : "A", mass: 2, surfaceId: surface?.surfaceId ?? null, s: surface?.s ?? 0, x: point.x, y: point.y };
+    // On a block's free top first, else on a surface (beside a block there when dropped close), else in the air.
+    const stack = stackTarget(scene, point), surface = stack ? null : snapTarget(scene, point);
+    const body: Body = stack
+      ? { id: makeId("b"), label: nextLabel(scene), mass: 1, surfaceId: null, s: 0, x: point.x, y: point.y, onBodyId: stack.baseId, muS: .4, muK: .3 }
+      : { id: makeId("b"), label: nextLabel(scene), mass: 2, surfaceId: surface?.surfaceId ?? null, s: surface ? touchSnap(scene, surface.surfaceId, surface.s) : 0, x: point.x, y: point.y };
     return { kind: "body" as const, element: body };
   }
   if (tool === "surface") return { kind: "surface" as const, element: { id: makeId("s"), x: point.x, y: point.y, length: 420, angleDeg: 0, muS: .5, muK: .4 } satisfies Surface };
   if (tool === "pulley") {
-    const snapped = scene.surfaces.map((surface) => ({ end: surfaceEnd(surface), distance: Math.hypot(surfaceEnd(surface).x - point.x, surfaceEnd(surface).y - point.y) })).sort((a,b) => a.distance-b.distance)[0];
+    // Either end of a surface: a table can have a pulley at each edge, a falling slope at its top start.
+    const snapped = scene.surfaces.flatMap((surface) => [surfaceEnd(surface), { x: surface.x, y: surface.y }]).map((end) => ({ end, distance: Math.hypot(end.x - point.x, end.y - point.y) })).sort((a,b) => a.distance-b.distance)[0];
     const target = snapped && snapped.distance <= 48 ? snapped.end : point;
     return { kind: "pulley" as const, element: { id: makeId("p"), ...target } };
   }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSceneStore } from "../scene/store";
 import { useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-import { BODY_SIZE, sceneBounds } from "../scene/geometry";
+import { BODY_SIZE, inAir, sceneBounds } from "../scene/geometry";
 import { easeOutExpo } from "../analyze/animate";
 import { FALL_ROOM } from "../analyze/displacement";
 
@@ -35,8 +35,8 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     frameRef.current = { epoch: sceneEpoch, box };
     return box;
   }, [scene, sceneEpoch, gesture]);
-  // Hanging blocks only (not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
-  const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter((body) => !body.surfaceId && scene.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === body.id || toBodyId === body.id)).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
+  // Blocks in the air only (hanging, falling or on a hook spring; not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
+  const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter(inAir).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
   const target = useMemo(() => {
     const maxY = Math.max(frame.maxY, fallBottom), width = frame.maxX - frame.minX, height = maxY - frame.minY, room = Math.max(0, size.height - reserveBottom);
     const scale = Math.min(1.6, size.width / width || 1, room / height || 1);

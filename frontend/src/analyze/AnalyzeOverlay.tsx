@@ -22,7 +22,7 @@ export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScen
   // `drive` is signed along the surface axis; the gauge compares its size with the friction limit. A spring run's gauge
   // and line are live: the pull at the shown t, and at the final rest the sentence on why the block stopped.
   const run = springRun(analyze.scene, playback.answer), live = run && springGaugeAt(run, playback.answer, analyze.t);
-  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} bar={!analyze.scene.bodies.some((body) => body.onBodyId)} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", motion: "Motion", air: "Air resistance" } as const;
@@ -75,7 +75,7 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
  */
 function resultText(analyze: AnalyzeScene) {
   const answer = analyze.playback.answer!, run = springRun(analyze.scene, answer);
-  if (!run) return analyzeLiveText(answer);
+  if (!run) return analyzeLiveText(answer, analyze.scene);
   const t = roundTime(analyze.t), now = motionAt(analyze.scene, answer, t), a = springForcesAt(run, answer, t).aStretch;
   return `x = ${signed(now.x)} m, v = ${signed(now.v)} m/s, a = ${signed(a)} m/s²`;
 }

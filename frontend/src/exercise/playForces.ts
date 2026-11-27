@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Analysis, StudentForce } from "../analyze/api";
-import { PX_PER_METRE } from "../scene/geometry";
+import { PX_PER_METRE, baseOf, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
 /** A vector in the physical frame: x to the right, y up (the frame of every force angle). */
@@ -25,7 +25,9 @@ const length = (v: Vec) => Math.hypot(v.x, v.y);
  */
 export function playedSize(force: StudentForce, body: Body, reference: Analysis, g: number) {
   if (force.magnitude !== undefined && Number.isFinite(force.magnitude)) return Math.max(0, force.magnitude);
-  const same = reference.forces.filter((item) => item.bodyId === force.bodyId && item.type === force.type);
+  // The reference force from the same agent first (a block's normal from the floor, not from the block on it).
+  const same = reference.forces.filter((item) => item.bodyId === force.bodyId && item.type === force.type), agent = same.filter((item) => item.exertedBy === force.exertedBy);
+  if (agent.length) return Math.max(...agent.map(({ magnitude }) => magnitude));
   if (same.length) return Math.max(...same.map(({ magnitude }) => magnitude));
   return body.mass * g;
 }
@@ -40,7 +42,7 @@ export type PlayedBody = {
   /** The sum of the student's forces on the block, in N. */
   net: Vec;
   /** For a block resting on a surface: the surface's outward normal, and what to call the surface. */
-  surface?: { normal: Vec; word: "slope" | "floor" };
+  surface?: { normal: Vec; word: string };
 };
 
 export type PlayPlan = { bodies: PlayedBody[]; seconds: number; verdict: string; matches: boolean };
@@ -53,10 +55,11 @@ export function planPlay(scene: Scene, forces: StudentForce[], reference: Analys
       return { x: sum.x + part.x, y: sum.y + part.y };
     }, { x: 0, y: 0 });
     const motion = reference.regime === "moving" ? reference.motion.find(({ bodyId }) => bodyId === body.id) : undefined;
-    const real = motion ? polar(reference.acceleration, motion.directionDeg) : { x: 0, y: 0 };
+    const real = motion ? polar(motion.acceleration ?? reference.acceleration, motion.directionDeg) : { x: 0, y: 0 };
     const mine = body.mass > 0 ? { x: net.x / body.mass, y: net.y / body.mass } : { x: 0, y: 0 };
-    const rest = scene.surfaces.find(({ id }) => id === body.surfaceId);
-    const surface = rest && { normal: polar(1, rest.angleDeg + 90), word: rest.angleDeg > 0 ? "slope" as const : "floor" as const };
+    // A block on another rests on that block's top face, which runs along the surface under it.
+    const rest = supportSurface(scene, body), base = baseOf(scene, body);
+    const surface = rest && { normal: polar(1, rest.angleDeg + 90), word: base ? `block ${base.label}` : rest.angleDeg !== 0 ? "the slope" : "the floor" };
     return { bodyId: body.id, label: body.label, mine, real, net, ...(surface ? { surface } : {}) };
   });
   const fastest = Math.max(0, ...bodies.flatMap(({ mine, real }) => [length(mine), length(real)]));
@@ -89,8 +92,8 @@ function judge(bodies: PlayedBody[]): { verdict: string; matches: boolean } {
   // A block on a surface moves along it: the student's forces taking it into the surface or off it say the most.
   if (worst.surface) {
     const across = worst.mine.x * worst.surface.normal.x + worst.mine.y * worst.surface.normal.y, room = Math.max(0.3, 0.1 * real);
-    if (across < -room) return { matches: false, verdict: `Your forces push ${name} into the ${worst.surface.word}, but the real one moves along it.` };
-    if (across > room) return { matches: false, verdict: `Your forces lift ${name} off the ${worst.surface.word}, but the real one stays on it.` };
+    if (across < -room) return { matches: false, verdict: `Your forces push ${name} into ${worst.surface.word}, but the real one moves along it.` };
+    if (across > room) return { matches: false, verdict: `Your forces lift ${name} off ${worst.surface.word}, but the real one stays on it.` };
   }
   const cos = (worst.mine.x * worst.real.x + worst.mine.y * worst.real.y) / (mine * real);
   if (cos < Math.cos(25 * Math.PI / 180)) return { matches: false, verdict: `Your forces send ${name} another way than the real one goes.` };
