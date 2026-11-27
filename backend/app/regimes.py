@@ -10,10 +10,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, StrictStr
 
 from app.schemas import Body, Number, Scene, validate_scene
-from app.solver import solve
+from app.solver import is_classic, solve
 
 RegimeField = Literal["mass", "angleDeg", "muS", "magnitude", "k"]
 SAMPLES = 16
+FINE_SAMPLES = 48
 BISECTIONS = 6
 
 
@@ -91,7 +92,8 @@ def state(scene: Scene, element_id: str, field: RegimeField, value: float) -> tu
     body = subject(changed, element_id)
     motion = next((m for m in analysis.motion if body is not None and m.bodyId == body.id), None)
     if body is None or motion is None:
-        return "moving", None
+        # Other blocks move, but the strip's own block stays put (a top block on a frictionless base, a base that holds).
+        return "static", None
     surface = _support(changed, body)
     slope = field == "angleDeg" or (surface is not None and float(surface.angleDeg) != 0)
     return "moving", _way(changed, body, motion.directionDeg, slope)
@@ -103,14 +105,16 @@ def regime_strip(request: RegimeRequest) -> RegimeStrip:
     if high <= low:
         return RegimeStrip(bodyId=body.id if body else None, label=body.label if body else None)
     at = lambda value: state(request.scene, request.elementId, request.field, value)  # noqa: E731
+    # The general solver is quick, so the scenes it solves are swept finer: a narrow window at rest between three blocks still shows.
+    samples = SAMPLES if is_classic(request.scene) else FINE_SAMPLES
     if request.scale == "log" and low > 0:
-        values = [low * (high / low) ** (index / (SAMPLES - 1)) for index in range(SAMPLES)]
+        values = [low * (high / low) ** (index / (samples - 1)) for index in range(samples)]
     else:
-        values = [low + (high - low) * index / (SAMPLES - 1) for index in range(SAMPLES)]
+        values = [low + (high - low) * index / (samples - 1) for index in range(samples)]
     states = [at(value) for value in values]
     segments: list[RegimeSegment] = []
     start = low
-    for index in range(1, SAMPLES):
+    for index in range(1, samples):
         if states[index] == states[index - 1]:
             continue
         # The change lies between two samples: halve the gap until it is a 64th of a step.

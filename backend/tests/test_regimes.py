@@ -67,3 +67,27 @@ def test_a_log_sweep_finds_the_same_band_with_more_samples_at_small_masses():
     strip = regime_strip(RegimeRequest(scene=scene, elementId=hanging.id, field="mass", low=0.1, high=10, scale="log"))
     assert [(s.regime, s.way) for s in strip.segments] == [("moving", "up"), ("static", None), ("moving", "down")]
     assert strip.segments[0].end == pytest.approx((9.8 - 6.79) / 9.8, abs=0.01)
+
+
+def test_a_narrow_window_at_rest_between_three_blocks_still_shows():
+    """Preset 10: C hangs against A (3 kg) across B on the table (2 kg, μs 0.2), so C at rest for 3 ± 0.4 kg."""
+    scene = load("10-hanging-table-hanging.json")
+    strip = regime_strip(RegimeRequest(scene=scene, elementId="b3", field="mass", low=0.1, high=20, scale="log"))
+    assert [(s.regime, s.way) for s in strip.segments] == [("moving", "up"), ("static", None), ("moving", "down")]
+    assert strip.segments[0].end == pytest.approx(2.6, abs=0.02)
+    assert strip.segments[1].end == pytest.approx(3.4, abs=0.02)
+
+
+def test_a_push_on_the_base_of_a_stack_moves_both_past_the_floors_grip():
+    scene = load("13-stack-push-base.json")
+    strip = regime_strip(RegimeRequest(scene=scene, elementId="f1", field="magnitude", low=0, high=100))
+    assert [(s.regime, s.way) for s in strip.segments] == [("static", None), ("moving", "to the right")]
+    assert strip.segments[0].end == pytest.approx(0.2 * 5 * 9.8, abs=0.05)
+
+
+def test_a_block_left_behind_while_others_move_reads_at_rest():
+    """Preset 13: with no friction between them, the base slides out from under block B, which stays where it is."""
+    scene = load("13-stack-push-base.json")
+    strip = regime_strip(RegimeRequest(scene=scene, elementId="b2", field="muS", low=0, high=1.5))
+    assert [(s.regime, s.way) for s in strip.segments] == [("static", None), ("moving", "to the right")]
+    assert strip.segments[0].end == pytest.approx(0, abs=0.01)
