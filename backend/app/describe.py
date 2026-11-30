@@ -1,0 +1,269 @@
+"""From a student's words to a scene on the board.
+
+The AI reads the description and answers with a Sketch (see `app.sketch`): what rests on what, what is tied to what,
+which way each slope rises. AnySics lays the sketch out itself. When the sketch can't be drawn as it is (a rope with no
+pulley between two surfaces, a block listed on two surfaces), the AI gets one more turn with the problems named;
+whatever is still wrong after that is left out of the drawing, and the student is told what.
+"""
+
+import json
+import logging
+from dataclasses import dataclass, field
+
+from pydantic import ValidationError
+
+from app import llm
+from app.schemas import Scene, validate_scene
+from app.sketch import Drawing, Note, Sketch, lay_out, read_back
+from app.solver import solve
+
+logger = logging.getLogger(__name__)
+
+SKETCH_FORMAT = llm.answer_format(Sketch)
+# Laying a situation out takes some thought (which end is the top, which block is first), but the student is waiting.
+DESCRIBE_EFFORT = "medium"
+DESCRIBE_MAX_TOKENS = 16000
+MAX_TEXT = 2000
+
+DESCRIBE_SYSTEM = (
+    "You turn a high school student's description of a mechanics situation into a sketch that AnySics, a 2D diagram "
+    "tool, draws on its board. Answer with one JSON object in the required format. AnySics works out every position "
+    "itself: you only say what rests on what, what is tied to what and which way things lean.\n\n"
+    "The user message holds text (the description), currentSketch (the scene on the board now, in the same format, or "
+    "null when the board is empty) and sometimes previousSketch and problems (see the end).\n\n"
+    "What AnySics draws:\n"
+    "- blocks: at most four, labelled A, B, C and D in the order the text introduces them (m1 or the first block is A). "
+    "massKg is the mass. A block rests on a surface (on: the surface id; onBlock null), sits on top of another block "
+    "(onBlock: that block's label; on null; muS and muK are then the friction between the two blocks), or is in the air "
+    "(on and onBlock null): hanging from a rope over a pulley, hanging from a spring on the ceiling, or falling freely. "
+    "muS and muK are null unless the block sits on another block.\n"
+    "- surfaces: s1, s2, s3 from left to right. angleDeg is how steep it is (0 for a table, floor or ground; at most "
+    "75). risesTo is the side of its high end; draw an incline rising to the right unless the text says otherwise. "
+    "muS and muK are the static and kinetic friction coefficients with the blocks on it. blocks lists the labels of the "
+    "blocks resting on it from its left end to its right end. joinsPrevious true makes it start where the previous "
+    "surface ends: the two slopes of a double incline meeting at the top, or a table whose edge leads down a slope.\n"
+    "- pulleys: at most three, massless and frictionless. One mounted at an end of a surface has surface (its id) and "
+    "end: left, right, top or bottom (top and bottom are the high and low ends of an incline). A pulley whose two "
+    "blocks both hang from it hangs from the ceiling: surface and end null.\n"
+    "- ropes: at most three, massless and never stretching. blocks names the two blocks it joins; pulley is the pulley "
+    "it runs over, or null for a rope tied straight between two blocks on the same surface. Each pulley carries one "
+    "rope. A block on a surface holds at most two ropes, one on each side; a hanging block hangs from one rope; a block "
+    "on top of another block holds no rope. A block on a table or incline joined to a hanging block goes over a pulley "
+    "at the end of that surface on the hanging block's side; two blocks on two surfaces that meet go over a pulley "
+    "where they meet. On a surface, list a block tied over a pulley last on the pulley's side.\n"
+    "- touching: pairs of blocks side by side on one surface, next to each other in its list, that press on each other "
+    "(a push on one moves both).\n"
+    "- pushes: at most one per block, ids f1, f2. magnitudeN in N, and angleDeg its direction in degrees "
+    "counter-clockwise from the right: 0 is right, 90 up, 180 left, 270 down. On an incline of angle a rising to the "
+    "right, up the slope is a and down the slope is 180 plus a; on one rising to the left, up the slope is 180 minus a "
+    "and down the slope is 360 minus a. A push on a block in the air is straight up or down.\n"
+    "- springs: at most one, id k1, only with a single block and no rope. A block on a surface tied to a post at an end "
+    "of that surface (anchor left, right, top or bottom), or a block in the air hanging from a hook on the ceiling "
+    "(anchor ceiling). kNPerM is the stiffness, restM the natural length in m (null when the text does not give it), "
+    "stretchM how much longer than natural the spring is at the start, in m: positive stretched, negative compressed, "
+    "0 at its natural length. A block hanging at rest from a spring is stretched by m g / k; one released from the "
+    "unstretched spring has stretchM 0.\n"
+    "- g in m/s^2: 9.8 unless the text gives another value.\n\n"
+    "Everything starts at rest: AnySics plays the motion from rest and stops at the first obstacle. It cannot draw "
+    "initial speeds, pulleys with mass or friction, more than four blocks, three blocks stacked, a rope on a block that "
+    "sits on another block, a spring with two blocks or with a rope, a spring between two blocks, circular motion, "
+    "projectiles, collisions, air resistance or a surface that moves. Leave such things out and say so in a note, and "
+    "keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
+    "forces), set drawable false and say why in reason, one short sentence for the student; otherwise drawable true and "
+    "reason null.\n\n"
+    "Values the text does not give: choose a sensible one (a block of 2 kg, an incline of 30 degrees) and say so in a "
+    "note. A surface the text calls smooth or frictionless, or whose friction it never mentions, has muS 0 and muK 0. "
+    "A single friction coefficient that is not called static or kinetic is used for both; when the text gives only "
+    "one of them, use it for both. muK is never larger than muS.\n\n"
+    "notes: one per thing the student should check, kind assumed (a value or arrangement you chose because the text "
+    "does not say), left out (something in the text AnySics cannot draw) or simplified (drawn simpler than the text "
+    "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1) or null. Each text is one short "
+    "sentence of at most twelve words that a high school student follows, with no dashes, such as \"No mass is given, "
+    "so B is 2 kg.\" or \"The pulley's mass is ignored.\" When the text calls the blocks something else (m1, the cart), "
+    "add an assumed note such as \"The cart is block A.\" Write no note for what the text states plainly. A question "
+    "the text asks (find the tension) needs no note.\n\n"
+    "startsFrom: when the text asks for a change to the scene on the board (make the slope steeper, add friction, hang "
+    "a 3 kg block from it, now push A with 10 N), start from currentSketch, change only what the text asks, keep "
+    "everything else exactly as it is (same labels, ids, values and order), and set startsFrom current. When the text "
+    "describes a situation of its own, ignore the board and set startsFrom nothing.\n\n"
+    "When the message holds previousSketch and problems, your previous sketch of this text could not be drawn for those "
+    "reasons: answer with a corrected sketch of the same situation.\n\n"
+    "Example. Text: \"A 4 kg block sits on a smooth 30 degree incline. A string tied to it runs up the slope over a "
+    "pulley at the top and holds a 2 kg mass hanging straight down.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":30,'
+    '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":4,'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null},{"label":"B","massKg":2,"on":null,"onBlock":null,"muS":null,'
+    '"muK":null}],"pulleys":[{"id":"p1","surface":"s1","end":"top"}],"ropes":[{"id":"r1","blocks":["A","B"],'
+    '"pulley":"p1"}],"touching":[],"pushes":[],"springs":[],"notes":[]}\n'
+    "Example. Text: \"Two crates of 3 kg and 5 kg sit side by side on a floor with a coefficient of friction of 0.2. "
+    "A worker pushes the 3 kg crate from the left with 40 N.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,'
+    '"risesTo":"right","muS":0.2,"muK":0.2,"blocks":["A","B"],"joinsPrevious":false}],"blocks":[{"label":"A",'
+    '"massKg":3,"on":"s1","onBlock":null,"muS":null,"muK":null},{"label":"B","massKg":5,"on":"s1","onBlock":null,'
+    '"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[{"blocks":["A","B"]}],"pushes":[{"id":"f1",'
+    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"s1",'
+    '"text":"One coefficient is given, so it is used for both."}]}\n'
+    "Example. Text: \"A 2 kg mass hangs from a spring of stiffness 50 N/m and is released from the spring's natural "
+    "length. It was thrown down at 1 m/s.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
+    '"on":null,"onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],'
+    '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}'
+)
+
+
+class DescribeError(Exception):
+    """The AI's answer could not be read as a sketch, even after a second try."""
+
+
+@dataclass
+class Described:
+    drawable: bool
+    reason: str | None = None
+    scene: Scene | None = None
+    notes: list[Note] = field(default_factory=list)
+    startsFrom: str = "nothing"
+    sketch: Sketch | None = None
+    attempts: int = 1
+    problems: list[str] = field(default_factory=list)
+
+    def response(self) -> dict:
+        return {"drawable": self.drawable, "reason": self.reason, "scene": self.scene.model_dump() if self.scene else None,
+                "notes": [note.dump() for note in self.notes], "startsFrom": self.startsFrom}
+
+
+UPPER = {"label", "block", "onBlock"}
+LOWER = {"risesTo", "end", "anchor", "kind", "startsFrom"}
+
+
+def _normalize(answer):
+    """Structured outputs keep the schema's shape but not the case of enum values, so "a" is read as A and "Top" as top."""
+    if isinstance(answer, list):
+        return [_normalize(item) for item in answer]
+    if not isinstance(answer, dict):
+        return answer
+    out = {}
+    for key, value in answer.items():
+        if key in UPPER and isinstance(value, str):
+            value = value.upper()
+        elif key == "blocks" and isinstance(value, list):
+            value = [item.upper() if isinstance(item, str) else _normalize(item) for item in value]
+        elif key in LOWER and isinstance(value, str):
+            value = value.lower()
+        else:
+            value = _normalize(value)
+        out[key] = value
+    return out
+
+
+def current_sketch(scene: Scene | None) -> dict | None:
+    """What the board holds, as the AI writes it; None for an empty board."""
+    if scene is None or not (scene.bodies or scene.surfaces or scene.pulleys):
+        return None
+    return read_back(scene).model_dump()
+
+
+def request_text(text: str, current: Scene | None, previous: dict | None = None, problems: list[str] | None = None) -> str:
+    body: dict = {"text": text, "currentSketch": current_sketch(current)}
+    if previous is not None:
+        body["previousSketch"] = previous
+        body["problems"] = problems or []
+    return json.dumps(body, ensure_ascii=False)
+
+
+def ask(text: str, current: Scene | None, key: str, previous: dict | None = None, problems: list[str] | None = None) -> dict:
+    """One call to the AI; the raw sketch it answers (a dict)."""
+    response = llm.client_for_key(key).messages.create(
+        model=llm.MODEL, max_tokens=DESCRIBE_MAX_TOKENS, system=DESCRIBE_SYSTEM,
+        messages=[{"role": "user", "content": request_text(text, current, previous, problems)}],
+        output_config={"effort": DESCRIBE_EFFORT, "format": SKETCH_FORMAT},
+    )
+    return _normalize(llm._json_answer(response))
+
+
+def _parse(raw: dict) -> tuple[Sketch | None, str | None]:
+    try:
+        return Sketch.model_validate(raw), None
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first.get("loc", ()))
+        return None, f"The answer does not fit the format at {where}: {first.get('msg', 'invalid')}."
+
+
+def _leave_out(drawing: Drawing) -> Drawing:
+    """A scene the validator still refuses: drop the elements it names, one at a time, telling the student each time."""
+    scene = drawing.scene.model_copy(deep=True)
+    for _ in range(12):
+        issues = validate_scene(scene)
+        if not issues:
+            break
+        issue = next((item for item in issues if item.elementId), None)
+        if issue is None:
+            break
+        target = issue.elementId
+        drawing.notes.append(Note("left out", issue.message, None))
+        if any(body.id == target for body in scene.bodies):
+            scene.bodies = [body for body in scene.bodies if body.id != target]
+            scene.bodies = [body.model_copy(update={"onBodyId": None, "x": 600.0, "y": 260.0}) if body.onBodyId == target else body for body in scene.bodies]
+            scene.ropes = [rope for rope in scene.ropes if target not in (rope.fromBodyId, rope.toBodyId)]
+            scene.appliedForces = [force for force in scene.appliedForces if force.bodyId != target]
+            scene.springs = [spring for spring in scene.springs if spring.bodyId != target]
+        else:
+            # A rope, pulley, push, spring or surface: remove it and whatever hangs on it.
+            scene.ropes = [rope for rope in scene.ropes if target not in (rope.id, rope.pulleyId)]
+            scene.pulleys = [pulley for pulley in scene.pulleys if pulley.id != target]
+            scene.appliedForces = [force for force in scene.appliedForces if force.id != target]
+            scene.springs = [spring for spring in scene.springs if spring.id != target]
+            if any(surface.id == target for surface in scene.surfaces):
+                scene.surfaces = [surface for surface in scene.surfaces if surface.id != target]
+                scene.bodies = [body for body in scene.bodies if body.surfaceId != target]
+    known = {element.id for group in (scene.bodies, scene.surfaces, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs) for element in group}
+    for note in drawing.notes:
+        if note.elementId not in known:
+            note.elementId = None
+    drawing.scene = scene
+    return drawing
+
+
+def _finish(sketch: Sketch, drawing: Drawing, attempts: int) -> Described:
+    if drawing.problems:
+        logger.warning("Describe kept problems after %d attempt(s): %s", attempts, "; ".join(drawing.problems))
+        drawing = _leave_out(drawing)
+    if not drawing.scene.bodies:
+        return Described(drawable=False, reason="AnySics couldn't draw a block from that, so describe the blocks and what holds them.",
+                         startsFrom=sketch.startsFrom, sketch=sketch, attempts=attempts, problems=drawing.problems)
+    answer = solve(drawing.scene)
+    if not answer.supported and answer.reason:
+        drawing.notes.append(Note("left out", f"Analyze can't solve this yet: {answer.reason}", None))
+    return Described(drawable=True, scene=drawing.scene, notes=drawing.notes, startsFrom=sketch.startsFrom, sketch=sketch,
+                     attempts=attempts, problems=drawing.problems)
+
+
+def describe(text: str, current: Scene | None, key: str) -> Described:
+    """The scene the text describes (a change to `current` when the text asks for one), with notes for the student."""
+    if llm.stub_mode():
+        from app.reader import read
+        sketch = read(text, current)
+        if not sketch.drawable:
+            return Described(drawable=False, reason=sketch.reason, startsFrom=sketch.startsFrom, sketch=sketch)
+        return _finish(sketch, lay_out(sketch), 1)
+
+    raw = ask(text, current, key)
+    sketch, error = _parse(raw)
+    if sketch is not None and not sketch.drawable:
+        return Described(drawable=False, reason=(sketch.reason or "AnySics can't draw that situation.").strip(), startsFrom=sketch.startsFrom, sketch=sketch)
+    drawing = lay_out(sketch) if sketch is not None else None
+    problems = [error] if error else drawing.problems
+    if not problems:
+        return _finish(sketch, drawing, 1)
+
+    logger.info("Describe asks again: %s", "; ".join(problems))
+    raw = ask(text, current, key, previous=raw, problems=problems)
+    second, error = _parse(raw)
+    if second is None:
+        if sketch is None:
+            raise DescribeError(error)
+        return _finish(sketch, drawing, 2)
+    if not second.drawable:
+        return Described(drawable=False, reason=(second.reason or "AnySics can't draw that situation.").strip(), startsFrom=second.startsFrom, sketch=second, attempts=2)
+    return _finish(second, lay_out(second), 2)

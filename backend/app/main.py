@@ -8,6 +8,7 @@ from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
 from sqlalchemy import func, select
 from sqlmodel import Session, SQLModel
 
+from app import describe as describing
 from app import llm
 from app.log import Event, make_engine, write_event
 from app.regimes import RegimeRequest, RegimeStrip, regime_strip
@@ -37,6 +38,12 @@ class AnalyzeRequest(BaseModel):
 class CheckRequest(BaseModel):
     scene: Scene
     studentForces: list[StudentForce]
+
+
+class DescribeRequest(BaseModel):
+    text: str
+    # The scene on the board, so that "make the slope steeper" can change it; anything unreadable is ignored.
+    scene: dict | None = None
 
 
 class ClientEvent(BaseModel):
@@ -151,6 +158,35 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
     write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
     return {"findings": rows, "reference": reference, "supported": True, "reason": None}
+
+
+@app.post("/api/describe")
+def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
+    """A scene from the student's words: the AI sketches it, AnySics lays it out, and notes say what was assumed."""
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Describe the situation in a few words first.")
+    if len(text) > describing.MAX_TEXT:
+        raise HTTPException(status_code=422, detail=f"Keep the description under {describing.MAX_TEXT} characters.")
+    key = _require_key(x_anthropic_key)
+    try:
+        current = Scene.model_validate(request.scene) if request.scene else None
+    except ValidationError:
+        current = None
+    try:
+        result = describing.describe(text, current, key)
+    except anthropic.APIError as exc:
+        raise _anthropic_failure(exc, key)
+    except Exception as exc:
+        # A reply that is not a sketch even after the second try, or anything else: the log says which and why.
+        logger.error("LLM describe failed: %s: %s", type(exc).__name__, str(exc)[:500])
+        raise HTTPException(status_code=502, detail="The AI's sketch came back malformed. Try again.")
+    write_event(engine, time.time(), "server", "describe", {
+        "text": text, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
+        "attempts": result.attempts, "problems": result.problems, "sketch": result.sketch.model_dump() if result.sketch else None,
+        "scene": result.scene.model_dump() if result.scene else None, "notes": [note.dump() for note in result.notes],
+    })
+    return result.response()
 
 
 @app.post("/api/regimes", response_model=RegimeStrip)

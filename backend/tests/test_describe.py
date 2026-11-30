@@ -1,0 +1,245 @@
+import json
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from app import describe, llm, main
+from app.log import Event
+from app.schemas import Scene, validate_scene
+from app.sketch import Sketch, read_back
+from app.solver import solve
+
+SCENES = Path(__file__).parents[2] / "scenes"
+INCLINE = {
+    "startsFrom": "nothing", "drawable": True, "reason": None, "g": 9.8,
+    "surfaces": [{"id": "s1", "angleDeg": 30, "risesTo": "right", "muS": 0.4, "muK": 0.3, "blocks": ["A"], "joinsPrevious": False}],
+    "blocks": [{"label": "A", "massKg": 2, "on": "s1", "onBlock": None, "muS": None, "muK": None},
+               {"label": "B", "massKg": 3, "on": None, "onBlock": None, "muS": None, "muK": None}],
+    "pulleys": [{"id": "p1", "surface": "s1", "end": "top"}],
+    "ropes": [{"id": "r1", "blocks": ["A", "B"], "pulley": "p1"}],
+    "touching": [], "pushes": [], "springs": [],
+    "notes": [{"kind": "assumed", "about": "s1", "text": "Only μk is given, so μs is taken as 0.4."}],
+}
+
+
+class Recorder:
+    """A stand-in Anthropic client answering, call after call, with the queued payloads (as Claude Sonnet 5.5 does with
+    a JSON output format: a thinking block, then the JSON as text)."""
+
+    def __init__(self, *payloads):
+        self.calls: list[dict] = []
+        self.payloads = list(payloads)
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        payload = self.payloads.pop(0)
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking="", signature="sig"), SimpleNamespace(type="text", text=text)], stop_reason="end_turn")
+
+
+def use(monkeypatch, recorder: Recorder) -> None:
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", lambda key: recorder)
+
+
+def walk(node):
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from walk(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from walk(item)
+
+
+def test_the_sketch_format_fits_what_structured_outputs_accept():
+    fmt = describe.SKETCH_FORMAT
+    nodes = list(walk(fmt["schema"]))
+    objects = [node for node in nodes if node.get("type") == "object"]
+    assert objects and all(node.get("additionalProperties") is False for node in objects)
+    assert all(node["required"] == list(node["properties"]) for node in objects)
+    assert sum("anyOf" in node for node in nodes) <= 16
+    unsupported = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
+                   "maxItems", "uniqueItems", "oneOf", "not", "patternProperties"}
+    assert not [key for node in nodes for key in node if key in unsupported]
+    assert "default" not in json.dumps(fmt["schema"])
+
+
+def test_the_prompt_explains_every_field_of_the_sketch():
+    fields = set(Sketch.model_fields)
+    for model in ("SketchSurface", "SketchBlock", "SketchPulley", "SketchRope", "SketchTouch", "SketchPush", "SketchSpring", "SketchNote"):
+        fields |= set(getattr(__import__("app.sketch", fromlist=[model]), model).model_fields)
+    missing = {name for name in fields if name not in describe.DESCRIBE_SYSTEM}
+    assert not missing
+    # Its example sketches are sketches.
+    for line in describe.DESCRIBE_SYSTEM.split("Sketch: ")[1:]:
+        Sketch.model_validate_json(line.split("\n")[0])
+    assert "—" not in describe.DESCRIBE_SYSTEM and "–" not in describe.DESCRIBE_SYSTEM
+
+
+def test_a_description_is_sketched_by_the_ai_and_laid_out_by_anysics(monkeypatch):
+    recorder = Recorder(INCLINE)
+    use(monkeypatch, recorder)
+
+    result = describe.describe("A 2 kg block on a 30° incline, μk 0.3, tied over a pulley at the top to a 3 kg mass.", None, "sk-ant-test")
+
+    assert result.drawable and result.attempts == 1
+    assert validate_scene(result.scene) == []
+    assert solve(result.scene).acceleration == pytest.approx(2.90, abs=0.01)
+    assert [(note.kind, note.elementId) for note in result.notes] == [("assumed", "s1")]
+    call = recorder.calls[0]
+    assert call["model"] == llm.MODEL and call["system"] == describe.DESCRIBE_SYSTEM
+    assert call["output_config"] == {"effort": describe.DESCRIBE_EFFORT, "format": describe.SKETCH_FORMAT}
+    assert call["max_tokens"] >= 8000  # thinking counts against max_tokens
+    assert json.loads(call["messages"][0]["content"]) == {"text": "A 2 kg block on a 30° incline, μk 0.3, tied over a pulley at the top to a 3 kg mass.", "currentSketch": None}
+    assert not {"tool_choice", "temperature", "top_p", "top_k"} & set(call)
+
+
+def test_the_scene_on_the_board_goes_along_as_a_sketch_so_a_change_can_be_asked(monkeypatch):
+    board = Scene.model_validate(json.loads((SCENES / "03-incline-hanging.json").read_text()))
+    steeper = json.loads(json.dumps(INCLINE))
+    steeper["startsFrom"] = "current"
+    steeper["surfaces"][0]["angleDeg"] = 45
+    recorder = Recorder(steeper)
+    use(monkeypatch, recorder)
+
+    result = describe.describe("Make the slope 45°.", board, "sk-ant-test")
+
+    sent = json.loads(recorder.calls[0]["messages"][0]["content"])
+    assert sent["currentSketch"] == read_back(board).model_dump()
+    assert result.startsFrom == "current" and result.scene.surfaces[0].angleDeg == 45
+
+
+def test_enum_case_from_the_ai_does_not_matter(monkeypatch):
+    shouty = json.loads(json.dumps(INCLINE))
+    shouty["surfaces"][0]["risesTo"] = "Right"
+    shouty["surfaces"][0]["blocks"] = ["a"]
+    shouty["blocks"][0]["label"], shouty["blocks"][1]["label"] = "a", "b"
+    shouty["pulleys"][0]["end"] = "Top"
+    shouty["ropes"][0]["blocks"] = ["a", "b"]
+    shouty["notes"][0]["kind"] = "Assumed"
+    use(monkeypatch, Recorder(shouty))
+
+    result = describe.describe("incline", None, "sk-ant-test")
+
+    assert result.drawable and len(result.scene.bodies) == 2 and result.scene.bodies[1].surfaceId is None
+
+
+def test_a_sketch_that_cannot_be_drawn_goes_back_to_the_ai_once_with_its_problems(monkeypatch):
+    broken = json.loads(json.dumps(INCLINE))
+    broken["ropes"][0]["pulley"] = None  # a block on a surface tied straight to a hanging block
+    recorder = Recorder(broken, INCLINE)
+    use(monkeypatch, recorder)
+
+    result = describe.describe("incline and hanging mass", None, "sk-ant-test")
+
+    assert result.attempts == 2 and validate_scene(result.scene) == []
+    second = json.loads(recorder.calls[1]["messages"][0]["content"])
+    assert second["previousSketch"] == broken
+    assert any("pulley" in problem for problem in second["problems"])
+
+
+def test_what_is_still_wrong_after_the_second_try_is_left_out_and_said(monkeypatch, caplog):
+    broken = json.loads(json.dumps(INCLINE))
+    broken["ropes"][0]["pulley"] = None
+    use(monkeypatch, Recorder(broken, broken))
+
+    with caplog.at_level(logging.WARNING, logger="app.describe"):
+        result = describe.describe("incline and hanging mass", None, "sk-ant-test")
+
+    assert result.drawable and validate_scene(result.scene) == []
+    assert result.scene.ropes == []
+    assert any(note.kind == "left out" and "pulley" in note.text for note in result.notes)
+    assert "kept problems" in caplog.text
+
+
+def test_a_text_that_is_not_a_situation_is_not_drawn(monkeypatch):
+    nothing = {**INCLINE, "drawable": False, "reason": "This is not a mechanics situation.", "surfaces": [], "blocks": [],
+               "pulleys": [], "ropes": [], "notes": []}
+    use(monkeypatch, Recorder(nothing))
+
+    result = describe.describe("What is the capital of France?", None, "sk-ant-test")
+
+    assert not result.drawable and result.scene is None and result.reason == "This is not a mechanics situation."
+
+
+def test_an_answer_that_is_not_a_sketch_twice_is_an_error(monkeypatch):
+    use(monkeypatch, Recorder({"surfaces": "none"}, {"surfaces": "none"}))
+    with pytest.raises(describe.DescribeError):
+        describe.describe("incline", None, "sk-ant-test")
+
+
+def test_scenes_analyze_cannot_solve_yet_are_drawn_with_a_note(monkeypatch):
+    two_on_a_spring = {**INCLINE, "surfaces": [{**INCLINE["surfaces"][0], "angleDeg": 0, "blocks": ["A", "B"]}],
+                       "blocks": [{**INCLINE["blocks"][0]}, {**INCLINE["blocks"][1], "on": "s1"}], "pulleys": [],
+                       "ropes": [{"id": "r1", "blocks": ["A", "B"], "pulley": None}],
+                       "springs": [{"id": "k1", "block": "A", "kNPerM": 10, "anchor": "left", "restM": None, "stretchM": 0.5}], "notes": []}
+    use(monkeypatch, Recorder(two_on_a_spring))
+
+    result = describe.describe("two blocks and a spring", None, "sk-ant-test")
+
+    assert result.drawable and not solve(result.scene).supported
+    assert any(note.text.startswith("Analyze can't solve this yet") for note in result.notes)
+
+
+# The route ----------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANYSICS_LLM", "stub")
+    monkeypatch.delenv("ANYSICS_ANTHROPIC_KEY", raising=False)
+    monkeypatch.setenv("ANYSICS_DB", f"sqlite:///{tmp_path / 'test.db'}")
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def rows():
+    with Session(main.engine) as session:
+        return session.exec(select(Event)).all()
+
+
+def test_stub_mode_reads_a_simple_description_and_logs_it(client):
+    response = client.post("/api/describe", json={"text": "A 5 kg block on a 30° incline with μk = 0.2 is tied over a pulley at the top to a hanging 3 kg mass."})
+    assert response.status_code == 200
+    body = response.json()
+    scene = Scene.model_validate(body["scene"])
+    assert body["drawable"] and validate_scene(scene) == []
+    assert [body.mass for body in scene.bodies] == [5, 3]
+    assert scene.surfaces[0].angleDeg == 30 and (scene.surfaces[0].muS, scene.surfaces[0].muK) == (0.2, 0.2)
+    assert body["notes"][0]["text"].startswith("Read without the AI")
+    [event] = rows()
+    assert event.kind == "describe" and event.payload["text"].startswith("A 5 kg block") and event.payload["drawable"]
+
+
+def test_stub_mode_says_plainly_what_it_cannot_read(client):
+    body = client.post("/api/describe", json={"text": "Explain Newton's third law."}).json()
+    assert body == {"drawable": False, "reason": body["reason"], "scene": None, "notes": [], "startsFrom": "nothing"}
+    assert "stub mode" in body["reason"].lower()
+
+
+@pytest.mark.parametrize("text, message", [("   ", "Describe the situation"), ("x" * 2001, "under 2000 characters")])
+def test_an_empty_or_long_description_is_refused_with_a_line_for_the_student(client, text, message):
+    response = client.post("/api/describe", json={"text": text})
+    assert response.status_code == 422 and message in response.json()["detail"]
+
+
+def test_an_unreadable_board_is_ignored(client):
+    response = client.post("/api/describe", json={"text": "A ball is dropped.", "scene": {"bodies": "?"}})
+    assert response.status_code == 200 and response.json()["drawable"]
+
+
+def test_without_a_key_the_ai_path_asks_for_one(client, monkeypatch):
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    response = client.post("/api/describe", json={"text": "A ball is dropped."})
+    assert response.status_code == 401 and response.json()["detail"] == "Add your Anthropic key to continue."
+
+
+def test_a_malformed_ai_answer_is_a_502_with_a_line_for_the_student(client, monkeypatch):
+    use(monkeypatch, Recorder("not json", "still not json"))
+    response = client.post("/api/describe", json={"text": "A ball is dropped."}, headers={"X-Anthropic-Key": "sk-ant-test"})
+    assert response.status_code == 502 and "malformed" in response.json()["detail"]
