@@ -13,7 +13,8 @@ cd frontend && pnpm install && pnpm dev
 ```
 
 Open http://localhost:5173. Build and Exercise work without a key; the first
-Analyze asks for an Anthropic API key. The key stays in the browser and is
+Analyze (or the first Describe, which turns a written situation into a scene)
+asks for an Anthropic API key. The key stays in the browser and is
 sent with each request; the backend never stores it.
 
 To skip that prompt (on a study machine, say), give the backend the key
@@ -29,7 +30,8 @@ AnySics's own, so an `ANTHROPIC_API_KEY` set for other tools is never used.
 The account behind the key needs credits: without them the key check passes,
 but Analyze says the account is out of credits.
 
-No key? Start the backend in stub mode, which answers from the solver:
+No key? Start the backend in stub mode, which answers from the solver (and reads
+only simple descriptions in Describe, without the AI):
 
 ```sh
 cd backend && ANYSICS_LLM=stub uv run uvicorn app.main:app --reload

@@ -70,6 +70,14 @@ export function analyze(scene: Scene) {
 export function check(scene: Scene, studentForces: StudentForce[]) {
   return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
 }
+/** What the AI took for granted (assumed), could not draw (left out) or drew more simply (simplified), and on what. */
+export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: string; elementId: string | null };
+/** The board the AI drew from the student's words; `startsFrom` says whether it changed the scene already there. */
+export type Described = { drawable: boolean; reason: string | null; scene: Scene | null; notes: DescribeNote[]; startsFrom: "nothing" | "current" };
+/** The scene a description gives, drawn by the backend from the AI's sketch. The board goes along so it can be changed. */
+export function describe(text: string, scene: Scene | null, signal?: AbortSignal) {
+  return request<Described>("/api/describe", { method: "POST", body: JSON.stringify({ text, scene }), signal });
+}
 export type RegimeField = "mass" | "angleDeg" | "muS" | "magnitude" | "k";
 export type RegimeSegment = { start: number; end: number; regime: "static" | "moving" | "unsupported"; way: string | null };
 /** Where, as one value sweeps `low` to `high`, the scene stays at rest or moves (and which way): from the solver. */
@@ -88,13 +96,15 @@ const plainByStatus: Record<number, string> = {
  * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines and its
  * 402 credits line are written for students and stay; a failed check or analysis names what it could not reach.
  */
-export function friendlyError(error: unknown, context: "key" | "check" | "analyze" = "key"): string {
+export function friendlyError(error: unknown, context: "key" | "check" | "analyze" | "describe" = "key"): string {
   if (error instanceof ApiError) {
     if ((error.status === 401 || error.status === 402) && error.detail) return error.detail;
+    // The describe route's own lines (an empty or long text, a malformed sketch) are written for the student.
+    if (context === "describe" && (error.status === 422 || error.status === 502) && error.detail) return error.detail;
     if (plainByStatus[error.status]) return plainByStatus[error.status];
     if (context === "key" && error.status === 502 && error.detail) return error.detail;
   }
   if (context === "check") return "Couldn't reach the checker. Try again.";
-  if (context === "analyze") return "Couldn't reach the AI. Try again in a moment.";
+  if (context === "analyze" || context === "describe") return "Couldn't reach the AI. Try again in a moment.";
   return "AnySics could not reach its server, so try again.";
 }

@@ -2,8 +2,8 @@ import { create } from "zustand";
 
 export const GUIDE_SEEN_KEY = "anysics.guide.seen";
 
-/** Where a step's card sits beside its target; a step with no target is centred on the screen. */
-export type GuideSide = "right" | "bottom";
+/** Where a step's card sits beside its target (above it for the describe action at the bottom); a step with no target is centred on the screen. */
+export type GuideSide = "right" | "bottom" | "top";
 export type GuideStep = { target: string | null; side: GuideSide; title: string; body: string };
 
 /** The first-run walkthrough, in the order a student works: build the situation, draw its forces, then analyze. */
@@ -19,6 +19,10 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     target: 'button[aria-label="Presets"]', side: "bottom", title: "Or start from a preset",
     body: "Pick a ready-made situation here, then change it as you like.",
+  },
+  {
+    target: 'button[aria-label="Describe"]', side: "top", title: "Or describe it in words",
+    body: "Type the situation as a problem states it, and the AI draws it here. A list shows what it assumed: click a line to check that value on the diagram.",
   },
   {
     target: '[role="radio"][aria-label="Exercise"]', side: "bottom", title: "2. Draw the forces",
@@ -77,5 +81,6 @@ export function placeCard(target: Rect | null, side: GuideSide, card: { width: n
   const clampY = (y: number) => Math.max(MARGIN, Math.min(view.height - card.height - MARGIN, y));
   if (!target || target.width < 2 || target.height < 2) return { left: clampX((view.width - card.width) / 2), top: clampY((view.height - card.height) / 2) };
   if (side === "right") return { left: clampX(target.left + target.width + MARGIN), top: clampY(target.top + 8) };
+  if (side === "top") return { left: clampX(target.left + target.width / 2 - card.width / 2), top: clampY(target.top - card.height - 12) };
   return { left: clampX(target.left + target.width / 2 - card.width / 2), top: clampY(target.top + target.height + 12) };
 }

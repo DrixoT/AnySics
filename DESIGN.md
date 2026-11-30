@@ -13,9 +13,10 @@ Surface, Pulley, Rope, Spring, Push) and beside the mode glyphs (Build,
 Exercise, Analyze), so nothing has to be found by hovering. The other words
 painted on screen are the wordmark "AnySics", a single feedback line when
 the student did something, a short how-to tooltip on hover or focus, the
-first-run guide and its help button, and physics notation exactly as it
-appears in a textbook (m, θ, μs, μk, g, F, N, f, T, a, mg, numbers with
-units).
+first-run guide and its help button, the Describe button and, once it is
+opened, the student's own words and the notes on what the AI assumed, and
+physics notation exactly as it appears in a textbook (m, θ, μs, μk, g, F,
+N, f, T, a, mg, numbers with units).
 
 - Density: 3, Art Gallery Airy. One canvas, very few controls.
 - Variance: 5, Offset Asymmetric. Rail flush left, primary action
@@ -25,7 +26,8 @@ units).
 
 Laws applied everywhere:
 
-- Fitts: one 56px primary action per mode in a fixed bottom-centre slot.
+- Fitts: one action per mode in a fixed bottom-centre slot: Describe in
+  Build, the 56px primary action in Exercise and Analyze.
   The tool rail is flush with the left edge and the mode switch flush with
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
@@ -95,9 +97,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Top bar:** 56px tall, Panel fill, hairline bottom border, flush to
   the top edge. Left: wordmark. Centre: mode switch. Right: presets,
   theme, key and help glyphs. Nothing else.
-- **First-run guide:** on a first visit, and from the help glyph, six
+- **First-run guide:** on a first visit, and from the help glyph, seven
   cards walk the student through the work in order: welcome, build (the
-  rail), presets, Exercise, Analyze, help. The screen dims except the
+  rail), presets, Describe (its card sits above the button), Exercise,
+  Analyze, help. The screen dims except the
   step's target, which keeps a 2px Cobalt ring; the card (Panel fill, 12px
   radius, 340px, Geist 16px title and 14px body) sits beside it with step
   dots, Back and Next or Done. Escape or the close glyph ends it, and it is
@@ -136,6 +139,28 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
   Flags never overlap each other, a body or an arrowhead, and the line never
   covers the arrow or body it talks about.
+- **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
+  and its name, bottom-centre with 24px clearance. It opens, in the same
+  place, a Panel card (8px radius, at most 640px wide): a three-line text
+  box in Geist 14px on Paper whose placeholder is a sample problem, a
+  close glyph and a 44px Cobalt send button (arrow) to its right, and one
+  Muted line under it ("Enter draws it on the board. Undo brings back
+  what was there."). Enter sends, Shift+Enter breaks the line, Escape
+  closes. While the AI works the text dims, the send button becomes a
+  stop square and a skeleton bar replaces the line. The AI writes a
+  sketch (what rests on what, what is tied to what, which way each slope
+  rises); the backend lays it out by fixed rules and the scene replaces
+  the board as one undo step, the camera easing to it. The board goes
+  along, so "make the slope 45°" changes the scene already there. A text
+  it cannot draw leaves the board alone and puts the reason on the line,
+  in Signal.
+- **Describe notes:** after a described scene lands, a 320px Panel card
+  at the canvas's top right lists, one line each, what the AI assumed
+  (Cobalt question glyph), left out (Signal eye-slash glyph) or drew more
+  simply (Muted glyph). A line about an element selects it, so its value
+  chips open beside it. The card stays while the board comes from that
+  description (edits included) and goes on undo, on a preset or another
+  description, or from its close glyph.
 - **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
   glyph and its name, left of Check. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
@@ -271,8 +296,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 ## 8. Anti-Patterns (Banned)
 
 No headings, section titles or empty-state copy; the only labels are the
-tool and mode names, and the only helper text is the tooltips, the key
-dialog's sentence and the first-run guide. No
+tool and mode names and Describe, and the only helper text is the
+tooltips, the key dialog's sentence, the describe box's line and the
+first-run guide. No
 emojis. No Inter. No pure black. No neon or outer glows. No gradient text.
 No em-dashes or en-dashes in any string. No three equal cards. No
 decorative dots. No spinners. No eyebrows. No pills. No hand-drawn

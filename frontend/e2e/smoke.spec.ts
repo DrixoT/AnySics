@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
-// The names painted under the tool glyphs and beside the mode glyphs, and the Play my forces button in Exercise.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Play", "my", "forces"]);
+// The names painted under the tool glyphs and beside the mode glyphs, the Describe button in Build and the Play my forces
+// button in Exercise.
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Describe", "Play", "my", "forces"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -34,7 +35,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   // A first visit opens the guide; it walks through its steps and stays closed afterwards.
   const guide = page.getByRole("dialog");
   await expect(guide).toContainText("Welcome to AnySics");
-  for (const title of ["Build the situation", "Or start from a preset", "Draw the forces", "Let the AI solve it", "Need this again?"]) {
+  for (const title of ["Build the situation", "Or start from a preset", "Or describe it in words", "Draw the forces", "Let the AI solve it", "Need this again?"]) {
     await guide.getByRole("button", { name: "Next" }).click();
     await expect(guide).toContainText(title);
   }
@@ -245,4 +246,50 @@ test("keyboard only: attach a spring, hear its stretch, undo it", async ({ page 
   await page.keyboard.press("ControlOrMeta+z");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(spring).toHaveCount(0);
+});
+
+test("describe a situation in words, check what was assumed, undo it", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  // The words painted on the canvas (masses inside blocks), once the stage is up.
+  const texts = () => page.evaluate(() => ((window as unknown as { Konva?: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva?.stages[0]?.find("Text") ?? []).map((node) => node.text()));
+  await expect.poll(texts).toEqual(expect.arrayContaining(["2.0 kg", "3.0 kg"])); // preset 3 opens the app
+  await assertTextCensus(page);
+
+  // The box opens from Build's bottom action; the stub backend reads simple descriptions without the AI.
+  await page.getByRole("button", { name: "Describe", exact: true }).click();
+  const box = page.getByRole("textbox", { name: "Describe the situation" });
+  await expect(box).toBeFocused();
+  await box.fill("A 6 kg block sits on an incline, tied by a string over a pulley at the top to a hanging 4 kg mass.");
+  await box.press("Enter");
+  await expect(box).toHaveCount(0);
+  await expect.poll(texts).toEqual(expect.arrayContaining(["6.0 kg", "4.0 kg"]));
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Block B"]')).toHaveCount(1);
+
+  // The notes name what was assumed; a note about the slope selects it, so its angle is one click away.
+  const notes = page.getByRole("region", { name: "What the AI assumed" });
+  await expect(notes).toContainText("No angle is given, so the slope is 30°.");
+  await notes.getByRole("button", { name: /slope is 30°/ }).click();
+  await expect(page.getByRole("button", { name: "Angle in degrees" })).toContainText("30");
+  await expect(notes.getByRole("button", { name: /slope is 30°/ })).toHaveAttribute("aria-pressed", "true");
+
+  // The described scene plays in Analyze like any other.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+0\.98\s+m\/s²/); // (4 g − 6 g sin 30°) / 10 kg
+  await page.getByRole("radio", { name: "Build" }).click();
+
+  // A text it cannot draw leaves the board as it is and says why; Undo brings the old scene back and puts the notes away.
+  await page.getByRole("button", { name: "Describe", exact: true }).click();
+  await box.fill("Explain Newton's third law.");
+  await box.press("Enter");
+  await expect(page.getByRole("group", { name: "Describe" }).getByRole("status")).toContainText(/stub mode/i);
+  await box.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect.poll(texts).toEqual(expect.arrayContaining(["6.0 kg", "4.0 kg"]));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(texts).toEqual(expect.arrayContaining(["2.0 kg", "3.0 kg"]));
+  await expect(notes).toHaveCount(0);
 });

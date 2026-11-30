@@ -22,6 +22,8 @@ import { useAnalyzeScene } from "../analyze/useAnalyzeScene";
 import { FreeBodyHint, FreeBodyPanel } from "../analyze/FreeBodyPanel";
 import { useFreeBody } from "../analyze/freeBody";
 import { BODY_SIZE, bodyPose } from "../scene/geometry";
+import { DescribeBox } from "../describe/DescribeBox";
+import { DescribeNotes } from "../describe/DescribeNotes";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
@@ -92,6 +94,8 @@ export function Stage({ children }: { children?: ReactNode }) {
     <FreeBodyHint show={mode === "analyze" && !!playback.answer?.supported && (playback.status === "done" || playback.status === "paused")} />
     <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} onInspect={inspect} />
     {mode === "build" && <SpringAnnouncer scene={scene} />}
+    {mode === "build" && <DescribeNotes scene={scene} />}
+    {mode === "build" && <DescribeBox />}
     </div>
   </div>;
 }
