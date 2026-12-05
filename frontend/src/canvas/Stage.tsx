@@ -24,6 +24,7 @@ import { useFreeBody } from "../analyze/freeBody";
 import { BODY_SIZE, bodyPose } from "../scene/geometry";
 import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
+import { SketchPad } from "../describe/SketchPad";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
@@ -96,6 +97,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     {mode === "build" && <SpringAnnouncer scene={scene} />}
     {mode === "build" && <DescribeNotes scene={scene} />}
     {mode === "build" && <DescribeBox />}
+    {mode === "build" && <SketchPad />}
     </div>
   </div>;
 }

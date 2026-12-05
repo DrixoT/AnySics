@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
-// The names painted under the tool glyphs and beside the mode glyphs, the Describe button in Build and the Play my forces
+// The names painted under the tool glyphs and beside the mode glyphs, the Describe and Sketch buttons in Build and the Play my forces
 // button in Exercise.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Describe", "Play", "my", "forces"]);
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -35,7 +35,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   // A first visit opens the guide; it walks through its steps and stays closed afterwards.
   const guide = page.getByRole("dialog");
   await expect(guide).toContainText("Welcome to AnySics");
-  for (const title of ["Build the situation", "Or start from a preset", "Or describe it in words", "Draw the forces", "Let the AI solve it", "Need this again?"]) {
+  for (const title of ["Build the situation", "Or start from a preset", "Or describe it, or sketch it", "Draw the forces", "Let the AI solve it", "Need this again?"]) {
     await guide.getByRole("button", { name: "Next" }).click();
     await expect(guide).toContainText(title);
   }
@@ -292,4 +292,70 @@ test("describe a situation in words, check what was assumed, undo it", async ({ 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(texts).toEqual(expect.arrayContaining(["2.0 kg", "3.0 kg"]));
   await expect(notes).toHaveCount(0);
+});
+
+test("sketch a situation freehand, label its values, and get the board", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  const texts = () => page.evaluate(() => ((window as unknown as { Konva?: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva?.stages[0]?.find("Text") ?? []).map((node) => node.text()));
+  await expect.poll(texts).toEqual(expect.arrayContaining(["2.0 kg", "3.0 kg"]));
+
+  await page.getByRole("button", { name: "Sketch", exact: true }).click();
+  const pad = page.getByRole("dialog", { name: "Sketch" });
+  await expect(pad.getByRole("status")).toContainText("A line is a surface, a box a block");
+  const area = await pad.getByRole("img", { name: "Drawing area" }).boundingBox();
+  if (!area) throw new Error("no drawing area");
+  const at = (x: number, y: number) => [area.x + x, area.y + y] as const;
+  const stroke = async (points: [number, number][]) => {
+    await page.mouse.move(...at(...points[0]));
+    await page.mouse.down();
+    for (const point of points.slice(1)) await page.mouse.move(...at(...point), { steps: 6 });
+    await page.mouse.up();
+  };
+  const box = (cx: number, cy: number, half = 25, tilt = 0): [number, number][] => {
+    const c = Math.cos(tilt), s = Math.sin(tilt);
+    return ([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -0.9]] as const).map(([x, y]) => [cx + half * (x * c - y * s), cy + half * (x * s + y * c)]);
+  };
+  // An incline rising to the right at about 30°, a block on it, a pulley at the top, a rope, and a hanging block.
+  const a = Math.PI / 6, low: [number, number] = [100, 420], high: [number, number] = [100 + 400 * Math.cos(a), 420 - 400 * Math.sin(a)];
+  const mid: [number, number] = [low[0] + 200 * Math.cos(a) - 30 * Math.sin(a), low[1] - 200 * Math.sin(a) - 30 * Math.cos(a)];
+  await stroke([low, high]);
+  await stroke(box(mid[0], mid[1], 25, -a));
+  await stroke(Array.from({ length: 25 }, (_, i) => [high[0] + 10 + 14 * Math.cos(i * Math.PI / 12), high[1] - 10 + 14 * Math.sin(i * Math.PI / 12)] as [number, number]));
+  await stroke([mid, high]);
+  await stroke(box(high[0] + 24, high[1] + 160));
+  // Undo takes back the last stroke, which is drawn again.
+  await page.keyboard.press("ControlOrMeta+z");
+  await stroke(box(high[0] + 24, high[1] + 160));
+  // Values typed next to the blocks.
+  await pad.getByRole("radio", { name: "Text" }).click();
+  for (const [x, y, text] of [[mid[0] - 30, mid[1] - 60, "5 kg"], [high[0] + 60, high[1] + 160, "3 kg"], [low[0] + 80, low[1] - 14, "30°"]] as const) {
+    await page.mouse.click(...at(x, y));
+    await pad.getByRole("textbox", { name: "Label" }).fill(text);
+    await pad.getByRole("textbox", { name: "Label" }).press("Enter");
+  }
+  await pad.getByRole("button", { name: "Make the board" }).click();
+  await expect(pad).toHaveCount(0);
+  await expect.poll(texts).toEqual(expect.arrayContaining(["5.0 kg", "3.0 kg"]));
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Block B"]')).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "What the AI assumed" })).toContainText("Read without the AI");
+
+  // It plays in Analyze: (3 g − 5 g sin 30°) / 8 kg ≈ 0.61 m/s².
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+0\.61\s+m\/s²/);
+  await page.getByRole("radio", { name: "Build" }).click();
+
+  // The drawing is still on the pad when it opens again; a page with no block says what to draw.
+  await page.getByRole("button", { name: "Sketch", exact: true }).click();
+  await expect(pad.getByRole("button", { name: "Clear the drawing" })).toBeEnabled();
+  await pad.getByRole("button", { name: "Clear the drawing" }).click();
+  await stroke([[100, 300], [400, 300]]);
+  await pad.getByRole("button", { name: "Make the board" }).click();
+  await expect(pad.getByRole("status")).toContainText("closed box");
+  await page.keyboard.press("Escape");
+  await expect(pad).toHaveCount(0);
+  await expect.poll(texts).toEqual(expect.arrayContaining(["5.0 kg", "3.0 kg"]));
 });

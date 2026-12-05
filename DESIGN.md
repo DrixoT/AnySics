@@ -13,8 +13,9 @@ Surface, Pulley, Rope, Spring, Push) and beside the mode glyphs (Build,
 Exercise, Analyze), so nothing has to be found by hovering. The other words
 painted on screen are the wordmark "AnySics", a single feedback line when
 the student did something, a short how-to tooltip on hover or focus, the
-first-run guide and its help button, the Describe button and, once it is
-opened, the student's own words and the notes on what the AI assumed, and
+first-run guide and its help button, the Describe and Sketch buttons and,
+once opened, the student's own words or drawing (and the pad's Pen and Text
+tool names) and the notes on what the AI assumed, and
 physics notation exactly as it appears in a textbook (m, θ, μs, μk, g, F,
 N, f, T, a, mg, numbers with units).
 
@@ -26,8 +27,8 @@ N, f, T, a, mg, numbers with units).
 
 Laws applied everywhere:
 
-- Fitts: one action per mode in a fixed bottom-centre slot: Describe in
-  Build, the 56px primary action in Exercise and Analyze.
+- Fitts: one action per mode in a fixed bottom-centre slot: Describe and
+  Sketch side by side in Build, the 56px primary action in Exercise and Analyze.
   The tool rail is flush with the left edge and the mode switch flush with
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
@@ -154,6 +155,25 @@ AI glow. Shadows are tinted from Ink at low alpha.
   along, so "make the slope 45°" changes the scene already there. A text
   it cannot draw leaves the board alone and puts the reason on the line,
   in Signal.
+- **Sketch:** in Build, a 44px Panel button with a Cobalt scribble glyph
+  and its name, right of Describe (8px apart). It opens a Panel card over
+  the whole canvas (12px inset, 8px radius): a Pen / Text tool toggle
+  (Cobalt when on) and undo, clear and close glyphs on top; the page, a
+  Paper area with a hairline border where the pen draws 3px round strokes
+  in Ink; under it an optional one-line caption on Paper and a 44px Cobalt
+  send button (arrow); and one Muted line saying how a drawing is read (a
+  line is a surface, a box a block, a small circle a pulley, an arrow from
+  a block a push, a zigzag a spring, Text writes values). Text puts a small
+  field where the page is clicked; Enter places the value in Geist 18px.
+  Ctrl+Z takes back the last stroke or value, Escape closes; the drawing
+  stays for the next opening. Sending crops the page to the drawing and
+  sends it black on white as a PNG, with its strokes and typed values; the
+  AI reads it into the same sketch as Describe, so the board lands the
+  same way (one undo step, the notes card) and the card closes. A drawing
+  never changes the board: it is always a new situation. While the AI
+  works, the send button becomes a stop square and a skeleton bar
+  replaces the line; a drawing it cannot read keeps the card open and
+  puts the reason on the line, in Signal.
 - **Describe notes:** after a described scene lands, a 320px Panel card
   at the canvas's top right lists, one line each, what the AI assumed
   (Cobalt question glyph), left out (Signal eye-slash glyph) or drew more
@@ -296,8 +316,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 ## 8. Anti-Patterns (Banned)
 
 No headings, section titles or empty-state copy; the only labels are the
-tool and mode names and Describe, and the only helper text is the
-tooltips, the key dialog's sentence, the describe box's line and the
+tool and mode names, Describe, Sketch and the pad's Pen and Text, and the
+only helper text is the tooltips, the key dialog's sentence, the describe
+box's line, the sketch pad's line and the
 first-run guide. No
 emojis. No Inter. No pure black. No neon or outer glows. No gradient text.
 No em-dashes or en-dashes in any string. No three equal cards. No

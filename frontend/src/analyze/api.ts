@@ -75,9 +75,14 @@ export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: 
 /** The board the AI drew from the student's words; `startsFrom` says whether it changed the scene already there. */
 export type Described = { drawable: boolean; reason: string | null; scene: Scene | null; notes: DescribeNote[]; startsFrom: "nothing" | "current" };
 /** The scene a description gives, drawn by the backend from the AI's sketch. The board goes along so it can be changed. */
-export function describe(text: string, scene: Scene | null, signal?: AbortSignal) {
-  return request<Described>("/api/describe", { method: "POST", body: JSON.stringify({ text, scene }), signal });
+export function describe(text: string, scene: Scene | null, signal?: AbortSignal, drawing?: Drawing) {
+  const body = drawing ? { text, scene: null, image: drawing.image, strokes: drawing.strokes, labels: drawing.labels ?? [] } : { text, scene };
+  return request<Described>("/api/describe", { method: "POST", body: JSON.stringify(body), signal });
 }
+/** A freehand drawing from the sketch pad: the page as a PNG data URL (what the AI reads), and its pen strokes as
+ * [x, y] page points and its typed labels (what the backend reads by rules when it runs without the AI; the AI gets
+ * the labels too, to read their values exactly). */
+export type Drawing = { image: string; strokes: number[][][]; labels?: { x: number; y: number; text: string }[] };
 export type RegimeField = "mass" | "angleDeg" | "muS" | "magnitude" | "k";
 export type RegimeSegment = { start: number; end: number; regime: "static" | "moving" | "unsupported"; way: string | null };
 /** Where, as one value sweeps `low` to `high`, the scene stays at rest or moves (and which way): from the solver. */
