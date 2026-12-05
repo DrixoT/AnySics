@@ -21,8 +21,8 @@ export const GUIDE_STEPS: GuideStep[] = [
     body: "Pick a ready-made situation here, then change it as you like.",
   },
   {
-    target: 'button[aria-label="Describe"]', side: "top", title: "Or describe it in words",
-    body: "Type the situation as a problem states it, and the AI draws it here. A list shows what it assumed: click a line to check that value on the diagram.",
+    target: 'button[aria-label="Describe"]', side: "top", title: "Or describe it, or sketch it",
+    body: "Type the situation as a problem states it, or press Sketch and draw it freehand, and the AI lays it out here. A list shows what it assumed: click a line to check that value on the diagram.",
   },
   {
     target: '[role="radio"][aria-label="Exercise"]', side: "bottom", title: "2. Draw the forces",

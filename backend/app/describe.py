@@ -6,6 +6,7 @@ pulley between two surfaces, a block listed on two surfaces), the AI gets one mo
 whatever is still wrong after that is left out of the drawing, and the student is told what.
 """
 
+import base64
 import json
 import logging
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ SKETCH_FORMAT = llm.answer_format(Sketch)
 DESCRIBE_EFFORT = "medium"
 DESCRIBE_MAX_TOKENS = 16000
 MAX_TEXT = 2000
+# A drawing arrives as a PNG of at most about 1600 by 1000 pixels, which is well under a megabyte.
+MAX_IMAGE_CHARS = 4_000_000
 
 DESCRIBE_SYSTEM = (
     "You turn a high school student's description of a mechanics situation into a sketch that AnySics, a 2D diagram "
@@ -109,6 +112,31 @@ DESCRIBE_SYSTEM = (
     '"on":null,"onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],'
     '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}'
+    "\n\n"
+    "Drawings. Sometimes the message comes with an image: the student's freehand drawing of the situation on a white "
+    "page, and text (which may be empty) adds to it. Read the drawing as a textbook diagram. A long straight line is a "
+    "surface: a level one is a table or floor, a slanted one an incline, whose angle is how steep the line is on the "
+    "page and whose risesTo is the side of its high end. Two slanted lines meeting at a peak are a double incline. A "
+    "square or rectangle is a block; label the blocks A, B, C, D from left to right (higher first when one is above "
+    "another), unless the drawing writes its own names. A block drawn on a line rests on that surface, a block drawn on "
+    "top of a block sits on it, and a block drawn below a pulley hangs from it. A small circle at the end of a line, or "
+    "at the corner where two lines meet, is a pulley at that end; a circle on its own near the top is a ceiling pulley. "
+    "A line from a block to a pulley and on to another block is a rope; a rope is often drawn only up to the pulley, so "
+    "tie a block on a surface to the block hanging beside the same pulley. A zigzag or coil is a spring. An arrow that "
+    "starts at a block and is labelled F, P or a value in N is a push in the direction it points; an arrow labelled mg, "
+    "W, N, T, f or friction is a force AnySics works out itself, so leave it out with a note such as \"AnySics works out "
+    "gravity and the normal force itself.\" An unlabelled arrow on a block that is not straight down is a push. "
+    "The message may hold labels: text the student typed onto the drawing, each with its position on the image in "
+    "pixels (x to the right, y down), which you see printed there too; a label is a value or name for the element "
+    "nearest it. "
+    "Handwritten values next to an element are its values: 2 kg, 30°, θ = 25, μ = 0.2, μs and μk, 10 N, k = 50 N/m, "
+    "and they win over what the page shows (a slope drawn at 27 degrees with 30° written beside it is 30). With no "
+    "angle written, measure the line on the page, round it to 5 degrees and say so in an assumed note. Hand drawings "
+    "are rough: a line that wobbles is still straight, a box that does not quite touch the line still rests on it, a "
+    "corner left open is still closed. Text in the message, when there is any, wins over the drawing. A drawing always "
+    "describes a situation of its own: set startsFrom nothing. When nothing in the drawing reads as blocks and "
+    "surfaces, set drawable false and say in reason what AnySics could not make out, such as \"AnySics could not find a "
+    "block in the drawing, so draw one as a box.\""
 )
 
 
@@ -163,19 +191,46 @@ def current_sketch(scene: Scene | None) -> dict | None:
     return read_back(scene).model_dump()
 
 
-def request_text(text: str, current: Scene | None, previous: dict | None = None, problems: list[str] | None = None) -> str:
+def request_text(text: str, current: Scene | None, previous: dict | None = None, problems: list[str] | None = None,
+                 labels: list[dict] | None = None) -> str:
     body: dict = {"text": text, "currentSketch": current_sketch(current)}
+    if labels:
+        body["labels"] = labels
     if previous is not None:
         body["previousSketch"] = previous
         body["problems"] = problems or []
     return json.dumps(body, ensure_ascii=False)
 
 
-def ask(text: str, current: Scene | None, key: str, previous: dict | None = None, problems: list[str] | None = None) -> dict:
-    """One call to the AI; the raw sketch it answers (a dict)."""
+def read_image(data: str) -> tuple[str, str]:
+    """The media type and base64 data of a drawing sent as a data URL (or as bare base64, taken as a PNG)."""
+    data = data.strip()
+    media = "image/png"
+    if data.startswith("data:"):
+        head, _, data = data.partition(",")
+        media = head[5:].split(";")[0] or media
+        if ";base64" not in head:
+            raise ValueError("The drawing must be base64.")
+    if media not in ("image/png", "image/jpeg", "image/webp"):
+        raise ValueError("The drawing must be a PNG, JPEG or WebP image.")
+    data = "".join(data.split())
+    try:
+        base64.b64decode(data[:64] + "=" * (-len(data[:64]) % 4), validate=True)
+    except ValueError as exc:
+        raise ValueError("The drawing is not readable base64.") from exc
+    return media, data
+
+
+def ask(text: str, current: Scene | None, key: str, previous: dict | None = None, problems: list[str] | None = None,
+        image: tuple[str, str] | None = None, labels: list[dict] | None = None) -> dict:
+    """One call to the AI; the raw sketch it answers (a dict). A drawing goes first, as the image the text is about."""
+    content: str | list = request_text(text, current, previous, problems, labels)
+    if image is not None:
+        content = [{"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}},
+                   {"type": "text", "text": content}]
     response = llm.client_for_key(key).messages.create(
         model=llm.MODEL, max_tokens=DESCRIBE_MAX_TOKENS, system=DESCRIBE_SYSTEM,
-        messages=[{"role": "user", "content": request_text(text, current, previous, problems)}],
+        messages=[{"role": "user", "content": content}],
         output_config={"effort": DESCRIBE_EFFORT, "format": SKETCH_FORMAT},
     )
     return _normalize(llm._json_answer(response))
@@ -239,16 +294,39 @@ def _finish(sketch: Sketch, drawing: Drawing, attempts: int) -> Described:
                      attempts=attempts, problems=drawing.problems)
 
 
-def describe(text: str, current: Scene | None, key: str) -> Described:
-    """The scene the text describes (a change to `current` when the text asks for one), with notes for the student."""
+def clean_labels(labels: list | None) -> list[dict]:
+    """The labels typed on a drawing, as {text, x, y} with the position rounded; anything else is dropped."""
+    out = []
+    for label in (labels or [])[:40]:
+        if isinstance(label, dict) and isinstance(label.get("text"), str) and label["text"].strip() \
+                and all(isinstance(label.get(axis), (int, float)) for axis in ("x", "y")):
+            out.append({"text": label["text"].strip()[:40], "x": round(float(label["x"])), "y": round(float(label["y"]))})
+    return out
+
+
+def describe(text: str, current: Scene | None, key: str, image: tuple[str, str] | None = None,
+             strokes: list | None = None, labels: list | None = None) -> Described:
+    """The scene the text describes (a change to `current` when the text asks for one), with notes for the student.
+
+    With `image` (media type, base64), the student drew the situation: the AI reads the drawing, with the text as a
+    caption, and the board is not sent since a drawing is a situation of its own. In stub mode the `strokes` (the
+    drawing's pen strokes, as lists of [x, y] page points) are read by simple rules instead, see `app.strokes`.
+    """
+    labels = clean_labels(labels)
+    if image is not None:
+        current = None
     if llm.stub_mode():
         from app.reader import read
-        sketch = read(text, current)
+        if image is not None or strokes:
+            from app.strokes import read_strokes
+            sketch = read_strokes(strokes or [], text, labels)
+        else:
+            sketch = read(text, current)
         if not sketch.drawable:
             return Described(drawable=False, reason=sketch.reason, startsFrom=sketch.startsFrom, sketch=sketch)
         return _finish(sketch, lay_out(sketch), 1)
 
-    raw = ask(text, current, key)
+    raw = ask(text, current, key, image=image, labels=labels)
     sketch, error = _parse(raw)
     if sketch is not None and not sketch.drawable:
         return Described(drawable=False, reason=(sketch.reason or "AnySics can't draw that situation.").strip(), startsFrom=sketch.startsFrom, sketch=sketch)
@@ -258,7 +336,7 @@ def describe(text: str, current: Scene | None, key: str) -> Described:
         return _finish(sketch, drawing, 1)
 
     logger.info("Describe asks again: %s", "; ".join(problems))
-    raw = ask(text, current, key, previous=raw, problems=problems)
+    raw = ask(text, current, key, previous=raw, problems=problems, image=image, labels=labels)
     second, error = _parse(raw)
     if second is None:
         if sketch is None:

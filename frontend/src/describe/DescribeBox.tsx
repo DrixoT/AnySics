@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { ArrowRight, ChatCenteredText, Square, X } from "@phosphor-icons/react";
+import { ArrowRight, ChatCenteredText, Scribble, Square, X } from "@phosphor-icons/react";
 import { Skeleton } from "../components/ui/skeleton";
 import { MAX_TEXT, sendDescription, stopDescription, useDescribe } from "./describe";
 
@@ -11,7 +11,7 @@ const ghost = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-
  * send button becomes Stop. A description it could not draw leaves the board alone and says why under the text.
  */
 export function DescribeBox() {
-  const { open, text, status, error, setOpen, setText } = useDescribe();
+  const { open, sketching, text, status, error, setOpen, setSketching, setText } = useDescribe();
   const area = useRef<HTMLTextAreaElement>(null), opener = useRef<HTMLButtonElement>(null), wasOpen = useRef(open);
   const sending = status === "sending";
 
@@ -29,10 +29,15 @@ export function DescribeBox() {
     node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
   }, [text, open]);
 
+  if (sketching) return null;
   if (!open) {
-    return <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
-      <button ref={opener} type="button" aria-label="Describe" onClick={() => setOpen(true)} title="Describe a situation in words and let the AI draw it" className="flex h-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-sans text-[14px] text-ink shadow-sm transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px">
+    const opening = "flex h-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-sans text-[14px] text-ink shadow-sm transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px";
+    return <div className="absolute bottom-6 left-1/2 z-30 flex -translate-x-1/2 gap-2">
+      <button ref={opener} type="button" aria-label="Describe" onClick={() => setOpen(true)} title="Describe a situation in words and let the AI draw it" className={opening}>
         <ChatCenteredText size={18} className="text-accent" aria-hidden="true" />Describe
+      </button>
+      <button type="button" aria-label="Sketch" onClick={() => setSketching(true)} title="Sketch the situation freehand and let the AI turn it into a board" className={opening}>
+        <Scribble size={18} className="text-accent" aria-hidden="true" />Sketch
       </button>
     </div>;
   }
