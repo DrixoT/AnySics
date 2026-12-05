@@ -1,0 +1,158 @@
+"""The sketch pad without the AI: pen strokes read by rules into a sketch AnySics lays out and solves."""
+
+from math import cos, pi, radians, sin
+
+import pytest
+
+from app.sketch import lay_out
+from app.solver import solve
+from app.strokes import NO_BLOCK, classify, read_strokes, written
+
+
+def box(cx, cy, size=50, tilt=0.0, steps=6):
+    """A hand-drawn box: its outline in many points, a little open at the end, possibly tilted."""
+    half, corners = size / 2, [(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -0.9)]
+    points = []
+    for (ax, ay), (bx, by) in zip(corners, corners[1:]):
+        points += [(half * (ax + (bx - ax) * i / steps), half * (ay + (by - ay) * i / steps)) for i in range(steps)]
+    c, s = cos(radians(tilt)), sin(radians(tilt))
+    return [[cx + x * c - y * s, cy + x * s + y * c] for x, y in points]
+
+
+def circle(cx, cy, r=14):
+    return [[cx + r * cos(t * pi / 12), cy + r * sin(t * pi / 12)] for t in range(25)]
+
+
+def line(a, b, n=12):
+    return [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n] for i in range(n + 1)]
+
+
+def arrow(tail, tip):
+    """One stroke: out to the tip, then back along one barb of the head."""
+    dx, dy = tip[0] - tail[0], tip[1] - tail[1]
+    return line(tail, tip) + [[tip[0] - 0.2 * dx + 0.1 * dy, tip[1] - 0.2 * dy - 0.1 * dx]]
+
+
+def zigzag(a, b, teeth=6):
+    points = []
+    for i in range(2 * teeth + 1):
+        t = i / (2 * teeth)
+        x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        points.append([x + (8 if i % 2 else -8) * (0 < i < 2 * teeth), y])
+    return points
+
+
+def scene_of(strokes, caption=""):
+    sketch = read_strokes(strokes, caption)
+    drawing = lay_out(sketch)
+    assert drawing.problems == []
+    return sketch, drawing.scene
+
+
+def incline(angle=30.0, length=400.0, start=(100.0, 450.0)):
+    a = radians(angle)
+    return start, (start[0] + length * cos(a), start[1] - length * sin(a))
+
+
+def on_line(a, b, t, lift=30.0):
+    """A point at fraction t along a to b, lifted off the line on its upper side."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    norm = (dx * dx + dy * dy) ** 0.5
+    x, y = a[0] + t * dx, a[1] + t * dy
+    return x + lift * dy / norm, y - lift * dx / norm
+
+
+def test_shapes_are_told_apart():
+    reading = classify([box(100, 100), box(300, 100, tilt=-30), circle(500, 100), line((0, 300), (400, 300))])
+    assert (len(reading.blocks), len(reading.pulleys), len(reading.lines)) == (2, 1, 1)
+
+
+def test_a_block_on_an_incline_tied_over_the_top_pulley_to_a_hanging_block():
+    low, high = incline(30)
+    centre = on_line(low, high, 0.5)
+    strokes = [line(low, high), box(*centre, tilt=-30), circle(high[0] + 10, high[1] - 10), line(centre, high),
+               box(high[0] + 24, high[1] + 160)]
+    sketch, scene = scene_of(strokes, "A is 4 kg and B is 3 kg")
+    assert [(s.angleDeg, s.risesTo, s.blocks) for s in sketch.surfaces] == [(30, "right", ["A"])]
+    assert [(p.surface, p.end) for p in sketch.pulleys] == [("s1", "top")]
+    assert [r.blocks for r in sketch.ropes] == [["A", "B"]]
+    assert [b.massKg for b in sketch.blocks] == [4, 3]
+    # (3 - 4 sin 30) g / 7 = 1.4 m/s²
+    assert solve(scene).acceleration == pytest.approx(1.4, abs=0.01)
+
+
+def test_the_caption_angle_wins_and_an_unwritten_one_is_noted():
+    low, high = incline(27)
+    centre = on_line(low, high, 0.5)
+    sketch = read_strokes([line(low, high), box(*centre, tilt=-27)], "30 degrees")
+    assert sketch.surfaces[0].angleDeg == 30
+    sketch = read_strokes([line(low, high), box(*centre, tilt=-27)])
+    assert sketch.surfaces[0].angleDeg == 25
+    assert any(note.about == "s1" and note.kind == "assumed" for note in sketch.notes)
+    assert any(note.about == "A" and "2 kg" in note.text for note in sketch.notes)
+
+
+def test_a_table_block_pulled_over_the_edge_by_a_hanging_block():
+    strokes = [line((100, 300), (500, 300)), box(250, 274), circle(512, 288), line((275, 274), (505, 280)), box(530, 450)]
+    sketch, scene = scene_of(strokes, "2 kg, 1 kg, mu = 0.1")
+    assert [(p.surface, p.end) for p in sketch.pulleys] == [("s1", "right")]
+    assert sketch.surfaces[0].muK == pytest.approx(0.1)
+    assert solve(scene).regime == "moving"
+
+
+def test_two_blocks_over_a_ceiling_pulley():
+    strokes = [circle(300, 80, 20), line((285, 85), (260, 300)), box(260, 320), box(340, 320)]
+    sketch, scene = scene_of(strokes, "3 kg and 5 kg")
+    assert [(p.surface, p.end) for p in sketch.pulleys] == [(None, None)]
+    assert [r.blocks for r in sketch.ropes] == [["A", "B"]]
+    assert solve(scene).acceleration == pytest.approx(9.8 * 2 / 8, abs=0.01)
+
+
+def test_an_arrow_from_a_block_is_a_push_and_one_straight_down_is_its_weight():
+    strokes = [line((100, 300), (500, 300)), box(250, 274), arrow((276, 274), (360, 274)), arrow((250, 274), (250, 360))]
+    sketch, scene = scene_of(strokes, "5 kg pushed with 20 N")
+    assert [(p.block, p.magnitudeN, p.angleDeg) for p in sketch.pushes] == [("A", 20, 0)]
+    assert any("weight" in note.text for note in sketch.notes)
+    assert solve(scene).acceleration == pytest.approx(4.0, abs=0.01)
+
+
+def test_blocks_side_by_side_touch_and_a_block_on_a_block_sits_on_it():
+    sketch, _ = scene_of([line((100, 300), (600, 300)), box(250, 274), box(301, 274), arrow((150, 274), (224, 274))])
+    assert [t.blocks for t in sketch.touching] == [["A", "B"]]
+    assert sketch.pushes[0].block == "A"
+    sketch, _ = scene_of([line((100, 300), (600, 300)), box(300, 270, size=60), box(300, 220, size=40)])
+    assert [(b.label, b.on, b.onBlock) for b in sketch.blocks] == [("A", None, "B"), ("B", "s1", None)]
+
+
+def test_a_block_hanging_from_a_spring():
+    sketch, scene = scene_of([zigzag((300, 60), (300, 200)), box(300, 225)], "2 kg, k = 80 N/m")
+    assert [(s.block, s.anchor, s.kNPerM) for s in sketch.springs] == [("A", "ceiling", 80)]
+    assert scene.springs
+
+
+def test_a_drawing_without_a_block_is_not_drawn():
+    sketch = read_strokes([line((0, 300), (400, 300))])
+    assert not sketch.drawable and sketch.reason == NO_BLOCK
+    assert not read_strokes([[[1, 2], "junk"], "nope", []]).drawable
+
+
+@pytest.mark.parametrize("text, reading", [
+    ("2 kg", ("mass", 2)), ("m = 3", ("mass", 3)), ("30°", ("angle", 30)), ("θ = 25", ("angle", 25)), ("μ = 0.2", ("mu", 0.2)),
+    ("mu 0,3", ("mu", 0.3)), ("10 N", ("force", 10)), ("F = 12", ("force", 12)), ("k = 80 N/m", ("k", 80)), ("A", None),
+])
+def test_a_typed_label_gives_one_value(text, reading):
+    assert written(text) == reading
+
+
+def test_typed_labels_go_to_the_nearest_element_and_win_over_the_caption():
+    low, high = incline(28)
+    centre = on_line(low, high, 0.5)
+    strokes = [line(low, high), box(*centre, tilt=-28), circle(high[0] + 10, high[1] - 10), line(centre, high),
+               box(high[0] + 24, high[1] + 160)]
+    labels = [{"text": "5 kg", "x": centre[0] - 20, "y": centre[1] - 50}, {"text": "1 kg", "x": high[0] + 60, "y": high[1] + 160},
+              {"text": "30°", "x": low[0] + 60, "y": low[1] - 12}, {"text": "μ = 0.1", "x": low[0] + 200, "y": low[1] + 10}]
+    sketch = read_strokes(strokes, "9 kg", labels)
+    assert lay_out(sketch).problems == []
+    assert [b.massKg for b in sketch.blocks] == [5, 1]
+    assert (sketch.surfaces[0].angleDeg, sketch.surfaces[0].muK) == (30, 0.1)
+    assert not any(note.kind == "assumed" for note in sketch.notes)

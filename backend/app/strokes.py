@@ -1,0 +1,431 @@
+"""Sketch without the AI: what the backend reads from a freehand drawing in stub mode.
+
+The drawing arrives as its pen strokes, each a list of [x, y] points on the page (y down). Simple rules read them as
+a textbook diagram: a closed shape is a block (a small round one is a pulley), a long straight line is a surface, a
+line that starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a
+pulley are ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the
+block hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and
+are otherwise chosen and noted. With the AI, the drawing itself is read instead (see `app.describe`); this exists so
+that the sketch pad can be tried and tested without a key, as Describe can.
+"""
+
+import re
+from dataclasses import dataclass, field
+from math import atan2, degrees, hypot, radians, sin
+
+from app.reader import NUMBER, _first, _friction, _masses
+from app.sketch import (
+    LABELS, Sketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring, SketchSurface, SketchTouch,
+)
+
+Point = tuple[float, float]
+
+NEAR = 28  # how far (page px) a stroke's end may stop short of what it touches
+PULLEY_SIZE = 70  # a round shape at most this wide is a pulley
+SHORTEST_SURFACE = 110
+NO_BLOCK = "AnySics couldn't find a block in the drawing, so draw each block as a closed box."
+
+
+@dataclass
+class Shape:
+    points: list[Point]
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+    @property
+    def centre(self) -> Point:
+        return (self.left + self.right) / 2, (self.top + self.bottom) / 2
+
+    @property
+    def size(self) -> float:
+        return max(self.right - self.left, self.bottom - self.top)
+
+    def near(self, point: Point, margin: float = NEAR) -> bool:
+        x, y = point
+        return self.left - margin <= x <= self.right + margin and self.top - margin <= y <= self.bottom + margin
+
+
+@dataclass
+class Line:
+    start: Point  # the left end
+    end: Point  # the right end
+
+    @property
+    def angle(self) -> float:
+        """How steep, in degrees, 0 to 90."""
+        return degrees(atan2(abs(self.end[1] - self.start[1]), abs(self.end[0] - self.start[0])))
+
+    @property
+    def rises_to(self) -> str:
+        return "right" if self.end[1] < self.start[1] - 1e-9 else "left"
+
+    def high(self) -> Point:
+        return self.end if self.rises_to == "right" else self.start
+
+    def at(self, t: float) -> Point:
+        return self.start[0] + t * (self.end[0] - self.start[0]), self.start[1] + t * (self.end[1] - self.start[1])
+
+    def locate(self, point: Point) -> tuple[float, float, float]:
+        """Where `point` falls along the line (0 at the left end, 1 at the right), how far from it, and on which side
+        (negative above the line on the page, as a block resting on it)."""
+        dx, dy = self.end[0] - self.start[0], self.end[1] - self.start[1]
+        length2 = dx * dx + dy * dy or 1.0
+        t = ((point[0] - self.start[0]) * dx + (point[1] - self.start[1]) * dy) / length2
+        foot = self.at(t)
+        cross = dx * (point[1] - self.start[1]) - dy * (point[0] - self.start[0])
+        return t, hypot(point[0] - foot[0], point[1] - foot[1]), cross
+
+
+@dataclass
+class Reading:
+    blocks: list[Shape] = field(default_factory=list)
+    pulleys: list[Shape] = field(default_factory=list)
+    lines: list[Line] = field(default_factory=list)
+    arrows: list[tuple[Point, Point]] = field(default_factory=list)  # tail, tip
+    springs: list[tuple[Point, Point]] = field(default_factory=list)  # the two ends
+
+
+def _length(points: list[Point]) -> float:
+    return sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:]))
+
+
+def _shape(points: list[Point]) -> Shape:
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return Shape(points, min(xs), min(ys), max(xs), max(ys))
+
+
+def _area(points: list[Point]) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+def _turns(points: list[Point]) -> int:
+    """How many times the stroke swings from one side of its own chord to the other: a zigzag swings many times."""
+    (x0, y0), (x1, y1) = points[0], points[-1]
+    dx, dy = x1 - x0, y1 - y0
+    chord = hypot(dx, dy) or 1.0
+    sides, last = 0, 0
+    for x, y in points:
+        offset = (dx * (y - y0) - dy * (x - x0)) / chord
+        side = 1 if offset > 4 else -1 if offset < -4 else 0
+        if side and side != last:
+            sides += 1
+            last = side
+    return sides
+
+
+def _clean(strokes: list) -> list[list[Point]]:
+    out = []
+    for stroke in strokes:
+        points = []
+        for point in stroke if isinstance(stroke, list) else []:
+            if isinstance(point, (list, tuple)) and len(point) >= 2 and all(isinstance(v, (int, float)) for v in point[:2]):
+                points.append((float(point[0]), float(point[1])))
+        if len(points) >= 2 and _length(points) >= 6:
+            out.append(points)
+    return out
+
+
+def classify(strokes: list) -> Reading:
+    """The strokes as shapes: blocks and pulleys first (closed strokes), then the open strokes by what they touch."""
+    reading = Reading()
+    open_strokes = []
+    for points in _clean(strokes):
+        length, gap = _length(points), hypot(points[-1][0] - points[0][0], points[-1][1] - points[0][1])
+        shape = _shape(points)
+        closed = length > 40 and gap < max(0.2 * length, 14) and shape.size > 14
+        if not closed:
+            open_strokes.append(points)
+            continue
+        # A circle fills the disc around its middle; a square, even a tilted one, fills about 64% of it.
+        cx, cy = shape.centre
+        reach = max(hypot(x - cx, y - cy) for x, y in points) or 1.0
+        round_ = _area(points) / (3.14159 * reach * reach) > 0.78
+        (reading.pulleys if round_ and shape.size <= PULLEY_SIZE else reading.blocks).append(shape)
+
+    def block_at(point: Point) -> Shape | None:
+        return next((block for block in reading.blocks if block.near(point)), None)
+
+    def pulley_at(point: Point) -> bool:
+        return any(pulley.near(point) for pulley in reading.pulleys)
+
+    for points in open_strokes:
+        start, end = points[0], points[-1]
+        if (pulley_at(start) or pulley_at(end)) and (block_at(start) or block_at(end) or (pulley_at(start) and pulley_at(end))):
+            continue  # a rope to a pulley: ropes are tied below, from where the blocks are
+        gap, length = hypot(end[0] - start[0], end[1] - start[1]), _length(points)
+        if gap > 40 and length / gap > 1.6 and _turns(points) >= 4:
+            reading.springs.append((start, end))
+            continue
+        # An arrow drawn in one stroke runs out to its tip and comes back for the head: its tip is the farthest point.
+        tip_index = max(range(len(points)), key=lambda i: hypot(points[i][0] - start[0], points[i][1] - start[1]))
+        tip = points[tip_index]
+        shaft = hypot(tip[0] - start[0], tip[1] - start[1])
+        straight = shaft / max(_length(points[: tip_index + 1]), 1e-9) > 0.85
+        if block_at(start) and not block_at(tip) and shaft > 25:
+            reading.arrows.append((start, tip))
+        elif block_at(tip) and not block_at(start) and shaft > 25:
+            reading.arrows.append((start, tip))
+        elif straight and shaft >= SHORTEST_SURFACE and not (block_at(start) and block_at(tip)):
+            left, right = sorted((start, tip))
+            if Line(left, right).angle <= 80:
+                reading.lines.append(Line(left, right))
+        # Anything else (an arrowhead on its own, a rope between two blocks, writing) is left to the caption.
+    return reading
+
+
+def written(text: str) -> tuple[str, float] | None:
+    """What a label typed on the drawing gives: ("mass", 2.0) for "2 kg", ("angle", 30.0) for "30°" or "θ = 30",
+    ("mu", 0.2) for "μ = 0.2", ("force", 10.0) for "10 N", ("k", 50.0) for "k = 50 N/m"; None for a name or a word."""
+    words = text.lower().replace("°", " degrees").replace("º", " degrees").replace("θ", "theta ")
+    for kind, pattern in (
+        ("k", NUMBER + r"\s*(?:n\s*/\s*m)|\bk\s*=?\s*" + NUMBER),
+        ("mass", NUMBER + r"\s*(?:kg|kilograms?)\b|\bm\w?\s*=\s*" + NUMBER + r"(?!\s*n)"),
+        ("angle", NUMBER + r"\s*(?:degrees?|deg)\b|\b(?:theta|angle|a)\s*=?\s*" + NUMBER),
+        ("mu", r"(?:μ|\bmu)\w*\s*=?\s*" + NUMBER),
+        ("force", NUMBER + r"\s*(?:n|newtons?)\b|\b[fp]\w?\s*=\s*" + NUMBER),
+    ):
+        match = re.search(pattern, words)
+        if match:
+            value = next(group for group in match.groups() if group is not None)
+            return kind, float(value.replace(",", "."))
+    return None
+
+
+def _labels(labels: list | None) -> list[tuple[Point, str, float]]:
+    """The labels that give a value, as (where, kind, value); the position is the middle of the label's start."""
+    out = []
+    for label in labels or []:
+        if not isinstance(label, dict) or not isinstance(label.get("text"), str):
+            continue
+        x, y = label.get("x"), label.get("y")
+        if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+            continue
+        reading = written(label["text"])
+        if reading:
+            out.append(((float(x) + 6 * len(label["text"]) / 2, float(y)), *reading))
+    return out
+
+
+def _nearest(point: Point, places: dict) -> str | None:
+    """The key of the place nearest the point; places maps a key to a point."""
+    if not places:
+        return None
+    return min(places, key=lambda key: hypot(places[key][0] - point[0], places[key][1] - point[1]))
+
+
+def _snap(angle: float) -> float:
+    return float(5 * round(angle / 5))
+
+
+def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -> Sketch:
+    """The sketch a freehand drawing gives, read by rules. A value typed next to an element on the drawing (a label)
+    is that element's; the caption's values go, in order, to what no label gave a value."""
+    reading = classify(strokes)
+    values = _labels(labels)
+    words = (caption or "").lower().replace("°", " degrees").replace("º", " degrees")
+    notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
+    empty = dict(startsFrom="nothing", g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[], pushes=[], springs=[], notes=[])
+    if not reading.blocks:
+        return Sketch(drawable=False, reason=NO_BLOCK, **empty)
+
+    # Surfaces, left to right; one that starts where the last one ends joins it.
+    lines = sorted(reading.lines, key=lambda line: line.start[0])
+    surfaces: list[dict] = []
+    for index, line in enumerate(lines):
+        angle = _snap(line.angle)
+        angle = 0.0 if angle < 5 else min(angle, 75.0)
+        joins = index > 0 and hypot(line.start[0] - lines[index - 1].end[0], line.start[1] - lines[index - 1].end[1]) < 2 * NEAR
+        surfaces.append(dict(id=f"s{index + 1}", line=line, angleDeg=angle, risesTo=line.rises_to if angle else "right", joins=joins, blocks=[]))
+    caption_angle = _first(NUMBER + r"\s*(?:degrees?|deg)\b", words)
+    slopes = [surface for surface in surfaces if surface["angleDeg"]]
+    middle = {surface["id"]: surface["line"].at(0.5) for surface in slopes}
+    given = {}
+    for where, kind, value in values:
+        if kind == "angle" and (target := _nearest(where, middle)):
+            given[target] = value
+    if caption_angle is not None and len(slopes) == 1 and not given:
+        given[slopes[0]["id"]] = caption_angle
+    for surface in slopes:
+        if surface["id"] in given:
+            surface["angleDeg"] = min(max(given[surface["id"]], 0.0), 75.0)
+        else:
+            notes.append(SketchNote(kind="assumed", about=surface["id"], text=f"The slope is read from the drawing as {surface['angleDeg']:g}°."))
+
+    # Blocks: labelled left to right (higher first), at most four.
+    shapes = sorted(reading.blocks, key=lambda shape: (round(shape.centre[0] / 40), shape.centre[1]))
+    if len(shapes) > 4:
+        notes.append(SketchNote(kind="left out", about=None, text="AnySics draws four blocks at most, so the rest are left out."))
+    shapes = shapes[:4]
+    label_of = {id(shape): LABELS[i] for i, shape in enumerate(shapes)}
+    on: dict[str, str] = {}
+    on_block: dict[str, str] = {}
+    for shape in shapes:
+        label = label_of[id(shape)]
+        below = next((other for other in shapes if other is not shape and abs(shape.bottom - other.top) < NEAR
+                      and shape.left < other.right and other.left < shape.right and shape.centre[1] < other.centre[1]), None)
+        if below is not None:
+            on_block[label] = label_of[id(below)]
+            continue
+        best = None
+        for surface in surfaces:
+            t, distance, side = surface["line"].locate(shape.centre)
+            if -0.05 <= t <= 1.05 and side < 0 and distance <= 0.5 * shape.size + NEAR and (best is None or distance < best[0]):
+                best = (distance, surface, t)
+        if best is not None:
+            on[label] = best[1]["id"]
+            best[1]["blocks"].append((best[2], label))
+    for base in set(on_block.values()):
+        if base in on_block:  # three blocks stacked: the top one comes off
+            top = next(label for label, under in on_block.items() if under == base)
+            del on_block[top]
+            notes.append(SketchNote(kind="left out", about=None, text=f"AnySics stacks two blocks at most, so block {top} is left out."))
+            label_of = {key: value for key, value in label_of.items() if value != top}
+    labels = [label for label in LABELS if label in label_of.values()]
+    in_air = [label for label in labels if label not in on and label not in on_block]
+
+    shape_of = {label_of[id(shape)]: shape for shape in shapes if id(shape) in label_of}
+    mass: dict[str, float] = {}
+    for where, kind, value in values:
+        if kind == "mass" and (target := _nearest(where, {label: shape_of[label].centre for label in labels})):
+            mass[target] = value
+    masses = iter(_masses(words))
+    for label in labels:
+        if label not in mass:
+            mass[label] = next(masses, None)
+            if mass[label] is None:
+                mass[label] = 2.0
+                notes.append(SketchNote(kind="assumed", about=label, text=f"No mass is given, so {label} is 2 kg."))
+    mu_s, mu_k = _friction(words)
+    friction = {}
+    for where, kind, value in values:
+        if kind == "mu" and (target := _nearest(where, {s["id"]: s["line"].at(0.5) for s in surfaces})):
+            friction[target] = value
+
+    # Pulleys: at the end of a surface they sit by, else on the ceiling.
+    pulleys, ropes, tied = [], [], set()
+    for pulley in sorted(reading.pulleys, key=lambda shape: shape.centre[0])[:3]:
+        pid, centre = f"p{len(pulleys) + 1}", pulley.centre
+        mount = None
+        for surface in surfaces:
+            line = surface["line"]
+            for point, side in ((line.start, "left"), (line.end, "right")):
+                distance = hypot(point[0] - centre[0], point[1] - centre[1])
+                if distance <= pulley.size / 2 + 2 * NEAR and (mount is None or distance < mount[0]):
+                    end = side if not surface["angleDeg"] else ("top" if point == line.high() else "bottom")
+                    mount = (distance, surface, end, point)
+        hanging = sorted((label for label in in_air if label not in tied and shape_of[label].top > centre[1]
+                          and abs(shape_of[label].centre[0] - centre[0]) < 160),
+                         key=lambda label: abs(shape_of[label].centre[0] - centre[0]))
+        if mount is not None:
+            _, surface, end, point = mount
+            # The block on this surface nearest the pulley, or on the surface meeting it there, takes the rope.
+            candidates = sorted((label for label in on if label not in tied), key=lambda label: hypot(shape_of[label].centre[0] - point[0], shape_of[label].centre[1] - point[1]))
+            first = candidates[0] if candidates else None
+            if first is not None and hanging:
+                second = hanging[0]
+            elif first is not None:
+                others = [label for label in candidates[1:] if on[label] != on[first]]
+                second = others[0] if others else None
+            else:
+                second = None
+            pulleys.append(SketchPulley(id=pid, surface=surface["id"], end=end))
+            if first and second:
+                ropes.append(SketchRope(id=f"r{len(ropes) + 1}", blocks=[first, second], pulley=pid))
+                tied |= {first, second}
+        else:
+            pulleys.append(SketchPulley(id=pid, surface=None, end=None))
+            left = [label for label in hanging if shape_of[label].centre[0] <= centre[0]]
+            right = [label for label in hanging if shape_of[label].centre[0] > centre[0]]
+            if left and right:
+                ropes.append(SketchRope(id=f"r{len(ropes) + 1}", blocks=[left[0], right[0]], pulley=pid))
+                tied |= {left[0], right[0]}
+    if len(reading.pulleys) > 3:
+        notes.append(SketchNote(kind="left out", about=None, text="AnySics draws three pulleys at most, so the rest are left out."))
+    used = {rope.pulley for rope in ropes}
+    for pulley in pulleys:
+        if pulley.id not in used:
+            notes.append(SketchNote(kind="left out", about=None, text="A pulley had no two blocks to join, so it is left out."))
+    pulleys = [pulley for pulley in pulleys if pulley.id in used]
+
+    # Pushes: an arrow from (or onto) a block, straight down from the middle being its weight.
+    pushes = []
+    force = _first(NUMBER + r"\s*(?:n|newtons?)\b(?!\s*/)", words)
+    arrow_force = {}
+    for where, kind, value in values:
+        if kind == "force" and reading.arrows:
+            arrow_force[_nearest(where, {i: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for i, (a, b) in enumerate(reading.arrows)})] = value
+    for number, (tail, tip) in enumerate(reading.arrows):
+        owner = next((label for label in labels if shape_of[label].near(tail)), None) or next((label for label in labels if shape_of[label].near(tip)), None)
+        if owner is None:
+            continue
+        angle = _snap(degrees(atan2(-(tip[1] - tail[1]), tip[0] - tail[0])) % 360) % 360
+        if abs(angle - 270) <= 10 and abs(tail[0] - shape_of[owner].centre[0]) < shape_of[owner].size / 3:
+            notes.append(SketchNote(kind="left out", about=owner, text="AnySics works out the weight itself."))
+            continue
+        if any(push.block == owner for push in pushes):
+            notes.append(SketchNote(kind="left out", about=owner, text=f"AnySics draws one push per block, so {owner} keeps the first."))
+            continue
+        if owner in in_air and owner not in tied:
+            angle = 90.0 if sin(radians(angle)) >= 0 else 270.0
+        magnitude = arrow_force.get(number, force if force is not None and not pushes else None)
+        pushes.append(SketchPush(id=f"f{len(pushes) + 1}", block=owner, magnitudeN=magnitude if magnitude is not None else 10.0, angleDeg=angle))
+        if magnitude is None:
+            notes.append(SketchNote(kind="assumed", about=f"f{len(pushes)}", text=f"No force is given, so the push on {owner} is 10 N."))
+
+    # A spring: one, on a single block with no rope.
+    springs = []
+    typed_k = next((value for _, kind, value in values if kind == "k"), None)
+    k = typed_k or _first(NUMBER + r"\s*(?:n\s*/\s*m|newtons? per met(?:er|re))", words) or 50.0
+    for a, b in reading.springs[:1]:
+        owner = next((label for label in labels if shape_of[label].near(a) or shape_of[label].near(b)), None)
+        if owner is None or owner in tied or owner in on_block or len(labels) != 1:
+            notes.append(SketchNote(kind="left out", about=None, text="AnySics draws a spring only on a single block with no rope."))
+            continue
+        other = b if shape_of[owner].near(a) else a
+        if owner in on:
+            surface = next(s for s in surfaces if s["id"] == on[owner])
+            t, _, _ = surface["line"].locate(other)
+            left_end = t < surface["line"].locate(shape_of[owner].centre)[0]
+            anchor = ("left" if left_end else "right") if not surface["angleDeg"] else (
+                "top" if (surface["risesTo"] == "left") == left_end else "bottom")
+        else:
+            anchor = "ceiling"
+        springs.append(SketchSpring(id="k1", block=owner, kNPerM=k, anchor=anchor, restM=None, stretchM=0.0))
+        if typed_k is None and "n/m" not in words and "per met" not in words:
+            notes.append(SketchNote(kind="assumed", about="k1", text="No stiffness is given, so k is 50 N/m."))
+
+    # Blocks side by side on a surface that nearly touch press on each other.
+    touching = []
+    for surface in surfaces:
+        order = [label for _, label in sorted(surface["blocks"])]
+        surface["order"] = order
+        for first, second in zip(order, order[1:]):
+            a, b = shape_of[first], shape_of[second]
+            if b.left - a.right < NEAR and not any(set(rope.blocks) == {first, second} for rope in ropes):
+                touching.append(SketchTouch(blocks=[first, second]))
+    for label in in_air:
+        if label not in tied and not any(spring.block == label for spring in springs):
+            notes.append(SketchNote(kind="assumed", about=label, text=f"Nothing holds {label}, so it falls freely."))
+
+    blocks = [SketchBlock(label=label, massKg=mass[label], on=on.get(label), onBlock=on_block.get(label),
+                          muS=(mu_s or 0.0) if label in on_block else None, muK=(mu_k or 0.0) if label in on_block else None)
+              for label in labels]
+    sketch_surfaces = [SketchSurface(id=s["id"], angleDeg=s["angleDeg"], risesTo=s["risesTo"], muS=friction.get(s["id"], mu_s or 0.0), muK=friction.get(s["id"], mu_k or 0.0),
+                                     blocks=s["order"], joinsPrevious=s["joins"]) for s in surfaces if s["order"] or any(p.surface == s["id"] for p in pulleys)]
+    kept = {s.id for s in sketch_surfaces}
+    renumber = {old: f"s{i + 1}" for i, old in enumerate(s.id for s in sketch_surfaces)}
+    for surface in sketch_surfaces:
+        surface.id = renumber[surface.id]
+    for block in blocks:
+        block.on = renumber.get(block.on) if block.on else None
+    for pulley in pulleys:
+        pulley.surface = renumber.get(pulley.surface) if pulley.surface in kept else None
+    for note in notes:
+        if note.about in renumber:
+            note.about = renumber[note.about]
+        elif note.about and note.about.startswith("s") and note.about not in kept:
+            note.about = None
+    return Sketch(startsFrom="nothing", drawable=True, reason=None, g=9.8, surfaces=sketch_surfaces, blocks=blocks, pulleys=pulleys,
+                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=notes)

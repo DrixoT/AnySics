@@ -243,3 +243,60 @@ def test_a_malformed_ai_answer_is_a_502_with_a_line_for_the_student(client, monk
     use(monkeypatch, Recorder("not json", "still not json"))
     response = client.post("/api/describe", json={"text": "A ball is dropped."}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 502 and "malformed" in response.json()["detail"]
+
+
+# Drawings -----------------------------------------------------------------------------------------------------------
+
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def test_a_drawing_goes_to_the_ai_as_an_image_with_the_caption_and_without_the_board(monkeypatch):
+    recorder = Recorder(INCLINE)
+    use(monkeypatch, recorder)
+    board = Scene.model_validate(json.loads((SCENES / "03-incline-hanging.json").read_text()))
+
+    labels = [{"text": " 30° ", "x": 120.4, "y": 300}, {"text": "", "x": 1, "y": 1}, "junk"]
+    result = describe.describe("A is 2 kg", board, "sk-ant-test", image=describe.read_image(PNG), labels=labels)
+
+    assert result.drawable
+    [image, text] = recorder.calls[0]["messages"][0]["content"]
+    assert image == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG.split(",", 1)[1]}}
+    assert json.loads(text["text"]) == {"text": "A is 2 kg", "currentSketch": None, "labels": [{"text": "30°", "x": 120, "y": 300}]}
+    assert "Drawings." in describe.DESCRIBE_SYSTEM
+
+
+def test_a_second_try_on_a_drawing_sends_the_drawing_again(monkeypatch):
+    broken = {**INCLINE, "ropes": [{"id": "r1", "blocks": ["A", "B"], "pulley": "p9"}]}
+    recorder = Recorder(broken, INCLINE)
+    use(monkeypatch, recorder)
+    result = describe.describe("", None, "sk-ant-test", image=describe.read_image(PNG))
+    assert result.attempts == 2
+    assert recorder.calls[1]["messages"][0]["content"][0]["type"] == "image"
+
+
+@pytest.mark.parametrize("data", ["data:image/gif;base64,R0lGOD", "data:image/png,plain", "data:image/png;base64,***"])
+def test_a_drawing_that_is_not_a_readable_image_is_refused(data):
+    with pytest.raises(ValueError):
+        describe.read_image(data)
+
+
+def test_stub_mode_reads_a_drawing_from_its_strokes_and_logs_it(client):
+    table = [[100 + 40 * i, 300] for i in range(11)]
+    block = [[225, 249], [275, 249], [275, 299], [225, 299], [225, 252]]
+    push = [[276, 274], [300, 274], [330, 274], [360, 274], [350, 268]]
+    response = client.post("/api/describe", json={"text": "4 kg, 8 N", "image": PNG, "strokes": [table, block, push]})
+    body = response.json()
+    assert response.status_code == 200 and body["drawable"] and body["startsFrom"] == "nothing"
+    assert solve(Scene.model_validate(body["scene"])).acceleration == pytest.approx(2.0, abs=0.01)
+    [event] = rows()
+    assert event.payload["drawn"] and len(event.payload["strokes"]) == 3
+
+
+def test_an_empty_drawing_says_what_to_draw(client):
+    body = client.post("/api/describe", json={"text": "", "image": PNG, "strokes": []}).json()
+    assert not body["drawable"] and "box" in body["reason"]
+
+
+def test_a_drawing_too_large_to_send_is_refused(client):
+    response = client.post("/api/describe", json={"image": "data:image/png;base64," + "A" * (describe.MAX_IMAGE_CHARS + 1)})
+    assert response.status_code == 422 and "too large" in response.json()["detail"]

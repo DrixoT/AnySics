@@ -41,9 +41,14 @@ class CheckRequest(BaseModel):
 
 
 class DescribeRequest(BaseModel):
-    text: str
+    text: str = ""
     # The scene on the board, so that "make the slope steeper" can change it; anything unreadable is ignored.
     scene: dict | None = None
+    # A drawing from the sketch pad: the page as an image (a data URL) for the AI, and its pen strokes ([x, y] points on
+    # the page) for the rules that read it in stub mode. With a drawing the text is an optional caption.
+    image: str | None = None
+    strokes: list | None = None
+    labels: list | None = None
 
 
 class ClientEvent(BaseModel):
@@ -164,17 +169,28 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
 def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
     """A scene from the student's words: the AI sketches it, AnySics lays it out, and notes say what was assumed."""
     text = request.text.strip()
-    if not text:
+    drawn = bool(request.image or request.strokes)
+    if not text and not drawn:
         raise HTTPException(status_code=422, detail="Describe the situation in a few words first.")
     if len(text) > describing.MAX_TEXT:
         raise HTTPException(status_code=422, detail=f"Keep the description under {describing.MAX_TEXT} characters.")
+    image = None
+    if request.image:
+        if len(request.image) > describing.MAX_IMAGE_CHARS:
+            raise HTTPException(status_code=422, detail="The drawing is too large to send, so clear part of it and try again.")
+        try:
+            image = describing.read_image(request.image)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    elif request.strokes and not llm.stub_mode():
+        raise HTTPException(status_code=422, detail="The drawing did not come through, so draw it again.")
     key = _require_key(x_anthropic_key)
     try:
         current = Scene.model_validate(request.scene) if request.scene else None
     except ValidationError:
         current = None
     try:
-        result = describing.describe(text, current, key)
+        result = describing.describe(text, current, key, image=image, strokes=request.strokes, labels=request.labels)
     except anthropic.APIError as exc:
         raise _anthropic_failure(exc, key)
     except Exception as exc:
@@ -182,7 +198,7 @@ def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(defa
         logger.error("LLM describe failed: %s: %s", type(exc).__name__, str(exc)[:500])
         raise HTTPException(status_code=502, detail="The AI's sketch came back malformed. Try again.")
     write_event(engine, time.time(), "server", "describe", {
-        "text": text, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
+        "text": text, "drawn": drawn, "strokes": request.strokes if drawn else None, "labels": request.labels if drawn else None, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
         "attempts": result.attempts, "problems": result.problems, "sketch": result.sketch.model_dump() if result.sketch else None,
         "scene": result.scene.model_dump() if result.scene else None, "notes": [note.dump() for note in result.notes],
     })
