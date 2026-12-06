@@ -10,6 +10,7 @@ from sqlmodel import Session, SQLModel
 
 from app import describe as describing
 from app import llm
+from app.drawn import read_frame
 from app.log import Event, make_engine, write_event
 from app.regimes import RegimeRequest, RegimeStrip, regime_strip
 from app.schemas import Analysis, Finding, Scene, StudentForce, validate_scene
@@ -44,11 +45,14 @@ class DescribeRequest(BaseModel):
     text: str = ""
     # The scene on the board, so that "make the slope steeper" can change it; anything unreadable is ignored.
     scene: dict | None = None
-    # A drawing from the sketch pad: the page as an image (a data URL) for the AI, and its pen strokes ([x, y] points on
-    # the page) for the rules that read it in stub mode. With a drawing the text is an optional caption.
+    # A drawing made on the board: the drawing as an image (a data URL) for the AI, its pen strokes and typed labels
+    # ([x, y] points on the image), and where the image sits on the board ({left, top, scale, width, height}: the image
+    # pixel (x, y) is the world point (left + x / scale, top + y / scale)), so the scene is built where it was drawn.
+    # With a drawing the text is an optional caption.
     image: str | None = None
     strokes: list | None = None
     labels: list | None = None
+    frame: dict | None = None
 
 
 class ClientEvent(BaseModel):
@@ -190,7 +194,8 @@ def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(defa
     except ValidationError:
         current = None
     try:
-        result = describing.describe(text, current, key, image=image, strokes=request.strokes, labels=request.labels)
+        result = describing.describe(text, current, key, image=image, strokes=request.strokes, labels=request.labels,
+                                     frame=read_frame(request.frame) if drawn else None)
     except anthropic.APIError as exc:
         raise _anthropic_failure(exc, key)
     except Exception as exc:
@@ -198,7 +203,8 @@ def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(defa
         logger.error("LLM describe failed: %s: %s", type(exc).__name__, str(exc)[:500])
         raise HTTPException(status_code=502, detail="The AI's sketch came back malformed. Try again.")
     write_event(engine, time.time(), "server", "describe", {
-        "text": text, "drawn": drawn, "strokes": request.strokes if drawn else None, "labels": request.labels if drawn else None, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
+        "text": text, "drawn": drawn, "strokes": request.strokes if drawn else None, "labels": request.labels if drawn else None,
+        "frame": request.frame if drawn else None, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
         "attempts": result.attempts, "problems": result.problems, "sketch": result.sketch.model_dump() if result.sketch else None,
         "scene": result.scene.model_dump() if result.scene else None, "notes": [note.dump() for note in result.notes],
     })

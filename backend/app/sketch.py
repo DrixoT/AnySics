@@ -95,6 +95,22 @@ class Sketch(SchemaModel):
     notes: list[SketchNote]
 
 
+class DrawnPoint(SchemaModel):
+    x: float = Field(description="Pixels from the left edge of the image.")
+    y: float = Field(description="Pixels from the top edge of the image.")
+
+
+class DrawnPlace(SchemaModel):
+    of: str = Field(description="The id or label of the element drawn there: s1, A, p1 or k1.")
+    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first), the middle of a block's box or of a pulley's circle, a spring's two ends (its post or hook end first).")
+
+
+class DrawnSketch(Sketch):
+    """A sketch read from a drawing: the situation, and where on the image each of its elements is drawn, so that the
+    board can be built where the student drew it (see `app.drawn`)."""
+    drawn: list[DrawnPlace] = Field(description="Where each surface, block, pulley and spring of the sketch is drawn on the image.")
+
+
 # World units, as the canvas draws them.
 UNITS_PER_METRE = 40
 HALF = BODY_SIZE / 2
@@ -126,10 +142,14 @@ class Note:
 @dataclass
 class Drawing:
     """The scene laid out from a sketch; `problems` are what the AI should fix (an inconsistent sketch, or a scene the
-    validator refuses), in the sketch's own words; `notes` are for the student."""
+    validator refuses), in the sketch's own words; `notes` are for the student. `ids` maps each sketch id or label to
+    its scene id, and `mounts` each mounted pulley (scene id) to its surface (scene id) and end (0 its start, 1 its
+    end), for `app.drawn` to move the scene where it was drawn."""
     scene: Scene
     notes: list[Note] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    ids: dict[str, str] = field(default_factory=dict)
+    mounts: dict[str, tuple[str, int]] = field(default_factory=dict)
 
 
 def _clamp(value: float, kind: str) -> float:
@@ -585,7 +605,10 @@ class _Layout:
         for issue in validate_scene(scene):
             named = scene_ids.get(issue.elementId) if issue.elementId else None
             self.problem(f"{issue.message} ({named})" if named else issue.message)
-        return Drawing(scene=scene, notes=notes, problems=self.problems)
+        placed = {pulley.id for pulley in scene.pulleys}
+        mounts = {self.ids[pulley_id]: (self.ids[mount[0]], mount[1]) for pulley_id, mount in self.mount.items()
+                  if mount is not None and self.ids.get(pulley_id) in placed}
+        return Drawing(scene=scene, notes=notes, problems=self.problems, ids=dict(self.ids), mounts=mounts)
 
 
 def lay_out(sketch: Sketch) -> Drawing:

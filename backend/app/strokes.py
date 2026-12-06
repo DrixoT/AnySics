@@ -1,27 +1,31 @@
 """Sketch without the AI: what the backend reads from a freehand drawing in stub mode.
 
 The drawing arrives as its pen strokes, each a list of [x, y] points on the page (y down). Simple rules read them as
-a textbook diagram: a closed shape is a block (a small round one is a pulley), a long straight line is a surface, a
-line that starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a
-pulley are ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the
-block hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and
-are otherwise chosen and noted. With the AI, the drawing itself is read instead (see `app.describe`); this exists so
-that the sketch pad can be tried and tested without a key, as Describe can.
+a textbook diagram: a closed shape is a block (a round one is a pulley), a long straight line is a surface, a line that
+starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are
+ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
+hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and are
+otherwise chosen and noted. The sketch also says where each surface, block and pulley was drawn, so the board can be
+built there (see `app.drawn`). With the AI, the drawing itself is read instead (see `app.describe`); this exists so
+that Sketch can be tried and tested without a key, as Describe can.
 """
 
 import re
 from dataclasses import dataclass, field
-from math import atan2, degrees, hypot, radians, sin
+from math import atan2, degrees, hypot, pi, radians, sin
 
 from app.reader import NUMBER, _first, _friction, _masses
 from app.sketch import (
-    LABELS, Sketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring, SketchSurface, SketchTouch,
+    LABELS, DrawnPlace, DrawnPoint, DrawnSketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring,
+    SketchSurface, SketchTouch,
 )
 
 Point = tuple[float, float]
 
 NEAR = 28  # how far (page px) a stroke's end may stop short of what it touches
-PULLEY_SIZE = 70  # a round shape at most this wide is a pulley
+# How round a closed shape's outline is (its convex hull's 4 pi area / perimeter squared): 1 for a circle, 0.79 for a
+# square. Hand-drawn circles come out above 0.9, and hand-drawn boxes below 0.86 even with their corners a little round.
+ROUND = 0.87
 SHORTEST_SURFACE = 110
 NO_BLOCK = "AnySics couldn't find a block in the drawing, so draw each block as a closed box."
 
@@ -85,6 +89,7 @@ class Reading:
     lines: list[Line] = field(default_factory=list)
     arrows: list[tuple[Point, Point]] = field(default_factory=list)  # tail, tip
     springs: list[tuple[Point, Point]] = field(default_factory=list)  # the two ends
+    ropes: list[tuple[Shape, Shape, Shape]] = field(default_factory=list)  # a line from block to block over a pulley
 
 
 def _length(points: list[Point]) -> float:
@@ -98,6 +103,36 @@ def _shape(points: list[Point]) -> Shape:
 
 def _area(points: list[Point]) -> float:
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+def _hull(points: list[Point]) -> list[Point]:
+    """The convex hull of the points, in order around it (monotone chain)."""
+    ordered = sorted(set(points))
+    if len(ordered) < 3:
+        return ordered
+
+    def turn(o: Point, a: Point, b: Point) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower: list[Point] = []
+    upper: list[Point] = []
+    for point in ordered:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], point) <= 0:
+            lower.pop()
+        lower.append(point)
+    for point in reversed(ordered):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], point) <= 0:
+            upper.pop()
+        upper.append(point)
+    return lower[:-1] + upper[:-1]
+
+
+def roundness(points: list[Point]) -> float:
+    """How round a closed stroke is: 1 for a circle, 0.79 for a square, less for a long box. The convex hull is used, so
+    a wobbly pen, a corner left open or a stroke that goes round twice changes it little."""
+    hull = _hull(points)
+    perimeter = _length(hull + hull[:1]) if len(hull) >= 3 else 0.0
+    return 4 * pi * _area(hull) / (perimeter * perimeter) if perimeter else 0.0
 
 
 def _turns(points: list[Point]) -> int:
@@ -127,6 +162,45 @@ def _clean(strokes: list) -> list[list[Point]]:
     return out
 
 
+def simplify(points: list[Point], tolerance: float) -> list[Point]:
+    """The stroke with only the points that shape it: none of the dropped ones is farther than `tolerance` from the
+    line through the points kept on either side of it (Ramer, Douglas and Peucker)."""
+    if len(points) < 3:
+        return list(points)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    spans = [(0, len(points) - 1)]
+    while spans:
+        first, last = spans.pop()
+        (ax, ay), (bx, by) = points[first], points[last]
+        dx, dy = bx - ax, by - ay
+        chord = hypot(dx, dy)
+        farthest, index = 0.0, None
+        for i in range(first + 1, last):
+            x, y = points[i]
+            distance = abs(dx * (y - ay) - dy * (x - ax)) / chord if chord else hypot(x - ax, y - ay)
+            if distance > farthest:
+                farthest, index = distance, i
+        if index is not None and farthest > tolerance:
+            keep[index] = True
+            spans += [(first, index), (index, last)]
+    return [point for point, kept in zip(points, keep) if kept]
+
+
+def outline(strokes: list | None, most: int = 60, points: int = 40) -> list[list[list[int]]]:
+    """The strokes as the AI reads them beside the image: at most `most` of them, each cut down to the points that
+    shape it (at most `points`, within a couple of pixels where it can), in whole pixels."""
+    out = []
+    for stroke in _clean(strokes or [])[:most]:
+        tolerance = 2.0
+        simple = simplify(stroke, tolerance)
+        while len(simple) > points:
+            tolerance *= 1.5
+            simple = simplify(stroke, tolerance)
+        out.append([[round(x), round(y)] for x, y in simple])
+    return out
+
+
 def classify(strokes: list) -> Reading:
     """The strokes as shapes: blocks and pulleys first (closed strokes), then the open strokes by what they touch."""
     reading = Reading()
@@ -138,11 +212,7 @@ def classify(strokes: list) -> Reading:
         if not closed:
             open_strokes.append(points)
             continue
-        # A circle fills the disc around its middle; a square, even a tilted one, fills about 64% of it.
-        cx, cy = shape.centre
-        reach = max(hypot(x - cx, y - cy) for x, y in points) or 1.0
-        round_ = _area(points) / (3.14159 * reach * reach) > 0.78
-        (reading.pulleys if round_ and shape.size <= PULLEY_SIZE else reading.blocks).append(shape)
+        (reading.pulleys if roundness(points) >= ROUND else reading.blocks).append(shape)
 
     def block_at(point: Point) -> Shape | None:
         return next((block for block in reading.blocks if block.near(point)), None)
@@ -150,8 +220,20 @@ def classify(strokes: list) -> Reading:
     def pulley_at(point: Point) -> bool:
         return any(pulley.near(point) for pulley in reading.pulleys)
 
+    def passes_over(points: list[Point]) -> Shape | None:
+        """The pulley a stroke runs over (or around), if any."""
+        for pulley in reading.pulleys:
+            (cx, cy), reach = pulley.centre, pulley.size / 2 + NEAR
+            if any(hypot(x - cx, y - cy) <= reach for x, y in points):
+                return pulley
+        return None
+
     for points in open_strokes:
         start, end = points[0], points[-1]
+        first, second, over = block_at(start), block_at(end), passes_over(points)
+        if first is not None and second is not None and first is not second and over is not None:
+            reading.ropes.append((first, second, over))  # a rope drawn whole, from one block over the pulley to the other
+            continue
         if (pulley_at(start) or pulley_at(end)) and (block_at(start) or block_at(end) or (pulley_at(start) and pulley_at(end))):
             continue  # a rope to a pulley: ropes are tied below, from where the blocks are
         gap, length = hypot(end[0] - start[0], end[1] - start[1]), _length(points)
@@ -219,16 +301,22 @@ def _snap(angle: float) -> float:
     return float(5 * round(angle / 5))
 
 
-def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -> Sketch:
-    """The sketch a freehand drawing gives, read by rules. A value typed next to an element on the drawing (a label)
-    is that element's; the caption's values go, in order, to what no label gave a value."""
+def _beside(shape: Shape, x: float) -> float:
+    """How far a shape is from the vertical line at x: 0 when the line crosses it."""
+    return 0.0 if shape.left <= x <= shape.right else min(abs(x - shape.left), abs(x - shape.right))
+
+
+def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -> DrawnSketch:
+    """The sketch a freehand drawing gives, read by rules, with where each surface, block and pulley is drawn. A value
+    typed next to an element on the drawing (a label) is that element's; the caption's values go, in order, to what no
+    label gave a value."""
     reading = classify(strokes)
     values = _labels(labels)
     words = (caption or "").lower().replace("°", " degrees").replace("º", " degrees")
     notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
-    empty = dict(startsFrom="nothing", g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[], pushes=[], springs=[], notes=[])
+    empty = dict(startsFrom="nothing", g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[], pushes=[], springs=[], notes=[], drawn=[])
     if not reading.blocks:
-        return Sketch(drawable=False, reason=NO_BLOCK, **empty)
+        return DrawnSketch(drawable=False, reason=NO_BLOCK, **empty)
 
     # Surfaces, left to right; one that starts where the last one ends joins it.
     lines = sorted(reading.lines, key=lambda line: line.start[0])
@@ -304,9 +392,10 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
             friction[target] = value
 
     # Pulleys: at the end of a surface they sit by, else on the ceiling.
-    pulleys, ropes, tied = [], [], set()
+    pulleys, ropes, tied, pulley_centre = [], [], set(), {}
     for pulley in sorted(reading.pulleys, key=lambda shape: shape.centre[0])[:3]:
         pid, centre = f"p{len(pulleys) + 1}", pulley.centre
+        pulley_centre[pid] = centre
         mount = None
         for surface in surfaces:
             line = surface["line"]
@@ -316,14 +405,21 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
                     end = side if not surface["angleDeg"] else ("top" if point == line.high() else "bottom")
                     mount = (distance, surface, end, point)
         hanging = sorted((label for label in in_air if label not in tied and shape_of[label].top > centre[1]
-                          and abs(shape_of[label].centre[0] - centre[0]) < 160),
-                         key=lambda label: abs(shape_of[label].centre[0] - centre[0]))
+                          and _beside(shape_of[label], centre[0]) < 160),
+                         key=lambda label: _beside(shape_of[label], centre[0]))
+        # A rope drawn from block to block over this pulley says which two blocks it joins (one on a surface first).
+        drawn_rope = next(([label_of[id(a)], label_of[id(b)]] for a, b, over in reading.ropes if over is pulley
+                           and id(a) in label_of and id(b) in label_of and not {label_of[id(a)], label_of[id(b)]} & tied), None)
+        if drawn_rope is not None:
+            drawn_rope.sort(key=lambda label: label not in on)
         if mount is not None:
             _, surface, end, point = mount
             # The block on this surface nearest the pulley, or on the surface meeting it there, takes the rope.
             candidates = sorted((label for label in on if label not in tied), key=lambda label: hypot(shape_of[label].centre[0] - point[0], shape_of[label].centre[1] - point[1]))
             first = candidates[0] if candidates else None
-            if first is not None and hanging:
+            if drawn_rope is not None:
+                first, second = drawn_rope
+            elif first is not None and hanging:
                 second = hanging[0]
             elif first is not None:
                 others = [label for label in candidates[1:] if on[label] != on[first]]
@@ -338,7 +434,10 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
             pulleys.append(SketchPulley(id=pid, surface=None, end=None))
             left = [label for label in hanging if shape_of[label].centre[0] <= centre[0]]
             right = [label for label in hanging if shape_of[label].centre[0] > centre[0]]
-            if left and right:
+            if drawn_rope is not None:
+                ropes.append(SketchRope(id=f"r{len(ropes) + 1}", blocks=drawn_rope, pulley=pid))
+                tied |= set(drawn_rope)
+            elif left and right:
                 ropes.append(SketchRope(id=f"r{len(ropes) + 1}", blocks=[left[0], right[0]], pulley=pid))
                 tied |= {left[0], right[0]}
     if len(reading.pulleys) > 3:
@@ -427,5 +526,9 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
             note.about = renumber[note.about]
         elif note.about and note.about.startswith("s") and note.about not in kept:
             note.about = None
-    return Sketch(startsFrom="nothing", drawable=True, reason=None, g=9.8, surfaces=sketch_surfaces, blocks=blocks, pulleys=pulleys,
-                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=notes)
+    point = lambda where: DrawnPoint(x=round(where[0], 1), y=round(where[1], 1))  # noqa: E731
+    drawn = [DrawnPlace(of=renumber[s["id"]], points=[point(s["line"].start), point(s["line"].end)]) for s in surfaces if s["id"] in renumber]
+    drawn += [DrawnPlace(of=label, points=[point(shape_of[label].centre)]) for label in labels]
+    drawn += [DrawnPlace(of=pulley.id, points=[point(pulley_centre[pulley.id])]) for pulley in pulleys]
+    return DrawnSketch(startsFrom="nothing", drawable=True, reason=None, g=9.8, surfaces=sketch_surfaces, blocks=blocks, pulleys=pulleys,
+                       ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=notes, drawn=drawn)

@@ -67,6 +67,53 @@ def test_shapes_are_told_apart():
     assert (len(reading.blocks), len(reading.pulleys), len(reading.lines)) == (2, 1, 1)
 
 
+def wobbly_circle(cx, cy, r, turns=1.1):
+    """A hand-drawn circle: a little uneven, and going on past where it started."""
+    steps = int(36 * turns)
+    return [[cx + (r + 0.06 * r * sin(5 * t)) * cos(t), cy + (r + 0.06 * r * sin(5 * t)) * 0.92 * sin(t)]
+            for t in (2 * pi * i / 36 for i in range(steps + 1))]
+
+
+def rounded_box(cx, cy, size=120, corner=0.2):
+    """A hand-drawn box whose corners are rounded."""
+    half, radius = size / 2, corner * size / 2
+    points = []
+    for qx, qy, start in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for i in range(7):
+            angle = radians(start + 15 * i)
+            points.append([cx + qx * (half - radius) + radius * cos(angle), cy + qy * (half - radius) + radius * sin(angle)])
+    return points + points[:1]
+
+
+def test_a_round_shape_of_any_size_is_a_pulley_and_a_box_with_round_corners_a_block():
+    reading = classify([wobbly_circle(500, 120, 45), wobbly_circle(800, 120, 14), rounded_box(200, 300), box(400, 300, size=200, tilt=-25)])
+    assert (len(reading.pulleys), len(reading.blocks)) == (2, 2)
+
+
+def test_the_reading_says_where_each_element_was_drawn():
+    low, high = incline(30)
+    centre = on_line(low, high, 0.5)
+    strokes = [line(low, high), box(*centre, tilt=-30), wobbly_circle(high[0] + 10, high[1] - 10, 30),
+               box(high[0] + 24, high[1] + 160)]
+    sketch = read_strokes(strokes)
+    places = {place.of: [(point.x, point.y) for point in place.points] for place in sketch.drawn}
+    assert set(places) == {"s1", "A", "B", "p1"}
+    assert places["s1"] == [pytest.approx(low, abs=0.1), pytest.approx(high, abs=0.1)]
+    assert places["A"][0] == pytest.approx(centre, abs=1)
+    assert places["p1"][0] == pytest.approx((high[0] + 10, high[1] - 10), abs=4)
+
+
+def test_a_rope_drawn_from_block_to_block_over_the_pulley_ties_them():
+    # The hanging block is drawn well to the side of the pulley, but the rope runs to it.
+    low, high = incline(30)
+    centre = on_line(low, high, 0.5)
+    over = [list(centre), [high[0] - 10, high[1] - 30], [high[0] + 30, high[1] - 32], [high[0] + 250, high[1] + 200]]
+    strokes = [line(low, high), box(*centre, size=80, tilt=-30), wobbly_circle(high[0] + 10, high[1] - 10, 30), over,
+               box(high[0] + 300, high[1] + 280, size=120)]
+    sketch = read_strokes(strokes)
+    assert [rope.blocks for rope in sketch.ropes] == [["A", "B"]]
+
+
 def test_a_block_on_an_incline_tied_over_the_top_pulley_to_a_hanging_block():
     low, high = incline(30)
     centre = on_line(low, high, 0.5)

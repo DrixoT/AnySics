@@ -10,7 +10,8 @@ from sqlmodel import Session, select
 from app import describe, llm, main
 from app.log import Event
 from app.schemas import Scene, validate_scene
-from app.sketch import Sketch, read_back
+from app.drawn import Frame
+from app.sketch import DrawnSketch, Sketch, read_back
 from app.solver import solve
 
 SCENES = Path(__file__).parents[2] / "scenes"
@@ -57,8 +58,8 @@ def walk(node):
             yield from walk(item)
 
 
-def test_the_sketch_format_fits_what_structured_outputs_accept():
-    fmt = describe.SKETCH_FORMAT
+@pytest.mark.parametrize("fmt", [describe.SKETCH_FORMAT, describe.DRAWING_FORMAT])
+def test_the_sketch_format_fits_what_structured_outputs_accept(fmt):
     nodes = list(walk(fmt["schema"]))
     objects = [node for node in nodes if node.get("type") == "object"]
     assert objects and all(node.get("additionalProperties") is False for node in objects)
@@ -72,7 +73,9 @@ def test_the_sketch_format_fits_what_structured_outputs_accept():
 
 def test_the_prompt_explains_every_field_of_the_sketch():
     fields = set(Sketch.model_fields)
-    for model in ("SketchSurface", "SketchBlock", "SketchPulley", "SketchRope", "SketchTouch", "SketchPush", "SketchSpring", "SketchNote"):
+    fields |= set(DrawnSketch.model_fields)
+    for model in ("SketchSurface", "SketchBlock", "SketchPulley", "SketchRope", "SketchTouch", "SketchPush", "SketchSpring", "SketchNote",
+                  "DrawnPlace", "DrawnPoint"):
         fields |= set(getattr(__import__("app.sketch", fromlist=[model]), model).model_fields)
     missing = {name for name in fields if name not in describe.DESCRIBE_SYSTEM}
     assert not missing
@@ -256,13 +259,46 @@ def test_a_drawing_goes_to_the_ai_as_an_image_with_the_caption_and_without_the_b
     board = Scene.model_validate(json.loads((SCENES / "03-incline-hanging.json").read_text()))
 
     labels = [{"text": " 30° ", "x": 120.4, "y": 300}, {"text": "", "x": 1, "y": 1}, "junk"]
-    result = describe.describe("A is 2 kg", board, "sk-ant-test", image=describe.read_image(PNG), labels=labels)
+    wobbly = [[10, 300], [100.4, 299], [200, 301.2], [300, 300]]
+    result = describe.describe("A is 2 kg", board, "sk-ant-test", image=describe.read_image(PNG), labels=labels, strokes=[wobbly, "junk"])
 
     assert result.drawable
-    [image, text] = recorder.calls[0]["messages"][0]["content"]
+    call = recorder.calls[0]
+    [image, text] = call["messages"][0]["content"]
     assert image == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG.split(",", 1)[1]}}
-    assert json.loads(text["text"]) == {"text": "A is 2 kg", "currentSketch": None, "labels": [{"text": "30°", "x": 120, "y": 300}]}
+    # The strokes go along cut down to the points that shape them, and the image's size from its header.
+    assert json.loads(text["text"]) == {"text": "A is 2 kg", "currentSketch": None, "labels": [{"text": "30°", "x": 120, "y": 300}],
+                                        "imageSize": [1, 1], "strokes": [[[10, 300], [300, 300]]]}
+    assert call["output_config"] == {"effort": describe.DESCRIBE_EFFORT, "format": describe.DRAWING_FORMAT}
     assert "Drawings." in describe.DESCRIBE_SYSTEM
+
+
+def test_a_drawing_is_built_where_the_ai_says_each_element_was_drawn(monkeypatch):
+    # The image sits on the board at (40, 20), at 2 pixels per world unit.
+    drawn = {**INCLINE, "drawn": [{"of": "s1", "points": [{"x": 100, "y": 900}, {"x": 966, "y": 400}]},
+                                  {"of": "A", "points": [{"x": 500, "y": 600}]},
+                                  {"of": "p1", "points": [{"x": 980, "y": 390}]},
+                                  {"of": "b", "points": [{"x": 1030, "y": 700}]}]}
+    recorder = Recorder(drawn)
+    use(monkeypatch, recorder)
+    frame = Frame(left=40, top=20, scale=2, width=1200, height=1000)
+
+    result = describe.describe("", None, "sk-ant-test", image=describe.read_image(PNG), frame=frame)
+
+    scene = result.scene
+    assert json.loads(recorder.calls[0]["messages"][0]["content"][1]["text"])["imageSize"] == [1200, 1000]
+    assert validate_scene(scene) == [] and solve(scene).acceleration == pytest.approx(2.90, abs=0.01)
+    [pulley] = scene.pulleys
+    assert (pulley.x, pulley.y) == pytest.approx((40 + 980 / 2, 20 + 390 / 2), abs=8)
+    hanging = next(body for body in scene.bodies if body.label == "B")
+    assert hanging.y == pytest.approx(20 + 700 / 2) and hanging.x > pulley.x
+    assert scene.surfaces[0].x == pytest.approx(40 + 100 / 2, abs=8)
+
+
+def test_an_answer_without_drawn_places_is_still_drawn(monkeypatch):
+    use(monkeypatch, Recorder(INCLINE))
+    result = describe.describe("", None, "sk-ant-test", image=describe.read_image(PNG), frame=Frame(0, 0, 1, 900, 600))
+    assert result.drawable and result.attempts == 1 and validate_scene(result.scene) == []
 
 
 def test_a_second_try_on_a_drawing_sends_the_drawing_again(monkeypatch):
@@ -284,12 +320,17 @@ def test_stub_mode_reads_a_drawing_from_its_strokes_and_logs_it(client):
     table = [[100 + 40 * i, 300] for i in range(11)]
     block = [[225, 249], [275, 249], [275, 299], [225, 299], [225, 252]]
     push = [[276, 274], [300, 274], [330, 274], [360, 274], [350, 268]]
-    response = client.post("/api/describe", json={"text": "4 kg, 8 N", "image": PNG, "strokes": [table, block, push]})
+    frame = {"left": -50, "top": 100, "scale": 0.5, "width": 520, "height": 400}
+    response = client.post("/api/describe", json={"text": "4 kg, 8 N", "image": PNG, "strokes": [table, block, push], "frame": frame})
     body = response.json()
     assert response.status_code == 200 and body["drawable"] and body["startsFrom"] == "nothing"
-    assert solve(Scene.model_validate(body["scene"])).acceleration == pytest.approx(2.0, abs=0.01)
+    scene = Scene.model_validate(body["scene"])
+    assert solve(scene).acceleration == pytest.approx(2.0, abs=0.01)
+    # Built where it was drawn: the table's left end at image (100, 300), which is world (-50 + 200, 100 + 600).
+    assert (scene.surfaces[0].x, scene.surfaces[0].y) == pytest.approx((150, 700), abs=1)
+    assert scene.surfaces[0].length == pytest.approx(800, abs=1)
     [event] = rows()
-    assert event.payload["drawn"] and len(event.payload["strokes"]) == 3
+    assert event.payload["drawn"] and len(event.payload["strokes"]) == 3 and event.payload["frame"] == frame
 
 
 def test_an_empty_drawing_says_what_to_draw(client):
