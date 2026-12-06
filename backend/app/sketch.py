@@ -16,7 +16,7 @@ from pydantic import Field
 
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, MAX_BODIES, MAX_PULLEYS, MAX_ROPES, AppliedForce, Body, Pulley, Rope, Scene,
-    SchemaModel, Spring, Surface, is_wall, validate_scene,
+    SchemaModel, Spring, Surface, Tether, is_wall, validate_scene,
 )
 
 Label = Literal["A", "B", "C", "D"]
@@ -76,6 +76,12 @@ class SketchSpring(SchemaModel):
     stretchM: float = Field(description="How much longer than its natural length the spring is at the start, in m: positive stretched, negative compressed, 0 at its natural length.")
 
 
+class SketchTether(SchemaModel):
+    id: str = Field(description="t1, t2, ...")
+    block: Label
+    anchor: Literal["left", "right", "top", "bottom", "ceiling"] = Field(description="A post at that end of the block's surface, or a hook on the ceiling straight above a hanging block.")
+
+
 class SketchNote(SchemaModel):
     kind: Literal["assumed", "left out", "simplified"]
     about: str | None = Field(description="Label or id of the element the note is about, or null.")
@@ -94,6 +100,7 @@ class Sketch(SchemaModel):
     touching: list[SketchTouch]
     pushes: list[SketchPush]
     springs: list[SketchSpring]
+    tethers: list[SketchTether] = Field(default_factory=list, description="Ropes tied from a block to something fixed: a post at an end of its surface, or the ceiling above it.")
     notes: list[SketchNote]
 
 
@@ -103,14 +110,14 @@ class DrawnPoint(SchemaModel):
 
 
 class DrawnPlace(SchemaModel):
-    of: str = Field(description="The id or label of the element drawn there: s1, A, p1 or k1.")
-    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first; a wall's foot first), the middle of a block's box (of its circle, for a ball, cylinder or ring) or of a pulley's circle, a spring's two ends (its post or hook end first).")
+    of: str = Field(description="The id or label of the element drawn there: s1, A, p1, k1 or t1.")
+    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first; a wall's foot first), the middle of a block's box (of its circle, for a ball, cylinder or ring) or of a pulley's circle, a spring's or a tether's two ends (its post or hook end first).")
 
 
 class DrawnSketch(Sketch):
     """A sketch read from a drawing: the situation, and where on the image each of its elements is drawn, so that the
     board can be built where the student drew it (see `app.drawn`)."""
-    drawn: list[DrawnPlace] = Field(description="Where each surface, block, pulley and spring of the sketch is drawn on the image.")
+    drawn: list[DrawnPlace] = Field(description="Where each surface, block, pulley, spring and tether of the sketch is drawn on the image.")
 
 
 # World units, as the canvas draws them.
@@ -130,6 +137,7 @@ APART = 140  # between two groups that do not touch
 DEFAULT_REST = 3.0  # a post spring's natural length when the text gives none (m)
 HOOK_REST = 1.5  # a ceiling spring's natural length when the text gives none (m)
 SHORTEST_SPRING = 0.6  # the canvas draws a spring at least 24 units (0.6 m) long
+HOOK_ROPE = 100  # how far above its block the hook of a rope tied to the ceiling is
 RANGES = {"mass": (0.1, 1000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0)}
 
 
@@ -385,6 +393,56 @@ class _Layout:
                         else:
                             order.insert(0, label)
 
+    # Ropes tied to a post -------------------------------------------------------------------------------------------
+
+    def read_tethers(self) -> None:
+        """Ropes from a block to a post at an end of its surface, or to the ceiling above it: one per block, and none
+        beside a spring, which works with its block alone."""
+        self.tethers: list[SketchTether] = []
+        tied: set[str] = set()
+        for spec in self.sketch.tethers:
+            if spec.block not in self.blocks:
+                self.problem(f"Tether {spec.id} holds block {spec.block}, which is not in the sketch.")
+                continue
+            if self.sketch.springs:
+                self.note("left out", "A spring works with its block alone, so the rope to the post is left out.", spec.block)
+                continue
+            if spec.anchor == "ceiling" and not self.in_air(spec.block):
+                self.problem(f"Tether {spec.id} is tied to the ceiling, so block {spec.block} hangs in the air (on and onBlock null).")
+                continue
+            if spec.anchor != "ceiling" and spec.block not in self.surface_of:
+                self.problem(f"Tether {spec.id} is tied to a post at an end of a surface, so block {spec.block} rests on that surface.")
+                continue
+            if spec.block in tied:
+                self.note("left out", f"A block is tied to one post at most, so a second rope on {spec.block} is left out.", spec.block)
+                continue
+            tied.add(spec.block)
+            self.ids[spec.id] = f"t{len(self.tethers) + 1}"
+            self.tethers.append(spec)
+
+    def order_for_tethers(self) -> None:
+        """A block tied to a post is the last block on the post's side of its surface, so its rope runs clear of the
+        other blocks; the post's end of the surface has no pulley."""
+        claimed: dict[tuple[str, int], str] = {}
+        for spec in self.tethers:
+            if spec.anchor == "ceiling":
+                continue
+            surface_id = self.surface_of[spec.block]
+            end = self.end_index(next(s for s in self.surfaces if s.id == surface_id), spec.anchor)
+            if (surface_id, end) in claimed:
+                self.problem(f"Blocks {claimed[surface_id, end]} and {spec.block} are tied to the same end of {surface_id}; only the block nearest a post can be tied to it.")
+                continue
+            if any(mount == (surface_id, end) for mount in self.mount.values()):
+                self.problem(f"Tether {spec.id} is tied to the end of {surface_id} where a pulley is mounted; tie it to the other end.")
+                continue
+            claimed[surface_id, end] = spec.block
+            order = self.resting[surface_id]
+            order.remove(spec.block)
+            if end == 1:
+                order.append(spec.block)
+            else:
+                order.insert(0, spec.block)
+
     # Contacts, pushes and the spring --------------------------------------------------------------------------------
 
     def read_contacts(self) -> None:
@@ -618,6 +676,7 @@ class _Layout:
                 continue
             x = cursor + HALF + 2
             hooked = self.spring is not None and self.spring.anchor == "ceiling" and self.spring.block == label
+            hooked = hooked or any(spec.anchor == "ceiling" and spec.block == label for spec in self.tethers)
             bodies[label] = body(label, x=_round(x), y=360.0 if hooked else 260.0)
             cursor = x + HALF + 2 + APART
         for label, base in self.base.items():
@@ -634,19 +693,31 @@ class _Layout:
             else:
                 surface_spec = next(s for s in self.surfaces if s.id == self.surface_of[spec.block])
                 springs.append(Spring(id="k1", bodyId=holder.id, end=self.end_index(surface_spec, spec.anchor), k=self.k, rest=self.rest))
+        tethers = []
+        for spec in self.tethers:
+            holder = bodies.get(spec.block)
+            if holder is None:
+                continue
+            if spec.anchor == "ceiling":
+                tethers.append(Tether(id=self.ids[spec.id], bodyId=holder.id, end="hook", hookY=_round(float(holder.y) - HALF - HOOK_ROPE)))
+            else:
+                surface_spec = next(s for s in self.surfaces if s.id == self.surface_of[spec.block])
+                tethers.append(Tether(id=self.ids[spec.id], bodyId=holder.id, end=self.end_index(surface_spec, spec.anchor)))
         g = float(self.sketch.g)
         if not 0 < g <= RANGES["g"][1]:
             self.note("simplified", "Gravity is drawn at 9.8 m/s².", None)
             g = 9.8
         ordered = [bodies[label] for label in sorted(bodies)]
         return Scene(version=2, g=round(g, 4), surfaces=surfaces, bodies=ordered, pulleys=[pulleys[p] for p in sorted(pulleys, key=lambda p: self.ids[p])],
-                     ropes=ropes, appliedForces=forces, springs=springs)
+                     ropes=ropes, appliedForces=forces, springs=springs, tethers=tethers)
 
     def run(self) -> Drawing:
         self.read_blocks()
         self.read_surfaces()
         self.read_ropes()
         self.order_for_pulleys()
+        self.read_tethers()
+        self.order_for_tethers()
         self.read_contacts()
         self.read_pushes()
         self.read_spring()
@@ -753,5 +824,18 @@ def read_back(scene: Scene) -> Sketch:
             if is_wall(surface):
                 anchor = "bottom" if (spring.end == 0) == (float(surface.angleDeg) > 0) else "top"
         springs.append(SketchSpring(id="k1", block=holder.label, kNPerM=float(spring.k), anchor=anchor, restM=float(spring.rest), stretchM=round(stretch, 4)))
+    tethers = []
+    for tether in scene.tethers:
+        holder = next((body for body in scene.bodies if body.id == tether.bodyId), None)
+        surface = by_id.get(holder.surfaceId or "") if holder is not None else None
+        if holder is None or (tether.end != "hook" and surface is None):
+            continue
+        if tether.end == "hook":
+            anchor = "ceiling"
+        elif is_wall(surface):
+            anchor = "bottom" if (tether.end == 0) == (float(surface.angleDeg) > 0) else "top"
+        else:
+            anchor = "right" if tether.end == 1 else "left"
+        tethers.append(SketchTether(id=f"t{len(tethers) + 1}", block=holder.label, anchor=anchor))
     return Sketch(startsFrom="nothing", drawable=True, reason=None, g=float(scene.g), surfaces=surfaces, blocks=blocks, pulleys=pulleys,
-                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=[])
+                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, notes=[])

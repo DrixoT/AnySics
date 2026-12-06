@@ -10,7 +10,7 @@ const incline: Scene = {
   version: 2, g: 9.8,
   surfaces: [{ id: "s1", x: 100, y: 500, length: 500, angleDeg: 30, muS: .5, muK: .4 }],
   bodies: [{ id: "b1", label: "A", mass: 2, surfaceId: "s1", s: .7, x: 0, y: 0, shape: "ball" }],
-  pulleys: [], ropes: [], appliedForces: [], springs: [],
+  pulleys: [], ropes: [], appliedForces: [], springs: [], tethers: [],
 };
 /** The answer with friction up the slope (or none), the ball moving down it at `acceleration`. */
 const down = (friction: { magnitude: number; regime: "static" | "kinetic" } | null, acceleration: number): Analysis => ({

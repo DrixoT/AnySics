@@ -8,7 +8,7 @@ const floor: Scene = {
   version: 2, g: 9.8,
   surfaces: [{ id: "s1", x: 100, y: 400, length: 600, angleDeg: 0, muS: .5, muK: .4 }],
   bodies: [{ id: "b1", label: "A", mass: 2, surfaceId: "s1", s: .3, x: 0, y: 0, shape: "ball" }],
-  pulleys: [], ropes: [], appliedForces: [], springs: [],
+  pulleys: [], ropes: [], appliedForces: [], springs: [], tethers: [],
 };
 
 describe("round bodies", () => {

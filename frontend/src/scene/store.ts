@@ -3,7 +3,7 @@ import { presets } from "./presets";
 import { upgradeScene, validScene } from "./validate";
 export { upgradeScene, validScene };
 import { bodyPose } from "./geometry";
-import type { AppliedForce, Body, Pulley, Rope, Scene, Spring, Surface } from "./types";
+import type { AppliedForce, Body, Pulley, Rope, Scene, Spring, Surface, Tether } from "./types";
 import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
 
@@ -12,7 +12,7 @@ export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | "spring
 export const editGesture = { active: false };
 function logEdit(payload: Record<string, unknown>) { if (!editGesture.active) logEvent("edit", payload); }
 export type RailDrag = { tool: Exclude<Tool, null>; x: number; y: number; pointerId: number };
-type Element = Surface | Body | Pulley | Rope | AppliedForce | Spring;
+type Element = Surface | Body | Pulley | Rope | AppliedForce | Spring | Tether;
 type SceneStore = {
   scene: Scene; mode: Mode; tool: Tool; selectionId: string | null;
   railDrag: RailDrag | null; setRailDrag: (drag: RailDrag | null) => void;
@@ -21,7 +21,7 @@ type SceneStore = {
   keptEpoch: number | null; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
   setMode: (mode: Mode) => void; setTool: (tool: Tool) => void; select: (id: string | null) => void;
   addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void; setFindings: (findings: Finding[]) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
-  loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring", element: Element) => void;
+  loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring" | "tether", element: Element) => void;
   update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
   applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void;
 };
@@ -63,13 +63,13 @@ export const useSceneStore = create<SceneStore>((set) => ({
   loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
   releaseFrame: () => set((state) => state.keptEpoch === null ? state : { keptEpoch: null }),
   add: (kind, element) => { set((state) => {
-    const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs";
+    const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs" | "tethers";
     const scene = { ...state.scene, [key]: [...state.scene[key], element] } as Scene;
     return { ...sceneChange(state, scene), selectionId: element.id, tool: null };
   }); logEdit({ action: "add", elementType: kind }); },
   update: (id, patch) => {
     const before = useSceneStore.getState().scene;
-    const keys = ["surfaces", "bodies", "pulleys", "ropes", "appliedForces", "springs"] as const;
+    const keys = ["surfaces", "bodies", "pulleys", "ropes", "appliedForces", "springs", "tethers"] as const;
     const key = keys.find((key) => before[key].some((element) => element.id === id));
     const element = key && before[key].find((element) => element.id === id);
     if (!key || !element || Object.entries(patch).every(([key, value]) => (element as Record<string, unknown>)[key] === value)) return;
@@ -84,7 +84,7 @@ export const useSceneStore = create<SceneStore>((set) => ({
     logEdit({ action: "update", elementType: key === "bodies" ? "body" : key === "appliedForces" ? "appliedForce" : key.slice(0, -1) });
   },
   setGravity: (gravity) => { if (useSceneStore.getState().scene.g === gravity) return; set((state) => sceneChange(state, { ...state.scene, g: gravity })); logEdit({ action: "update", elementType: "gravity" }); },
-  remove: (id) => { const before = useSceneStore.getState().scene; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : before.springs.some((item) => item.id === id) ? "spring" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces, ...before.springs].some((item) => item.id === id)) return; set((state) => {
+  remove: (id) => { const before = useSceneStore.getState().scene; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : before.springs.some((item) => item.id === id) ? "spring" : before.tethers.some((item) => item.id === id) ? "tether" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces, ...before.springs, ...before.tethers].some((item) => item.id === id)) return; set((state) => {
     const scene = structuredClone(state.scene);
     // A block on top of one that leaves (or whose surface leaves) stays where it is, in the air.
     const unstack = (baseIds: Set<string>) => { for (const top of scene.bodies.filter((item) => item.onBodyId && baseIds.has(item.onBodyId))) { const pose = bodyPose(scene, top); top.onBodyId = null; top.x = pose.x; top.y = pose.y; } };
@@ -93,14 +93,15 @@ export const useSceneStore = create<SceneStore>((set) => ({
       scene.ropes = scene.ropes.filter((rope) => rope.fromBodyId !== id && rope.toBodyId !== id);
       scene.appliedForces = scene.appliedForces.filter((force) => force.bodyId !== id);
       scene.springs = scene.springs.filter((spring) => spring.bodyId !== id);
+      scene.tethers = scene.tethers.filter((tether) => tether.bodyId !== id);
       scene.bodies = scene.bodies.filter((body) => body.id !== id);
     } else if (scene.surfaces.some((surface) => surface.id === id)) {
       unstack(new Set(scene.bodies.filter((item) => item.surfaceId === id).map((item) => item.id)));
-      for (const body of scene.bodies.filter((item) => item.surfaceId === id)) { const pose = bodyPose(scene, body); body.surfaceId = null; body.x = pose.x; body.y = pose.y; scene.springs = scene.springs.filter((spring) => spring.bodyId !== body.id); }
+      for (const body of scene.bodies.filter((item) => item.surfaceId === id)) { const pose = bodyPose(scene, body); body.surfaceId = null; body.x = pose.x; body.y = pose.y; scene.springs = scene.springs.filter((spring) => spring.bodyId !== body.id); scene.tethers = scene.tethers.filter((tether) => tether.bodyId !== body.id); }
       scene.surfaces = scene.surfaces.filter((surface) => surface.id !== id);
     } else if (scene.pulleys.some((pulley) => pulley.id === id)) {
       scene.ropes = scene.ropes.filter((rope) => rope.pulleyId !== id); scene.pulleys = scene.pulleys.filter((item) => item.id !== id);
-    } else { scene.ropes = scene.ropes.filter((item) => item.id !== id); scene.appliedForces = scene.appliedForces.filter((item) => item.id !== id); scene.springs = scene.springs.filter((item) => item.id !== id); }
+    } else { scene.ropes = scene.ropes.filter((item) => item.id !== id); scene.appliedForces = scene.appliedForces.filter((item) => item.id !== id); scene.springs = scene.springs.filter((item) => item.id !== id); scene.tethers = scene.tethers.filter((item) => item.id !== id); }
     return { ...sceneChange(state, scene), selectionId: state.selectionId === id ? null : state.selectionId };
   }); logEdit({ action: "remove", elementType }); },
 }));

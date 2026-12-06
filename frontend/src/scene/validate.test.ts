@@ -11,7 +11,7 @@ const clean: Scene = {
   pulleys: [],
   ropes: [],
   appliedForces: [],
-  springs: [],
+  springs: [], tethers: [],
 };
 
 const twoBodies: Scene = {

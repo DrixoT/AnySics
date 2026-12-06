@@ -21,7 +21,7 @@ export function DescribeNotes({ scene }: { scene: Scene }) {
   const history = useHistory((store) => store.build);
   const notes = visibleNotes(state, scene, sceneEpoch, history);
   if (!notes.length) return null;
-  const known = new Set([scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs].flatMap((group) => group.map(({ id }) => id)));
+  const known = new Set([scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers].flatMap((group) => group.map(({ id }) => id)));
   return <section aria-label="What the AI assumed" className="animate-ui-state absolute top-4 right-4 z-30 max-h-[45%] w-[320px] overflow-y-auto rounded-[8px] border border-hairline bg-panel py-1 pr-10 pl-1 shadow-sm" data-state="open">
     <button type="button" aria-label="Close the notes" title="Close" onClick={() => state.dismissNotes()} className="absolute top-1 right-1 inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-muted transition-colors hover:bg-ink/5 hover:text-ink"><X size={16} /></button>
     <ul className="flex flex-col">

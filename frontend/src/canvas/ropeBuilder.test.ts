@@ -10,7 +10,8 @@ describe("rope pick reducer", () => {
   it("ties two blocks straight when the second pick is a block", () => {
     const picks = [{ kind: "body" as const, id: "a" }];
     expect(nextRopePicks(picks, { kind: "body", id: "b" })).toMatchObject({ picks: [], rope: { fromBodyId: "a", pulleyId: null, toBodyId: "b" } });
-    expect(nextRopePicks(picks, { kind: "body", id: "a" })).toMatchObject({ picks, issue: { code: "rope_same_body", elementId: "a" } });
+    // The same block twice ties it to a post.
+    expect(nextRopePicks(picks, { kind: "body", id: "a" })).toEqual({ picks: [], tie: "a" });
   });
   it("requires the third pick to be a different body", () => {
     const picks = [{ kind: "body" as const, id: "a" }, { kind: "pulley" as const, id: "p" }];

@@ -105,7 +105,7 @@ describe("build drag geometry", () => {
 
 describe("walls", () => {
   const wall = (angleDeg: number, pushDeg: number): Scene => ({
-    version: 2, g: 9.8, pulleys: [], ropes: [], springs: [],
+    version: 2, g: 9.8, pulleys: [], ropes: [], springs: [], tethers: [],
     surfaces: [{ id: "s1", x: 400, y: angleDeg > 0 ? 480 : 160, length: 320, angleDeg, muS: .5, muK: .4 }],
     bodies: [{ id: "b1", label: "A", mass: 2, surfaceId: "s1", s: .5, x: 0, y: 0 }],
     appliedForces: [{ id: "f1", bodyId: "b1", magnitude: 45, angleDeg: pushDeg }],

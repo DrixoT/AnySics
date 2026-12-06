@@ -465,3 +465,49 @@ test("a pulley given a mass turns with the rope, so the rope pulls each side dif
   await expect(heavy).toHaveCount(0);
   await expect(page.locator('#stage-host .canvas-element-button[aria-label="Pulley"]')).toHaveCount(1);
 });
+
+test("a block clicked twice with the rope tool is tied to a post: it holds what friction cannot, and goes slack when pushed toward it", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  // Preset 1: a 2 kg block on a table (μs 0.5), pushed right with 15 N.
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 1", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Rope", exact: true }).click();
+  const block = page.locator('#stage-host .canvas-element-button[aria-label="Block A"]');
+  await block.focus();
+  await page.keyboard.press("Enter");
+  await block.focus();
+  await page.keyboard.press("Enter");
+  // Tied to the post at the nearer end, the left; selected, its cluster offers the other end as a glyph.
+  const tether = page.locator('#stage-host .canvas-element-button[aria-label="Rope, tied to a post"]');
+  await expect(tether).toHaveCount(1);
+  const left = page.getByRole("radio", { name: "Post at the left" }), right = page.getByRole("radio", { name: "Post at the right" });
+  await expect(left).toBeChecked();
+  await assertTextCensus(page);
+
+  // Analyze: friction holds its 9.8 N, and the rope takes the other 5.2 N, so the block stays put.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+0\s+m\/s²\s+T\s+5\.2\s+N/);
+
+  // Build: tied at the right instead, the push drives the block toward the post, the rope goes slack, and it slides.
+  await page.getByRole("radio", { name: "Build" }).click();
+  await tether.focus();
+  await right.click();
+  await expect(right).toBeChecked();
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+3\.58\s+m\/s²/);
+
+  // Build: one undo ties it at the left again, and one more takes the rope away.
+  await page.getByRole("radio", { name: "Build" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await tether.focus();
+  await expect(left).toBeChecked();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(tether).toHaveCount(0);
+});

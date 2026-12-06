@@ -17,7 +17,7 @@ const atwood: Scene = {
     { id: "b2", label: "B", mass: 3, surfaceId: null, s: 0, x: 632, y: 340 },
   ],
   pulleys: [{ id: "p1", x: 600, y: 160, mass: 2 }],
-  ropes: [{ id: "r1", fromBodyId: "b1", toBodyId: "b2", pulleyId: "p1" }], appliedForces: [], springs: [],
+  ropes: [{ id: "r1", fromBodyId: "b1", toBodyId: "b2", pulleyId: "p1" }], appliedForces: [], springs: [], tethers: [],
 };
 const a = 9.8 / 6;
 /** The solver's answer: the rope pulls the falling side harder, by M·a/2. */

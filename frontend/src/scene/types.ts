@@ -7,6 +7,7 @@ export type Scene = {
   ropes: Rope[];
   appliedForces: AppliedForce[];
   springs: Spring[];
+  tethers: Tether[];
 };
 
 export type Surface = {
@@ -88,6 +89,24 @@ export type Spring = {
   k: number;
   rest: number;
   hookY?: number | null;
+};
+
+/**
+ * A rope from a block to a fixed post: at one end of its block's surface (`end` 0 is the surface start, 1 its far end),
+ * running along the surface to the block's near face, or (`end` "hook") from a ceiling hook at height `hookY` straight
+ * down to a hanging block. It only pulls: tied snug, it takes what friction cannot hold, and it goes slack when its
+ * block moves toward the post.
+ */
+export type Tether = {
+  id: string;
+  bodyId: string;
+  end: 0 | 1 | "hook";
+  hookY?: number | null;
+  /**
+   * Analyze's moving copy only, never stored or sent: the rope's length (world units) when the scene was let go, so it
+   * sags once its block comes closer to the post.
+   */
+  length?: number;
 };
 
 export type ValidationIssue = {

@@ -202,9 +202,9 @@ class _Placer:
         for body in self.scene.bodies:
             if body.surfaceId is None and body.onBodyId is None:
                 body.x, body.y = float(body.x) + dx, float(body.y) + dy
-        for spring in self.scene.springs:
-            if spring.end == "hook" and spring.hookY is not None:
-                spring.hookY = float(spring.hookY) + dy
+        for hung in (*self.scene.springs, *self.scene.tethers):
+            if hung.end == "hook" and hung.hookY is not None:
+                hung.hookY = float(hung.hookY) + dy
 
     # Surfaces -------------------------------------------------------------------------------------------------------
 
@@ -350,7 +350,7 @@ class _Placer:
     def place_in_air(self) -> None:
         old_bodies = {body.id: body for body in self.old.bodies}
         old_pulleys = {pulley.id: pulley for pulley in self.old.pulleys}
-        old_springs = {spring.id: spring for spring in self.old.springs}
+        old_hooks = {hung.id: hung for hung in (*self.old.springs, *self.old.tethers)}
         pulleys = {pulley.id: pulley for pulley in self.scene.pulleys}
         for body in self.scene.bodies:
             if body.surfaceId is not None or body.onBodyId is not None:
@@ -370,11 +370,11 @@ class _Placer:
                 body.y = max(y, float(pulley.y) + radius + HANG_CLEAR + HALF)
             elif drawn:
                 body.x, body.y = drawn[0]
-            for spring in self.scene.springs:
-                before = old_springs.get(spring.id)
-                if spring.bodyId == body.id and spring.end == "hook" and before is not None and before.hookY is not None:
-                    # The hook stays as far above the block as the spring's stretch puts it.
-                    spring.hookY = float(body.y) - (float(old.y) - float(before.hookY))
+            for hung in (*self.scene.springs, *self.scene.tethers):
+                before = old_hooks.get(hung.id)
+                if hung.bodyId == body.id and hung.end == "hook" and before is not None and before.hookY is not None:
+                    # The hook stays as far above the block as before: a spring keeps its stretch, a rope its length.
+                    hung.hookY = float(body.y) - (float(old.y) - float(before.hookY))
 
     def run(self) -> Scene:
         self.move(*self.offset())
@@ -394,9 +394,9 @@ def _rounded(scene: Scene) -> Scene:
         pulley.x, pulley.y = round(float(pulley.x), 2), round(float(pulley.y), 2)
     for body in scene.bodies:
         body.x, body.y, body.s = round(float(body.x), 2), round(float(body.y), 2), round(float(body.s), 9)
-    for spring in scene.springs:
-        if spring.hookY is not None:
-            spring.hookY = round(float(spring.hookY), 2)
+    for hung in (*scene.springs, *scene.tethers):
+        if hung.hookY is not None:
+            hung.hookY = round(float(hung.hookY), 2)
     return scene
 
 
@@ -406,7 +406,7 @@ def _sound(scene: Scene, before: Scene) -> bool:
     numbers = [value for surface in scene.surfaces for value in (surface.x, surface.y, surface.length)]
     numbers += [value for body in scene.bodies for value in (body.x, body.y, body.s)]
     numbers += [value for pulley in scene.pulleys for value in (pulley.x, pulley.y)]
-    numbers += [spring.hookY for spring in scene.springs if spring.hookY is not None]
+    numbers += [hung.hookY for hung in (*scene.springs, *scene.tethers) if hung.hookY is not None]
     if not all(isfinite(float(value)) and abs(float(value)) < 1e6 for value in numbers):
         return False
     if any(not 0 <= float(body.s) <= 1 for body in scene.bodies if body.surfaceId is not None):

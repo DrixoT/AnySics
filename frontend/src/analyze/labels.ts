@@ -1,5 +1,5 @@
-import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, isWall, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Rope, Scene, Spring, Surface } from "../scene/types";
+import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, isWall, postMark, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal, tetherGeometry, tetherPoints } from "../scene/geometry";
+import type { Body, Rope, Scene, Spring, Surface, Tether } from "../scene/types";
 import type { Analysis } from "./api";
 import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
 import { overlaps } from "./beats";
@@ -79,6 +79,15 @@ export function springBox(scene: Scene, spring: Spring): LabelRect | null {
   const layout = springGeometry(scene, spring);
   if (!layout) return null;
   const points = [...springPoints(layout), layout.base.x, layout.base.y, layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE];
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** A rope to a post as drawn in Analyze, its post (or hook bar) and the rope, sagging or not, as one box. */
+export function tetherBox(scene: Scene, tether: Tether): LabelRect | null {
+  const layout = tetherGeometry(scene, tether);
+  if (!layout) return null;
+  const mark = postMark(layout), points = [...tetherPoints(layout, tether.length), mark.start.x, mark.start.y, mark.end.x, mark.end.y];
   const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
@@ -225,6 +234,14 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
     const path = ropePath(scene, rope);
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
   }
+  // A rope to a post as drawn (sagging once its block comes closer), and its post or hook bar.
+  for (const tether of scene.tethers) {
+    const layout = tetherGeometry(scene, tether);
+    if (!layout) continue;
+    const rope = tetherPoints(layout, tether.length), mark = postMark(layout);
+    for (let index = 0; index + 3 < rope.length; index += 2) segments.push({ x1: rope[index], y1: rope[index + 1], x2: rope[index + 2], y2: rope[index + 3] });
+    segments.push(segment(mark.start, mark.end));
+  }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
   // A spring's natural-length tick and its x dimension: the line, its end ticks and its extensions.
   for (const layout of scene.springs.flatMap((spring) => springGeometry(scene, spring) ?? [])) {
@@ -331,10 +348,11 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   }
 
   // Every tension arrow reads T; each rope's value T = … N shows once, on its first hanging block's arrow, else by the rope.
-  // A rope over a turning pulley with mass pulls its two sides differently, so each side's value goes on its own block's arrow.
+  // A rope over a turning pulley with mass pulls its two sides differently, so each side's value goes on its own block's
+  // arrow, and a rope to a post's goes on its block's arrow (first, so a lone rope's value never takes that arrow).
   const segments = aiForceSegments(scene, answer, scale), valued = new Map<(typeof segments)[number], number>(), told = new Set<string>();
   const pulls = ropeTensions(scene, answer);
-  for (const { rope, tension, bodyId } of pulls) {
+  for (const { rope, tension, bodyId } of [...tetherTensions(scene, answer), ...pulls]) {
     const segment = bodyId
       ? segments.find((item) => item.force.type === "tension" && item.body.id === bodyId && item.force.exertedBy === rope.id && !valued.has(item))
       : segments.find((item) => item.force.type === "tension" && item.body.surfaceId === null && !valued.has(item) && (item.force.exertedBy === rope.id || scene.ropes.length === 1));
@@ -373,6 +391,14 @@ export function ropeTensions(scene: Scene, answer: Analysis): { rope: Rope; tens
     if (sides.length === 2 && Math.abs(sides[0].magnitude - sides[1].magnitude) >= 0.05) return sides.map((force) => ({ rope, tension: force.magnitude, bodyId: force.bodyId }));
     const tension = sides[0] ? sides[0].magnitude : scene.ropes.length === 1 ? answer.tension ?? 0 : 0;
     return tension > 0 ? [{ rope, tension }] : [];
+  });
+}
+
+/** Each rope to a post that pulls: its pull, from its tension arrow on its block. */
+export function tetherTensions(scene: Scene, answer: Analysis): { rope: Tether; tension: number; bodyId: string }[] {
+  return scene.tethers.flatMap((tether) => {
+    const pull = answer.forces.find((force) => force.type === "tension" && force.exertedBy === tether.id && force.bodyId === tether.bodyId && force.magnitude > 0);
+    return pull ? [{ rope: tether, tension: pull.magnitude, bodyId: tether.bodyId }] : [];
   });
 }
 

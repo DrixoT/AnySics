@@ -79,6 +79,16 @@ class Spring(SchemaModel):
     hookY: Number | None = None
 
 
+class Tether(SchemaModel):
+    """A rope from a block to a fixed post: it only pulls, and goes slack when its block moves toward the post."""
+    id: StrictStr
+    bodyId: StrictStr
+    # 0 or 1: a post at that end of the block's surface, the rope running along the surface to the block's near face.
+    # "hook": a hook straight above a hanging block, at height hookY, the rope running down to the block's top.
+    end: Literal[0, 1, "hook"]
+    hookY: Number | None = None
+
+
 class Scene(SchemaModel):
     version: Literal[1, 2] = 2
     g: Number = 9.8
@@ -88,6 +98,7 @@ class Scene(SchemaModel):
     ropes: list[Rope]
     appliedForces: list[AppliedForce]
     springs: list[Spring] = []
+    tethers: list[Tether] = []
 
 
 class ValidationIssue(SchemaModel):
@@ -180,6 +191,9 @@ MESSAGES = {
     "spring_hook": "Hang the spring from a hook above its block.",
     "spring_k": "Give the spring a stiffness above zero.",
     "spring_round": "Attach the spring to a block, not to a ball, cylinder or ring.",
+    "tether_unknown_ref": "Tie the rope from a block on a surface to a post at one of its ends, or from a hanging block to a hook above it.",
+    "tether_hook": "Tie the rope to a hook above its block.",
+    "tether_one": "Tie a block to one post at most.",
 }
 
 
@@ -281,6 +295,21 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         ropes_over[pulley.id] = ropes_over.get(pulley.id, 0) + 1
         if ends[0].surfaceId is not None and ends[0].surfaceId == ends[1].surfaceId:
             issues.append(_issue("rope_same_surface", rope.id))
+
+    tied: set[str] = set()
+    for tether in scene.tethers:
+        body = bodies.get(tether.bodyId)
+        airborne = body is not None and body.surfaceId is None and body.onBodyId is None
+        if body is None or (tether.end == "hook") != airborne or (tether.end != "hook" and body.surfaceId not in surfaces):
+            issues.append(_issue("tether_unknown_ref", tether.id))
+            continue
+        if body.id in tied:
+            issues.append(_issue("tether_one", tether.id))
+            continue
+        tied.add(body.id)
+        ropes_on[body.id] = ropes_on.get(body.id, 0) + 1
+        if tether.end == "hook" and (tether.hookY is None or float(tether.hookY) >= float(body.y) - BODY_SIZE / 2):
+            issues.append(_issue("tether_hook", tether.id))
 
     for body in scene.bodies:
         count = ropes_on.get(body.id, 0)

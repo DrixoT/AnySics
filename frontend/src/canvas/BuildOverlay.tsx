@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, bodyName, elementBounds, isHeavy, signed, springDimension, pulleyRadius, ropeDrawingPath, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, bodyName, elementBounds, isHeavy, postMark, signed, springDimension, pulleyRadius, ropeDrawingPath, ropePath, springGeometry, surfaceEnd, surfaceNormal, tetherGeometry } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { Feedback } from "./Feedback";
 import { Scrubber, type Kind } from "./Scrubber";
 import { RegimeStrip } from "./RegimeStrip";
 import { ShapePicker } from "./ShapePicker";
+import { TetherEndPicker } from "./TetherEndPicker";
 import { shapeable } from "./placement";
 import { stripRange } from "./regimeSweep";
 import type { StageTransform } from "./camera";
@@ -36,7 +37,7 @@ function ropePoints(scene: Scene, rope: Scene["ropes"][number]): Point[] {
   return [drawn.start, ...arc, drawn.end];
 }
 
-/** The ropes, surfaces, spring dimensions, pulleys and blocks (screen px) that what Build places beside an element must clear. */
+/** The ropes (and ropes to a post), surfaces, spring dimensions, pulleys and blocks (screen px) that what Build places beside an element must clear. */
 function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point, except?: string): { segments: Segment[]; rects: LabelRect[] } {
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
   const box = (id: string) => { const b = elementBounds(scene, id)!, min = toScreen(b.minX, b.minY), max = toScreen(b.maxX, b.maxY); return { x: min.x, y: min.y, width: max.x - min.x, height: max.y - min.y }; };
@@ -45,6 +46,7 @@ function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point,
     segments: [
       ...scene.ropes.flatMap((rope) => { const points = ropePoints(scene, rope); return points.slice(1).map((point, i) => segment(points[i], point)); }),
       ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
+      ...scene.tethers.flatMap((tether) => { const layout = tetherGeometry(scene, tether); if (!layout) return []; const mark = postMark(layout); return [segment(layout.post, layout.face), segment(mark.start, mark.end)]; }),
       // A spring's x dimension line.
       ...dimensions.map((dim) => segment(dim.from, dim.to)),
     ],
@@ -58,8 +60,9 @@ function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point,
  */
 export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
   if (scene.pulleys.some(({ id }) => id === elementId)) return sceneObstacles(scene, toScreen);
-  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
-  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
+  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by; so
+  // does a rope to a post's.
+  const bodyId = [...scene.springs, ...scene.tethers].find(({ id }) => id === elementId)?.bodyId ?? elementId;
   const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
   if (!body || !surface) return undefined;
   return { normal: surfaceNormal(surface), ...sceneObstacles(scene, toScreen) };
@@ -118,7 +121,9 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
   // A body that may roll gets its shape picker under its values.
   const selectedBody = scene.bodies.find(({ id }) => id === selectionId), shaped = selectedBody && shapeable(scene, selectedBody) ? selectedBody : undefined;
-  const rows = chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0);
+  // A rope to a post on a surface gets the end it is tied at.
+  const tether = scene.tethers.find(({ id }) => id === selectionId), tiedEnd = tether && tether.end !== "hook" ? tether : undefined;
+  const rows = chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0) + (tiedEnd ? 1 : 0);
   const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, rows, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
   const clusterRect = mode === "build" && cluster ? { x: cluster.left, y: cluster.top, width: cluster.width, height: cluster.flexDirection === "row" ? 44 : rows * 48 - 4 } : undefined;
   return <>
@@ -130,6 +135,7 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       {/* One strip under the values, describing the one last hovered or focused, so no chip moves under the pointer. */}
       {(() => { const chip = chips.find((item) => item.kind === stripKind); return chip && selectionId && <RegimeStrip key={`${selectionId}-${chip.kind}`} scene={scene} elementId={selectionId} kind={chip.kind} value={chip.value} />; })()}
       {shaped && <ShapePicker body={shaped} />}
+      {tiedEnd && <TetherEndPicker scene={scene} tether={tiedEnd} />}
       <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Delete" className="build-delete shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" onClick={(event) => { const canvas = event.currentTarget.closest<HTMLElement>('[aria-label="Canvas"]'); if (selectionId) useSceneStore.getState().remove(selectionId); canvas?.focus({ preventScroll: true }); }}><Trash size={20} /></Button></TooltipTrigger><TooltipContent>Delete</TooltipContent></Tooltip>
     </div>}
     {scene.pulleys.filter((item) => item.id === selectionId || item.id === hoverId).map((pulley) => {
@@ -140,6 +146,12 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       // The middle point of the path (an x, so an even index into the flat list).
       const path = ropePath(scene, rope), index = 2 * Math.floor(path.length / 4), point = transform.worldToScreen(path[index] ?? 0, path[index + 1] ?? 0);
       return <span key={`ideal-${rope.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y }}>m 0 kg</span>;
+    })}
+    {scene.tethers.filter((item) => item.id === selectionId || item.id === hoverId).map((tether) => {
+      // Massless, as a rope is: just clear of the rope on the side away from the surface (beside a hook's rope).
+      const layout = tetherGeometry(scene, tether); if (!layout) return null;
+      const lift = 8, point = transform.worldToScreen((layout.post.x + layout.face.x) / 2 + layout.normal.x * lift, (layout.post.y + layout.face.y) / 2 + layout.normal.y * lift);
+      return <span key={`ideal-${tether.id}`} title="Massless" aria-label="Massless" className={idealizationChip} style={{ left: point.x, top: point.y, transform: layout.hook ? "translate(-100%, -50%)" : "translate(-50%, -100%)" }}>m 0 kg</span>;
     })}
     {scene.springs.filter((item) => item.id === selectionId || item.id === hoverId).map((spring) => {
       // Just clear of the coil on the side away from the surface, as the rope's chip clears the rope.
@@ -179,6 +191,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
     ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed(1)} kg` : "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
     ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
+    ...scene.tethers.map((item) => ({ id: item.id, label: item.end === "hook" ? "Rope, tied to a hook" : "Rope, tied to a post" })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
   ] as { id: string; label: string; describedBy?: string }[];

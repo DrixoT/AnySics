@@ -13,7 +13,7 @@ import { PlayForcesAction } from "./PlayForcesAction";
 import { usePlayForces } from "./playForces";
 import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
-import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, isRound, ropePath, springGeometry, springPoints, surfaceEnd } from "../scene/geometry";
+import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, isRound, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
@@ -66,6 +66,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
   const surface = agentForceId && scene.surfaces.find(({ id }) => id === highlightedAgent);
   const ropes = agentForceId ? scene.ropes.filter(({ id }) => id === highlightedAgent) : [];
   const springs = agentForceId ? scene.springs.flatMap((spring) => { const layout = spring.id === highlightedAgent && springGeometry(scene, spring); return layout ? [{ id: spring.id, points: springPoints(layout) }] : []; }) : [];
+  const tethers = agentForceId ? scene.tethers.flatMap((tether) => { const layout = tether.id === highlightedAgent && tetherGeometry(scene, tether); return layout ? [{ id: tether.id, points: tetherPoints(layout) }] : []; }) : [];
   const flag = feedbackFlags(findings).find(({ key }) => key === feedbackFindingId);
   const overlayBody = flag && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
   const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
@@ -74,6 +75,7 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
     {surface && <Line points={[surface.x, surface.y, ...Object.values(surfaceEnd(surface))]} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />}
     {ropes.map((rope) => <Line key={rope.id} points={ropePath(scene, rope)} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />)}
     {springs.map((spring) => <Line key={spring.id} points={spring.points} stroke={tokens.accent} strokeWidth={6 / transform.scale} lineJoin="round" opacity={.72} listening={false} />)}
+    {tethers.map((tether) => <Line key={tether.id} points={tether.points} stroke={tokens.accent} strokeWidth={6 / transform.scale} lineCap="round" opacity={.72} listening={false} />)}
     {forces.map((item) => {
       const layout = forceLayout(scene, item, transform);
       if (!layout) return null;
@@ -188,6 +190,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const choices = [
         ...(surface ? [{ key: surface.id, label: "Surface", icon: <SurfaceGlyph className="h-6 w-6" /> }] : []),
         ...ropes.map((rope) => ({ key: rope.id, label: "Rope", icon: <RopeGlyph className="h-6 w-6" /> })),
+        ...scene.tethers.filter((tether) => tether.bodyId === body.id).map((tether) => ({ key: tether.id, label: tether.end === "hook" ? "Rope to the hook" : "Rope to the post", icon: <RopeGlyph className="h-6 w-6" /> })),
         ...scene.springs.filter((spring) => spring.bodyId === body.id).map((spring) => ({ key: spring.id, label: "Spring", icon: <SpringGlyph className="h-6 w-6" /> })),
         ...blocksTouching(scene, body).map((other) => ({ key: other.id, label: `${bodyName(other)} ${other.label}`, icon: <LetteredBlock body={other} size="h-6 w-6" text="text-[10px]" /> })),
         { key: "hand", label: "Hand", icon: <HandGrabbing size={24} weight="regular" /> },
@@ -203,7 +206,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     {studentForces.map((force) => {
       const layout = forceLayout(scene, force, transform);
       if (!layout) return null;
-      const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
+      const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy) ?? scene.tethers.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
       const radius = length * transform.scale / 2 + 8;
       return <span key={`exercise-ui-${force.id}`}>
         {force.exertedBy && !correct.some(({ id }) => id === force.id) && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}

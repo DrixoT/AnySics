@@ -271,3 +271,35 @@ def test_marks_and_words_tell_a_cylinder_or_a_ring_from_a_ball(marks, caption, s
     sketch, scene = scene_of(strokes, caption)
     assert [(block.label, block.shape) for block in sketch.blocks] == [("A", shape)]
     assert scene.bodies[0].shape == shape
+
+
+def test_a_line_from_a_block_to_the_top_of_its_incline_is_a_rope_tied_there():
+    foot, top = incline()
+    block = on_line(foot, top, 0.5)
+    sketch, scene = scene_of([line(foot, top), box(*block, tilt=-30), line(on_line(foot, top, 0.58), top)], "2 kg")
+    assert [(t.block, t.anchor) for t in sketch.tethers] == [("A", "top")]
+    assert sketch.pushes == []
+    assert [(t.bodyId, t.end) for t in scene.tethers] == [("b1", 1)]
+    result = solve(scene)
+    assert result.regime == "static" and result.tension == pytest.approx(9.8, abs=0.01)
+    assert any(place.of == "t1" for place in sketch.drawn)
+
+
+def test_a_line_from_a_block_to_the_left_end_of_a_table_ties_it_there_and_an_arrow_still_pushes():
+    strokes = [line((100, 300), (500, 300)), box(300, 274), line((274, 290), (100, 300)), arrow((326, 274), (420, 274))]
+    sketch, scene = scene_of(strokes, "4 kg pushed with 10 N")
+    assert [(t.block, t.anchor) for t in sketch.tethers] == [("A", "left")]
+    assert [(p.block, p.angleDeg) for p in sketch.pushes] == [("A", 0)]
+    assert solve(scene).tension == pytest.approx(10, abs=0.01)
+
+
+def test_a_line_up_from_a_hanging_block_to_a_ceiling_line_ties_it_to_the_ceiling():
+    strokes = [line((200, 60), (400, 60)), box(300, 225), line((300, 200), (300, 62))]
+    sketch, scene = scene_of(strokes, "3 kg")
+    assert [(t.block, t.anchor) for t in sketch.tethers] == [("A", "ceiling")]
+    assert sketch.surfaces == [] and sketch.pushes == []
+    assert not any("falls freely" in note.text for note in sketch.notes)
+    assert solve(scene).tension == pytest.approx(3 * 9.8, abs=0.01)
+    # Without a ceiling, a line up from a block in the air is still a push.
+    sketch, _ = scene_of([box(300, 225), arrow((300, 200), (300, 100))], "3 kg pushed up with 40 N")
+    assert sketch.tethers == [] and [p.angleDeg for p in sketch.pushes] == [90]

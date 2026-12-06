@@ -5,19 +5,20 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { AppliedForce, Body, Pulley, Scene } from "../scene/types";
 import { beginGesture, cancelGesture, endGesture } from "../scene/history";
-import { bodyPose, inAir, nearestSurface, pulleyRadius, sceneBounds, snapTarget, springClamp, springGeometry, stackTarget, touchSnap } from "../scene/geometry";
+import { bodyPose, inAir, nearestSurface, pulleyRadius, sceneBounds, snapTarget, postClamp, springGeometry, stackTarget, tetherGeometry, touchSnap } from "../scene/geometry";
 import { issue as makeIssue, validate } from "../scene/validate";
 import { scrubberSpecs } from "./Scrubber";
 import { nudgeSelection } from "./keyboard";
 import { airAngle, canPush, canSpring, createPlacement, createSpring, toolIssue } from "./placement";
 import { buildRope, nextRopePicks, repositionHangingBodies, type RopePick } from "./ropeBuilder";
+import { createTether, tetherIssue } from "./tether";
 import type { StageTransform } from "./camera";
 import { newId } from "../scene/id";
 
 type Issue = { code: string; message: string; elementId?: string };
 
 const id = newId;
-function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces, ...scene.springs].map(({ id: elementId }) => elementId); }
+function SceneIds(scene: Scene) { return [...scene.surfaces, ...scene.bodies, ...scene.pulleys, ...scene.ropes, ...scene.appliedForces, ...scene.springs, ...scene.tethers].map(({ id: elementId }) => elementId); }
 function poseCenter(scene: Scene, elementId: string | null) {
   const body = scene.bodies.find((item) => item.id === elementId); if (body) return bodyPose(scene, body);
   const surface = scene.surfaces.find((item) => item.id === elementId); if (surface) return { x: surface.x + 80, y: surface.y - 40 };
@@ -25,6 +26,7 @@ function poseCenter(scene: Scene, elementId: string | null) {
   const force = scene.appliedForces.find((item) => item.id === elementId); if (force) { const body = scene.bodies.find((item) => item.id === force.bodyId); if (body) return bodyPose(scene, body); }
   const rope = scene.ropes.find((item) => item.id === elementId); if (rope) { const pulley = scene.pulleys.find((item) => item.id === rope.pulleyId); if (pulley) return { x: pulley.x + pulleyRadius(scene, pulley), y: pulley.y }; }
   const spring = scene.springs.find((item) => item.id === elementId), layout = spring && springGeometry(scene, spring); if (layout) return { x: (layout.post.x + layout.face.x) / 2, y: (layout.post.y + layout.face.y) / 2 };
+  const tether = scene.tethers.find((item) => item.id === elementId), tied = tether && tetherGeometry(scene, tether); if (tied) return { x: (tied.post.x + tied.face.x) / 2, y: (tied.post.y + tied.face.y) / 2 };
   const bounds = sceneBounds(scene);
   return { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY };
 }
@@ -66,6 +68,12 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const result = nextRopePicks(ropePicks, picked);
     setRopePicks(result.picks);
     if (result.issue) { setLiveIssue(result.issue); return; }
+    if (result.tie) {
+      // The same block twice: a rope from it to a post at its surface's end, or to a hook above it.
+      const store = useSceneStore.getState(), body = store.scene.bodies.find(({ id }) => id === result.tie), tether = body && createTether(store.scene, body);
+      if (!tether) { setLiveIssue(body ? tetherIssue(store.scene, body) : makeIssue("tether_unknown_ref")); return; }
+      store.add("tether", tether); setLiveIssue(null); return;
+    }
     if (result.rope) {
       const checked = buildRope(scene, result.rope);
       if (checked.issue) { setLiveIssue(checked.issue); return; }
@@ -174,7 +182,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const surface = store.scene.surfaces.find((surface) => surface.id === body.surfaceId);
     const snap = surface && nearestSurface({ ...store.scene, surfaces: [surface] }, { x, y });
     // A block lifted off the block under it travels free until it is dropped.
-    store.update(body.id, snap ? { s: springClamp(store.scene, body, snap.s) } : current(body.id)?.onBodyId ? { onBodyId: null, x, y } : { x, y });
+    store.update(body.id, snap ? { s: postClamp(store.scene, body, snap.s) } : current(body.id)?.onBodyId ? { onBodyId: null, x, y } : { x, y });
   };
   const current = (bodyId: string) => useSceneStore.getState().scene.bodies.find((item) => item.id === bodyId);
   const finishBodyDrag = (body: Body, x: number, y: number) => {
@@ -182,10 +190,10 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
     const store = useSceneStore.getState(), now = current(body.id) ?? body;
     if (now.surfaceId) {
       // Dropped beside a block on its surface: it settles touching it.
-      store.update(body.id, { s: springClamp(store.scene, now, touchSnap(store.scene, now.surfaceId, now.s, body.id)) });
+      store.update(body.id, { s: postClamp(store.scene, now, touchSnap(store.scene, now.surfaceId, now.s, body.id)) });
     } else {
       // A block on a rope or a spring stays off other blocks' tops (a stacked block holds neither).
-      const held = store.scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || store.scene.springs.some((spring) => spring.bodyId === body.id);
+      const held = store.scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || [...store.scene.springs, ...store.scene.tethers].some((item) => item.bodyId === body.id);
       const stack = held ? null : stackTarget(store.scene, { x, y }, body.id), snap = !stack && snapTarget(store.scene, { x, y });
       if (stack) store.update(body.id, { onBodyId: stack.baseId, s: 0, muS: now.muS ?? .4, muK: now.muK ?? .3 });
       else if (snap) store.update(body.id, { surfaceId: snap.surfaceId, s: touchSnap(store.scene, snap.surfaceId, snap.s, body.id) });

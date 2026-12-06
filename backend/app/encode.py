@@ -7,7 +7,7 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import cos, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_heavy, is_round, is_wall
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, Tether, friction_pair, is_heavy, is_round, is_wall
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
 
@@ -94,7 +94,35 @@ def _spring_relations(scene: Scene) -> list[str]:
 def _relations(scene: Scene) -> list[str]:
     """Plain statements of how the walls, ropes, touching or stacked blocks and any spring act on the blocks."""
     return _wall_relations(scene) + _round_relations(scene) + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] \
-        + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
+        + _tether_relations(scene) + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
+
+
+def _tether_post(scene: Scene, tether: Tether) -> str | None:
+    """Which way the post a rope is tied to lies from its block, in words; None when the rope fits no block."""
+    body = next((b for b in scene.bodies if b.id == tether.bodyId), None)
+    if body is None:
+        return None
+    if tether.end == "hook":
+        return "up"
+    surface = next((s for s in scene.surfaces if s.id == body.surfaceId), None)
+    return None if surface is None else _way(surface, 1 if tether.end == 1 else -1)
+
+
+def _tether_relations(scene: Scene) -> list[str]:
+    lines = []
+    for tether in scene.tethers:
+        post, block = _tether_post(scene, tether), tether.bodyId
+        if post is None:
+            continue
+        if tether.end == "hook":
+            lines.append(f"Rope {tether.id} ties {block} to a fixed hook straight above it: it can pull {block} up, never push, "
+                         f"and it goes slack if {block} moves up.")
+            continue
+        surface = next(b.surfaceId for b in scene.bodies if b.id == block)
+        lines.append(f"Rope {tether.id} ties {block} to a fixed post {post} from it, along {surface}: it can pull {block} {post}, "
+                     f"never push, and it goes slack if {block} moves {post}. It is tied snug, not stretched, so it pulls only "
+                     f"when friction alone cannot hold {block}, and then only what friction cannot hold.")
+    return lines
 
 
 def _round_relations(scene: Scene) -> list[str]:
@@ -152,7 +180,7 @@ def _contact_relations(scene: Scene) -> list[str]:
 
 
 def _air_relations(scene: Scene) -> list[str]:
-    held = {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs}
+    held = _held(scene)
     return [f"{body.id} is in the air with nothing holding it." for body in scene.bodies
             if body.surfaceId is None and body.onBodyId is None and body.id not in held]
 
@@ -214,7 +242,7 @@ def _over_pulley(scene: Scene, rope) -> list[str]:
 def physical_scene(scene: Scene) -> dict:
     """The scene in a y-up frame without pixel positions, plus the relations the diagram makes visible."""
     bodies = []
-    held = {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs}
+    held = _held(scene)
     for body in scene.bodies:
         entry: dict = {"id": body.id, "label": body.label, "massKg": float(body.mass)}
         if is_round(body):
@@ -243,8 +271,15 @@ def physical_scene(scene: Scene) -> dict:
             for f in scene.appliedForces
         ],
         "springs": _springs(scene),
+        "tethers": [{"id": t.id, "onBody": t.bodyId, "post": "a hook straight above the block" if t.end == "hook" else f"{_tether_post(scene, t)} from the block"}
+                    for t in scene.tethers if _tether_post(scene, t) is not None],
         "relations": _relations(scene),
     }
+
+
+def _held(scene: Scene) -> set[str]:
+    """Blocks a rope or a spring holds up, when they are in the air."""
+    return {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs} | {t.bodyId for t in scene.tethers}
 
 
 def _springs(scene: Scene) -> list[dict]:

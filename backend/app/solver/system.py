@@ -14,6 +14,11 @@ A pulley with mass is a uniform disc that the rope turns without slipping. Its r
 an inertia k·M (k = 1/2), and each side of the rope is a rope of its own from a block to the rim: the rim's speed is the
 rope's, and the two sides' tensions differ by k·M times the rim's acceleration. Each side can go slack on its own.
 
+A rope tied to a post (at an end of the block's surface, or a hook above a hanging block) is a rope whose far end never
+moves: while it is taut its block cannot move away from the post, and it goes slack when the block moves toward it. It
+is tied snug, not stretched, so it pulls only when friction alone cannot hold its block, and then only what friction
+cannot hold.
+
 Which of these happens is decided by cases, as an expert would: every combination of taut or slack ropes, touching or
 parting blocks, and holding or slipping friction is solved as a linear system, and the first combination whose answer
 is consistent (taut ropes pull, touching blocks push, held friction stays within μs·N, slipping blocks slip the way
@@ -23,7 +28,7 @@ accelerations found at release stay the same for the whole run (only a spring ch
 
 from dataclasses import dataclass, field
 from itertools import product
-from math import atan2, cos, degrees, hypot, radians, sin
+from math import atan2, copysign, cos, degrees, hypot, radians, sin
 
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, PULLEY_ROLL, ROLL_FACTOR, Analysis, Body, Force, Motion, Pulley, Scene, Spring, Surface, friction_pair, is_heavy, is_round,
@@ -32,6 +37,8 @@ from app.schemas import (
 
 UNITS_PER_METRE = 40
 EPSILON = 1e-9
+# The far end of a rope tied to a post: not a body, it never moves.
+POST = "post:"
 
 
 def _unsupported(reason: str) -> Analysis:
@@ -78,7 +85,8 @@ class Member:
 class Link:
     """A rope (pulls, tension ≥ 0) or two touching blocks (push, ≥ 0). `sa`/`sb`: ±1, the way along each block's track
     toward its pulley or toward the other block. One side of a rope over a pulley with mass joins its block (`a`) to the
-    pulley's rim (`b`), whose way is the rope's from the rope's first block to its second; `rope` is then the rope's id."""
+    pulley's rim (`b`), whose way is the rope's from the rope's first block to its second; `rope` is then the rope's id.
+    A rope tied to a post joins its block to the post (`b` is POST + the rope's id, with `sb` 0), which never moves."""
     kind: str
     id: str
     a: str
@@ -330,6 +338,12 @@ class System:
                 else:
                     self.links.append(Link("rope", rope.id, a.body.id, b.body.id, self._toward(a, pulley), self._toward(b, pulley)))
 
+        for tether in scene.tethers:
+            member = self.members.get(tether.bodyId)
+            if member is not None:
+                # Toward the post: up to a hook, and along the track (which runs from the surface's start to its end) to end 1.
+                self.links.append(Link("rope", tether.id, member.body.id, POST + tether.id, 1 if tether.end in ("hook", 1) else -1, 0))
+
         on_surface = [m for m in self.members.values() if m.kind == "surface"]
         for index, first in enumerate(on_surface):
             for second in on_surface[index + 1:]:
@@ -397,7 +411,8 @@ class System:
         for link in active:
             row = [0.0] * columns
             row[index[link.a]] += link.sa
-            row[index[link.b]] += link.sb
+            if link.b in index:  # a post never moves
+                row[index[link.b]] += link.sb
             rows.append(row)
             rhs.append(0.0)
         for j, rub in enumerate(holding):
@@ -427,6 +442,7 @@ class System:
             return None  # the accelerations themselves are open: never the case for a well-posed scene
         optional: set[str] = {link.id for j, link in enumerate(active) if n + j in open_unknowns}
         optional |= {rub.body for j, rub in enumerate(holding) if n + len(active) + j in open_unknowns}
+        solution = self._friction_first(rows, rhs, weights, solution, open_unknowns, active, holding, size)
 
         accelerations = {body_id: float(solution[index[body_id]]) for body_id in ids}
         tol_a = 1e-9 * max(1.0, self.g)
@@ -437,7 +453,7 @@ class System:
         for link, on in zip(self.links, taut):
             if on:
                 continue
-            closing = link.sa * accelerations[link.a] + link.sb * accelerations[link.b]
+            closing = link.sa * accelerations[link.a] + link.sb * accelerations.get(link.b, 0.0)
             # A slack rope's blocks must not pull it longer; parted blocks must not run into each other.
             if link.kind == "rope" and closing < -tol_a:
                 return None
@@ -465,10 +481,45 @@ class System:
         rank = sum(1 for slip in slips if slip == 0) * 1000 + sum(taut)
         return Outcome(accelerations, links, frictions, states, optional), rank
 
+    def _friction_first(self, rows: list[list[float]], rhs: list[float], weights: list[float], solution: list[float],
+                        open_unknowns: set[int], active: list[Link], holding: list[Rub], size: float) -> list[float]:
+        """Where friction and a rope tied to a post share a load the laws leave open, friction takes all it can (up to
+        μs·N) and the rope only the rest. Falls back to the even share when that cannot be found."""
+        n = len(self.members) + len(self.rims)
+        first = n + len(active)
+        tethers = [n + j for j, link in enumerate(active) if link.b.startswith(POST) and n + j in open_unknowns]
+        rubs = {first + j: rub for j, rub in enumerate(holding) if first + j in open_unknowns}
+        if not tethers or not rubs:
+            return solution
+        tol = 1e-7 * size
+
+        def pinned(values: dict[int, float]) -> list[float] | None:
+            extra = [[1.0 if c == column else 0.0 for c in range(len(weights))] for column in values]
+            matrix, vector = rows + extra, rhs + list(values.values())
+            solved = _linear_solve(matrix, vector, weights)
+            if solved is None or max(abs(sum(a * x for a, x in zip(row, solved[0])) - b) for row, b in zip(matrix, vector)) > tol:
+                return None
+            return solved[0]
+
+        def fits(x: list[float]) -> bool:
+            return all(x[n + j] >= -tol for j in range(len(active))) and all(abs(x[first + j]) <= rub.limit + tol for j, rub in enumerate(holding))
+
+        # Friction alone first; where that asks a friction for more than it can give, it gives its most and the rope the rest.
+        alone = pinned({column: 0.0 for column in tethers})
+        if alone is None:
+            return solution
+        if fits(alone):
+            return alone
+        over = {column: copysign(rub.limit, alone[column]) for column, rub in rubs.items() if abs(alone[column]) > rub.limit + tol}
+        shared = pinned(over) if over else None
+        return shared if shared is not None and fits(shared) else solution
+
     def solve(self) -> Outcome | None:
-        """The most-holding, most-linked consistent case: cases are tried in that order, so the first one found wins."""
+        """The most-holding, most-linked consistent case: cases are tried in that order, so the first one found wins. A
+        rope tied to a post is the exception: it stays slack while friction alone holds its block, as a snug rope does."""
         cases = [(taut, slips) for taut in product((True, False), repeat=len(self.links)) for slips in product((0, 1, -1), repeat=len(self.rubs))]
-        cases.sort(key=lambda case: -(sum(1 for slip in case[1] if slip == 0) * 1000 + sum(case[0])))
+        tied = [link.b.startswith(POST) for link in self.links]
+        cases.sort(key=lambda case: -(sum(1 for slip in case[1] if slip == 0) * 1000 + sum(on != post for on, post in zip(case[0], tied))))
         for taut, slips in cases:
             found = self._solve_case(taut, slips)
             if found is not None:
@@ -493,7 +544,7 @@ def _groups(system: System, outcome: Outcome) -> list[list[str]]:
         return item
 
     for link in system.links:
-        if link.id in outcome.links:
+        if link.id in outcome.links and link.b in parent:
             parent[find(link.a)] = find(link.b)
     for rub in system.rubs:
         if rub.base is not None and outcome.states.get(rub.body) == "static":
@@ -540,7 +591,7 @@ def _way(member: Member, sign: float) -> str:
 
 
 def solve_system(scene: Scene) -> Analysis:
-    if scene.springs and (len(scene.bodies) > 1 or scene.ropes):
+    if scene.springs and (len(scene.bodies) > 1 or scene.ropes or scene.tethers):
         return _unsupported("A spring works with one block on its own, so remove the other blocks and ropes.")
     if not scene.bodies:
         return _unsupported("Add a block, then press play.")
@@ -619,7 +670,7 @@ def _answer(system: System, outcome: Outcome) -> Analysis:
                 if gears[lead] * moving[lead] < 0:
                     drive = -drive
     tension = next((outcome.links[link.id] for link in system.links if link.kind == "rope" and link.id in outcome.links), None)
-    if tension is None and scene.ropes:
+    if tension is None and (scene.ropes or scene.tethers):
         tension = 0.0
     acceleration = abs(moving[order[0]]) if order else 0.0
     return Analysis(
@@ -636,6 +687,41 @@ def _answer(system: System, outcome: Outcome) -> Analysis:
 
 
 def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dict[str, float], drive: float, limit: float, single: bool) -> str:
+    """The sentence a student reads: how a rope tied to a post holds its block still, else what moves and why (and what
+    such a rope does when it does not pull: it stays slack, or goes slack as its block moves toward the post)."""
+    members = system.members
+    tethers = [link for link in system.links if link.b.startswith(POST)]
+    pulling = [link for link in tethers if outcome.links.get(link.id, 0.0) > 1e-6]
+    post = lambda link: "hook" if members[link.a].kind == "air" else "post"  # noqa: E731
+    if pulling and not moving:
+        link = pulling[0]
+        member, tension = members[link.a], outcome.links[link.id]
+        toward, away = _way(member, link.sa), _way(member, -link.sa)
+        label = _label(system.scene, link.a)
+        stacked = next((m for m in members.values() if m.kind == "stacked"), None)
+        if stacked is not None:
+            return f"The rope to the {post(link)} pulls {label} {toward} with {tension:.1f} N and friction holds the top block, so nothing moves."
+        scene = system.scene
+        noun = "push" if scene.appliedForces and all(m.kind != "air" and abs(m.theta) < 1e-9 for m in members.values()) else "pull"
+        friction = sum(abs(value) for value in outcome.frictions.values())
+        if len(members) == 1 and friction > 1e-6:
+            return (f"Friction holds {friction:.1f} N of the {friction + tension:.1f} N {noun} {away}, and the rope to the {post(link)} "
+                    f"takes the other {tension:.1f} N, so nothing moves.")
+        if len(members) == 1:
+            return (f"The rope to the {post(link)} pulls the {member.body.shape} {toward} with {tension:.1f} N, just enough to "
+                    f"balance the {noun} {away}, so it stays put.")
+        if friction > 1e-6:
+            return f"Friction cannot hold everything on its own, so the rope to the {post(link)} pulls {label} {toward} with {tension:.1f} N, and nothing moves."
+        return f"The rope to the {post(link)} pulls {label} {toward} with {tension:.1f} N and holds everything still."
+    sentence = _moving_hint(system, outcome, groups, moving, drive, limit, single)
+    slack = [link for link in tethers if link not in pulling]
+    if slack and sentence.endswith("."):
+        going = {f"the rope to the {post(link)} {'goes' if link.a in moving else 'stays'} slack" for link in slack}
+        sentence = f"{sentence[:-1]}, and {' and '.join(sorted(going))}."
+    return sentence
+
+
+def _moving_hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dict[str, float], drive: float, limit: float, single: bool) -> str:
     scene = system.scene
     members = system.members
     label = lambda body_id: _label(scene, body_id)  # noqa: E731

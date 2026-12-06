@@ -1,7 +1,7 @@
 import { useSceneStore } from "../scene/store";
 import { cancelGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-import { hangingTop, springClamp } from "../scene/geometry";
+import { hangingTop, postClamp } from "../scene/geometry";
 
 export function isCanvasKeyEvent(event: KeyboardEvent) {
   const target = event.target;
@@ -23,10 +23,10 @@ export function handleCanvasKey(event: KeyboardEvent, action: (key: string) => v
 export function nudgeSelection(scene: Scene, selectionId: string, key: string) {
   const dx = key === "ArrowRight" ? 5 : key === "ArrowLeft" ? -5 : 0;
   const dy = key === "ArrowDown" ? 5 : key === "ArrowUp" ? -5 : 0;
-  // A selected spring is stretched and squeezed by its block.
-  const springBody = scene.springs.find((item) => item.id === selectionId)?.bodyId;
-  const store = useSceneStore.getState(), body = scene.bodies.find((item) => item.id === (springBody ?? selectionId));
-  if (body?.surfaceId) store.update(body.id, { s: springClamp(scene, body, Math.max(0, Math.min(1, body.s + (dx > 0 || dy < 0 ? .01 : -.01)))) });
+  // A selected spring is stretched and squeezed by its block, and a selected rope to a post moves its block too.
+  const heldBody = [...scene.springs, ...scene.tethers].find((item) => item.id === selectionId)?.bodyId;
+  const store = useSceneStore.getState(), body = scene.bodies.find((item) => item.id === (heldBody ?? selectionId));
+  if (body?.surfaceId) store.update(body.id, { s: postClamp(scene, body, Math.max(0, Math.min(1, body.s + (dx > 0 || dy < 0 ? .01 : -.01)))) });
   else if (body?.onBodyId) return;
   else if (body) store.update(body.id, { x: body.x + dx, y: Math.max(hangingTop(scene, body), body.y + dy) });
   else {

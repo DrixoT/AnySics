@@ -6,17 +6,19 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { BODY_SIZE, bodyPose, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
 import { RopeElement } from "./elements/Rope";
 import { AppliedForceElement } from "./elements/AppliedForce";
 import { SpringElement } from "./elements/Spring";
+import { TetherElement } from "./elements/Tether";
 import type { StageTransform } from "./camera";
 import { beginGesture, endGesture, useHistory } from "../scene/history";
 import { canPush as canPushIn, canSpring, createPlacement, createSpring } from "./placement";
 import { validRopePick } from "./ropeBuilder";
+import { createTether } from "./tether";
 import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
 
@@ -65,7 +67,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" || tool === "spring" ? "pointer" : tool ? "crosshair" : "grab";
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
-  const held = draggedBody && (scene.ropes.some((rope) => rope.fromBodyId === draggedBody.id || rope.toBodyId === draggedBody.id) || scene.springs.some((spring) => spring.bodyId === draggedBody.id));
+  const held = draggedBody && (scene.ropes.some((rope) => rope.fromBodyId === draggedBody.id || rope.toBodyId === draggedBody.id) || [...scene.springs, ...scene.tethers].some((item) => item.bodyId === draggedBody.id));
   const dragStack = draggedBody && !draggedBody.surfaceId && !held ? stackTarget(scene, bodyPose(scene, draggedBody), draggedBody.id) : null;
   const dragSnap = draggedBody && !draggedBody.surfaceId && !dragStack ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
   const placement = preview && mode === "build" ? createPlacement(scene, tool, preview) : null;
@@ -79,6 +81,10 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {motionScene.springs.map((spring) => {
       const layout = springGeometry(motionScene, spring), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
       return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={`spring-${spring.id}`} x={x} y={y} active={enteringId === spring.id}><SpringElement spring={spring} scene={motionScene} readout={springReadout} scale={transform.scale} tokens={tokens} selected={selectionId === spring.id || lit === spring.id} invalid={mode === "build" && issue?.elementId === spring.id} opacity={picking && lit !== spring.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? spring.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(spring.id); }} /></ScaleInGroup>;
+    })}
+    {motionScene.tethers.map((tether) => {
+      const layout = tetherGeometry(motionScene, tether), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
+      return <ScaleInGroup cursor={tool ? cursor : "pointer"} idleCursor={tool ? "crosshair" : "default"} key={`tether-${tether.id}`} x={x} y={y} active={enteringId === tether.id}><TetherElement tether={tether} scene={motionScene} tokens={tokens} selected={selectionId === tether.id || mode === "build" && lit === tether.id} invalid={mode === "build" && issue?.elementId === tether.id} opacity={picking && lit !== tether.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? tether.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(tether.id); }} /></ScaleInGroup>;
     })}
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
@@ -120,6 +126,8 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={build.blocked ? tokens.signal : tokens["force-applied"]} fill={build.blocked ? tokens.signal : tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} dimension={false} />; })()}
     {tool === "rope" && ropePicks.length > 0 && <Line points={[...ropeDraftStart(scene, ropePicks), ...(preview ? [preview.x, preview.y] : [])]} stroke={tokens.accent} strokeWidth={2} dash={[5, 4]} listening={false} />}
+    {/* Back over the picked block: the rope to a post that a second click ties. */}
+    {tool === "rope" && ropePicks.length === 1 && hoverId === ropePicks[0].id && (() => { const body = scene.bodies.find(({ id }) => id === hoverId), tether = body && createTether(scene, body); return tether && <TetherElement tether={tether} scene={scene} tokens={tokens} preview />; })()}
     {forceStart && preview && (() => {
       const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, pushed = scene.bodies.find(({ id }) => id === forceStart.bodyId), start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg, BODY_SIZE, !!pushed && isRound(pushed));
       return <Line points={[start.x, start.y, preview.x, preview.y]} stroke={tokens["force-applied"]} strokeWidth={3} pointerAtBeginning={false} pointerAtEnding listening={false} />;

@@ -116,7 +116,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   selecting it offers the shape picker), surface (horizontal bar
   with hatching; dragging its end handle tilts it into an incline, or near
   straight up or down stands it up as a wall), pulley
-  (wheel with axle; once placed, selecting it offers its mass M), rope (curve with two end dots), applied force (arrow
+  (wheel with axle; once placed, selecting it offers its mass M), rope (curve with two end dots; a block clicked
+  twice is tied to a post), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
   canvas draws. The rail exists only in Build: in Exercise and Analyze it
   slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
@@ -169,7 +170,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   one Muted line saying how a drawing is read (a line is a surface, an
   upright one a wall, a box a block, a circle on a line a ball, with a dot
   in it a cylinder and a circle in it a ring, any other circle a pulley,
-  an arrow from a block a push, a zigzag a spring, Text writes values, and
+  an arrow from a block a push, a line from a block to its surface's end
+  (or the ceiling) a rope tied there, a zigzag a spring, Text writes values, and
   a mass written in a pulley is its own). Text puts a small field where the board is
   clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
   last stroke or value (not the board's last edit), Escape closes; the
@@ -258,6 +260,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   Cylinder, Ring), the chosen one in Cobalt. The tooltip says what each
   does (Block: slides; Ball: rolls, I = 2/5 m r²). A change is one undo
   step, and the scene's values stay as they were.
+- **Post end picker:** in the cluster of a rope tied to a post on a
+  surface, above delete: a 144px segmented pair of glyphs, the block tied
+  to a post at either end of its surface, tilted as the surface is; the
+  post's end in Cobalt. The tooltip names the end (left or right on a
+  level surface, bottom or top on a slope or a wall). An end with a block
+  or a pulley in the way, or with no room before the block, is disabled
+  and its tooltip says why. A change is one undo step.
 - **Failure lines:** a failed request shows one plain line centred just
   above the primary action, pointing down at it; the action becomes retry.
 - **Loaders:** skeleton blocks matching the control's footprint. No
@@ -276,7 +285,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   turn kinetic friction gives it), and the mass value stays upright, a
   size smaller so it clears the marks. Their ghosts in Analyze are dashed
   circles, and the net-pull gauge stands down while one rests on a rough
-  surface, since it rolls under any pull.
+  surface, since it rolls under any pull (and while a rope to a post can
+  hold a block, since the rope takes what friction cannot).
 - Surfaces: 3px Ink line with short 45° hatching underneath, the
   textbook ground symbol. Inclines are a filled right triangle with the
   same hatching on the base and a θ arc at the base corner. A wall (a
@@ -293,6 +303,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   each block's tension arrow carries that side's own value, since the rope
   pulls the two sides differently.
 - Rope: 2px Muted Ink line, straight segments over the pulley.
+- Rope to a post: the same 2px Muted line from a fixed post to the
+  block's near face, at the block's centre height. The post is a
+  spring's: a 3px Ink line one block high standing on the surface's end,
+  hatched in Hairline on its far side; a hook is a bar one block wide
+  over a hanging block, hatched above, the rope running straight down to
+  the block's top. The rope only pulls: friction holds what it can and
+  the rope takes the rest, its value sitting on its block's tension arrow.
+  When the block moves toward the post in Analyze the rope goes slack and
+  sags (toward the surface, never through it), and the block stops just
+  short of the post.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.

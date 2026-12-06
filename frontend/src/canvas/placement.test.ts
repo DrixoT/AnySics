@@ -25,17 +25,23 @@ it("says why each tool can do nothing in a full or unfit scene", () => {
   const wheels = { ...inclineHanging, pulleys: [...inclineHanging.pulleys, { id: "p8", x: 10, y: 10 }, { id: "p9", x: 20, y: 10 }] };
   expect(toolIssue(wheels, "pulley")).toMatchObject({ message: "This scene already has three pulleys, so delete one to place another.", elementId: "p9" });
   expect(createPlacement(wheels, "pulley", { x: 0, y: 0 })).toBeNull();
-  const tied = { ...crowded, ropes: [0, 1, 2].map((index) => ({ id: `r${index}`, fromBodyId: `q${index}`, toBodyId: `q${index + 1}`, pulleyId: null })) };
+  const chained = { ...crowded, ropes: [0, 1, 2].map((index) => ({ id: `r${index}`, fromBodyId: `q${index}`, toBodyId: `q${index + 1}`, pulleyId: null })) };
+  // With the three ropes drawn, an end block can still be tied to its post; once both are, the rope tool is done.
+  expect(toolIssue(chained, "rope")).toBeNull();
+  const tied = { ...chained, tethers: [{ id: "t0", bodyId: "q0", end: 0 as const }, { id: "t3", bodyId: "q3", end: 1 as const }] };
   expect(toolIssue(tied, "rope")).toMatchObject({ message: "This scene already has three ropes, so delete one to draw another.", elementId: "r2" });
   for (const tool of ["block", "pulley", "rope", "applied", "surface"] as const) expect(toolIssue(inclineHanging, tool)).toBeNull();
   expect(toolIssue(flatPush, "applied")).toMatchObject({ message: "Every block already has its push, so delete one to add another.", elementId: flatPush.appliedForces[0].id });
   // A hanging block takes a push too, straight up or down.
   expect(toolIssue(atwood, "applied")).toBeNull();
   expect(toolIssue({ ...flatPush, bodies: [], appliedForces: [] }, "applied")?.message).toBe("Attach the force to a block.");
-  // One block and no pulley: the block is a valid first pick, then nothing else is.
+  // One block and no pulley: the block is a valid first pick, then only itself again (to tie it to a post); once it
+  // is tied, nothing else is.
   const block = flatPush.bodies[0];
   expect(toolIssue(flatPush, "rope")).toBeNull();
-  expect(toolIssue(flatPush, "rope", [{ kind: "body", id: block.id }])).toEqual({ code: "rope_unknown_ref", message: "Connect the rope to two blocks, over a pulley or straight between them." });
+  expect(toolIssue(flatPush, "rope", [{ kind: "body", id: block.id }])).toBeNull();
+  const alone = { ...flatPush, tethers: [{ id: "t1", bodyId: block.id, end: 0 as const }] };
+  expect(toolIssue(alone, "rope", [{ kind: "body", id: block.id }])).toEqual({ code: "rope_unknown_ref", message: "Connect the rope to two blocks, over a pulley or straight between them." });
 });
 
 it("places a new block on a block's top, touching a block beside it, or in the air", () => {

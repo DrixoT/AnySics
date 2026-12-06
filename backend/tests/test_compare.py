@@ -150,3 +150,25 @@ def test_a_tension_hint_says_a_turning_pulley_pulls_each_side_differently():
     drawn = student_force(id="sf1", bodyId="a", type="tension", exertedBy="r1", angleDeg=pull.angleDeg, magnitude=24.5)
     size = next(finding for finding in compare(reference, [drawn]) if finding.kind == "wrong_magnitude")
     assert templates([size], reference, scene)[0]["explanation"] == "The 2.0 kg pulley turns, so the rope pulls each side differently, and T is 22.9 N here."
+
+
+def test_a_tension_drawn_on_a_slack_rope_to_a_post_is_explained():
+    from tests.test_system import tied
+    scene = tied(0)  # the post is at the bottom, and the block slides toward it
+    reference = solve(scene)
+    drawn = student_force(id="sf1", type="tension", exertedBy="t1", angleDeg=210, magnitude=None)
+    extra = next(finding for finding in compare(reference, [drawn]) if finding.kind == "extra")
+    assert templates([extra], reference, scene)[0]["explanation"] == "The rope to the post is slack here, so it does not pull the block."
+
+
+def test_a_rope_to_a_post_is_named_as_a_rope_and_its_share_with_friction_is_left_open():
+    from tests.test_system import tied
+    scene = tied(1, mu_s=0.3, mu_k=0.2)
+    reference = solve(scene)
+    wrong = student_force(id="sf1", type="tension", exertedBy="hand", angleDeg=30, magnitude=None)
+    finding = next(finding for finding in compare(reference, [wrong]) if finding.kind == "wrong_agent")
+    assert templates([finding], reference, scene)[0]["explanation"] == "The tension is exerted by the rope."
+    # Friction and the rope share the pull: a drawing with the rope alone, at any size, leaves out nothing that is required.
+    alone = [student_force(), student_force(id="sf2", type="normal", exertedBy="s1", angleDeg=120, magnitude=None),
+             student_force(id="sf3", type="tension", exertedBy="t1", angleDeg=30, magnitude=9.8)]
+    assert compare(reference, alone) == []

@@ -10,7 +10,7 @@ export const tools = [
   { value: "block", label: "Block", how: "Drag onto a surface, or into the air to hang it from a rope. Select it to make it a ball, a cylinder or a ring", Glyph: BlockGlyph },
   { value: "surface", label: "Surface", how: "Drag onto the canvas, then drag its end to tilt it, or straight up to make a wall", Glyph: SurfaceGlyph },
   { value: "pulley", label: "Pulley", how: "Drag to the end of a surface. Select it to give it a mass", Glyph: PulleyGlyph },
-  { value: "rope", label: "Rope", how: "Click a block, the pulley, then the other block", Glyph: RopeGlyph },
+  { value: "rope", label: "Rope", how: "Click a block, the pulley, then the other block. Click a block twice to tie it to a post", Glyph: RopeGlyph },
   { value: "spring", label: "Spring", how: "Click a block that rests on a surface", Glyph: SpringGlyph },
   { value: "applied", label: "Push", how: "Click a block to push or pull it", Glyph: AppliedGlyph },
 ] as const;

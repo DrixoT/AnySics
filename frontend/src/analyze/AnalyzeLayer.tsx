@@ -11,7 +11,7 @@ import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
 import { beats } from "./beats";
 import { easeOutExpo } from "./animate";
-import { aiForceSegments, endSceneForAnswer, labelsNow, ropeTensions, LINE_SAMPLE, type LabelRect } from "./labels";
+import { aiForceSegments, endSceneForAnswer, labelsNow, ropeTensions, tetherTensions, LINE_SAMPLE, type LabelRect } from "./labels";
 import { accelerationOf } from "./displacement";
 import { motionDiagram, visibleDots } from "./motionDiagram";
 import { laneSpeedAt, motionAt, roundTime } from "./timeline";
@@ -20,7 +20,11 @@ import { signed } from "../scene/geometry";
 
 /** The answer's numbers as the screen reader hears them; blocks moving at different rates each say their own `a`. */
 export function analyzeLiveText(answer: Analysis, scene?: Scene) {
-  if (answer.regime === "static") return "a 0 m/s²";
+  if (answer.regime === "static") {
+    // Held still by a rope to a post: what that rope pulls with.
+    const held = scene ? tetherTensions(scene, answer).map(({ tension }) => `${tension.toFixed(1)} N`) : [];
+    return `a 0 m/s²${held.length ? ` T ${held.join(", ")}` : ""}`;
+  }
   const own = answer.motion.map(({ bodyId }) => accelerationOf(answer, bodyId)), apart = own.some((value) => Math.abs(value - own[0]) > 5e-3);
   const label = (bodyId: string) => scene?.bodies.find(({ id }) => id === bodyId)?.label ?? bodyId;
   const accelerations = apart ? answer.motion.map(({ bodyId }) => `${label(bodyId)} a ${accelerationOf(answer, bodyId).toFixed(2)} m/s²`).join(", ") : `a ${answer.acceleration.toFixed(2)} m/s²`;

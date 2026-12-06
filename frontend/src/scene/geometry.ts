@@ -1,4 +1,4 @@
-import type { Body, Pulley, Rope, Scene, Shape, Spring, Surface } from "./types";
+import type { Body, Pulley, Rope, Scene, Shape, Spring, Surface, Tether } from "./types";
 import { CONTACT_TOLERANCE, isHeavy, isRound } from "./validate";
 export { isHeavy, isRound };
 
@@ -16,6 +16,8 @@ export const bodyName = (body: Body) => { const noun = bodyNoun(body); return no
 export const PX_PER_METRE = 40;
 /** The shortest a spring is drawn or squeezed to, in world units (its two leads and a tight coil). */
 export const SPRING_MIN = 24;
+/** The shortest a rope to a post is drawn, in world units: its block comes no closer to the post. */
+export const TETHER_MIN = 16;
 export const surfaceEnd = (surface: Surface) => ({
   x: surface.x + surface.length * Math.cos(radians(surface.angleDeg)),
   y: surface.y - surface.length * Math.sin(radians(surface.angleDeg)),
@@ -83,18 +85,20 @@ export function snapTarget(scene: Scene, point: { x: number; y: number }) {
   const snap = nearestSurface(scene, point);
   return snap && snap.distance <= 60 ? snap : null;
 }
-/** The lowest y a hanging block may rise to: clear of its pulley, or with its hook spring at its shortest. */
+/** The lowest y a hanging block may rise to: clear of its pulley, or with its hook spring or hook rope at its shortest. */
 export function hangingTop(scene: Scene, body: Body) {
   const rope = scene.ropes.find((item) => item.pulleyId !== null && (item.fromBodyId === body.id || item.toBodyId === body.id));
   const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
   const hook = scene.springs.find((spring) => spring.bodyId === body.id && spring.end === "hook");
-  return Math.max(-Infinity, ...(pulley ? [pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2] : []), ...(hook?.hookY != null ? [hook.hookY + SPRING_MIN + BODY_SIZE / 2] : []));
+  const tied = scene.tethers.find((tether) => tether.bodyId === body.id && tether.end === "hook");
+  return Math.max(-Infinity, ...(pulley ? [pulley.y + pulleyRadius(scene, pulley) + 8 + BODY_SIZE / 2] : []), ...(hook?.hookY != null ? [hook.hookY + SPRING_MIN + BODY_SIZE / 2] : []),
+    ...(tied?.hookY != null ? [tied.hookY + TETHER_MIN + BODY_SIZE / 2] : []));
 }
 export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; y: number }) {
   const surface = scene.surfaces.find((surface) => surface.id === body.surfaceId);
   if (surface) {
     const snap = nearestSurface({ ...scene, surfaces: [surface] }, point)!;
-    return bodyPose(scene, { ...body, s: springClamp(scene, body, snap.s) });
+    return bodyPose(scene, { ...body, s: postClamp(scene, body, snap.s) });
   }
   if (body.onBodyId) return { ...point, rotationDeg: 0 };
   const tied = scene.ropes.some((rope) => rope.pulleyId !== null && (rope.fromBodyId === body.id || rope.toBodyId === body.id));
@@ -196,12 +200,70 @@ export function springDimension(layout: NonNullable<ReturnType<typeof springGeom
   };
 }
 
-/** `s` kept where the block's spring (if any) is at least SPRING_MIN long. */
-export function springClamp(scene: Scene, body: Body, s: number) {
-  const spring = scene.springs.find(({ bodyId }) => bodyId === body.id), surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!spring || !surface || spring.end === "hook") return s;
-  const reach = (BODY_SIZE / 2 + SPRING_MIN) / surface.length;
-  return spring.end === 0 ? Math.max(s, Math.min(1, reach)) : Math.min(s, Math.max(0, 1 - reach));
+/** `s` kept where the block's spring (if any) is at least SPRING_MIN long, and its rope to a post TETHER_MIN. */
+export function postClamp(scene: Scene, body: Body, s: number) {
+  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!surface) return s;
+  for (const [held, shortest] of [[scene.springs.find(({ bodyId }) => bodyId === body.id), SPRING_MIN], [scene.tethers.find(({ bodyId }) => bodyId === body.id), TETHER_MIN]] as const) {
+    if (!held || held.end === "hook") continue;
+    const reach = (BODY_SIZE / 2 + shortest) / surface.length;
+    s = held.end === 0 ? Math.max(s, Math.min(1, reach)) : Math.min(s, Math.max(0, 1 - reach));
+  }
+  return s;
+}
+
+/**
+ * A rope to a post's layout, as a spring's: the post on the surface line at `end`, `along` pointing from the post toward
+ * the block, the rope at the block's centre height from the post to the block's near face, and `length` its span in
+ * world units; or (`end` "hook") a ceiling hook at `hookY` straight above a hanging block, the rope running down to its
+ * top face.
+ */
+export function tetherGeometry(scene: Scene, tether: Tether) {
+  const body = scene.bodies.find(({ id }) => id === tether.bodyId);
+  if (!body) return null;
+  if (tether.end === "hook") {
+    if (tether.hookY == null) return null;
+    const pose = bodyPose(scene, body), base = { x: pose.x, y: tether.hookY }, length = pose.y - BODY_SIZE / 2 - tether.hookY;
+    return { body, surface: undefined, along: { x: 0, y: 1 }, normal: { x: -1, y: 0 }, base, post: base, length, hook: true, face: { x: base.x, y: base.y + length } };
+  }
+  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!surface) return null;
+  const slope = slopeUnit(surface), sign = tether.end === 0 ? 1 : -1, along = { x: slope.x * sign, y: slope.y * sign };
+  const normal = surfaceNormal(surface), base = pointOnSurface(surface, tether.end), lift = BODY_SIZE / 2;
+  const length = Math.abs(body.s - tether.end) * surface.length - BODY_SIZE / 2, post = { x: base.x + normal.x * lift, y: base.y + normal.y * lift };
+  return { body, surface, along, normal, base, post, length, hook: false, face: { x: post.x + along.x * length, y: post.y + along.y * length } };
+}
+
+/**
+ * The rope to a post as drawn, from the post to the block's face: straight while taut. In Analyze, once its block has
+ * come closer than the rope's length `ropeLength` when let go, it sags by a parabola's h = sqrt(3·d·(L − d)/8): toward
+ * the surface (as far as the surface), or under a hook out to the side.
+ */
+export function tetherPoints(layout: NonNullable<ReturnType<typeof tetherGeometry>>, ropeLength?: number) {
+  const { post, face, length } = layout, extra = ropeLength === undefined ? 0 : ropeLength - length;
+  if (extra <= .5 || length <= 0) return [post.x, post.y, face.x, face.y];
+  const sag = Math.min(layout.hook ? 40 : BODY_SIZE / 2 - 2, Math.sqrt(3 * length * extra / 8));
+  const down = layout.hook ? layout.normal : { x: -layout.normal.x, y: -layout.normal.y };
+  return Array.from({ length: 13 }, (_, index) => {
+    const u = index / 12, bend = 4 * u * (1 - u) * sag;
+    return [post.x + (face.x - post.x) * u + down.x * bend, post.y + (face.y - post.y) * u + down.y * bend];
+  }).flat();
+}
+
+/**
+ * The fixed post a spring or a rope is tied to, as drawn: a line standing on the surface at its end, one block high,
+ * hatched on the side away from the block; or a hook's ceiling, a bar one block wide centred over the block, hatched
+ * above. `hatch` is a flat list of short strokes.
+ */
+export function postMark(layout: { base: { x: number; y: number }; normal: { x: number; y: number }; along: { x: number; y: number }; hook: boolean }) {
+  const start = layout.hook ? { x: layout.base.x - BODY_SIZE / 2, y: layout.base.y } : layout.base;
+  const end = layout.hook ? { x: layout.base.x + BODY_SIZE / 2, y: layout.base.y } : { x: layout.base.x + layout.normal.x * BODY_SIZE, y: layout.base.y + layout.normal.y * BODY_SIZE };
+  const wall = { x: (end.x - start.x) / BODY_SIZE, y: (end.y - start.y) / BODY_SIZE }, hatch: number[] = [];
+  for (let distance = 5; distance < BODY_SIZE; distance += 10) {
+    const x = start.x + wall.x * distance, y = start.y + wall.y * distance;
+    hatch.push(x, y, x - layout.along.x * 5 + wall.x * 5, y - layout.along.y * 5 + wall.y * 5);
+  }
+  return { start, end, hatch };
 }
 
 /** Textbook reading of a signed value: two decimals, and never `-0.00`. */
@@ -341,6 +403,13 @@ export function sceneBounds(scene: Scene) {
     const layout = springGeometry(scene, spring); if (!layout) continue;
     add(layout.base.x, layout.base.y); add(layout.base.x + layout.normal.x * BODY_SIZE, layout.base.y + layout.normal.y * BODY_SIZE); add(layout.tick.x, layout.tick.y);
   }
+  for (const tether of scene.tethers) {
+    const layout = tetherGeometry(scene, tether); if (!layout) continue;
+    const mark = postMark(layout);
+    add(mark.start.x, mark.start.y); add(mark.end.x, mark.end.y);
+    // The hook's hatching stands above its bar.
+    if (layout.hook) add(layout.base.x, layout.base.y - 6);
+  }
   for (const force of scene.appliedForces) {
     const body = scene.bodies.find((item) => item.id === force.bodyId); if (!body) continue;
     const { start, end } = forceAnchor(scene, body, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));
@@ -365,6 +434,9 @@ export function elementBounds(scene: Scene, id: string) {
   const spring = scene.springs.find((spring) => spring.id === id), springLayout = spring && springGeometry(scene, spring);
   // A spring reaches up to its x dimension and value, so what is placed beside it (its k chip) clears them.
   if (springLayout) { const value = springDimension(springLayout).value, top = { x: value.x + springLayout.normal.x * 12, y: value.y + springLayout.normal.y * 12 }; points = [springLayout.base.x, springLayout.base.y, springLayout.base.x + springLayout.normal.x * BODY_SIZE, springLayout.base.y + springLayout.normal.y * BODY_SIZE, springLayout.face.x, springLayout.face.y, springLayout.tick.x, springLayout.tick.y, top.x, top.y]; }
+  // A rope to a post: its post (or hook bar) and the rope down to the block's face.
+  const tether = scene.tethers.find((tether) => tether.id === id), tetherLayout = tether && tetherGeometry(scene, tether);
+  if (tetherLayout) { const mark = postMark(tetherLayout); points = [mark.start.x, mark.start.y, mark.end.x, mark.end.y, tetherLayout.face.x, tetherLayout.face.y]; }
   const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
   if (force && forceBody) {
     const pose = bodyPose(scene, forceBody), { start, end } = forceAnchor(scene, forceBody, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));

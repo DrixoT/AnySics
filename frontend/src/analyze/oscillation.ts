@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, signed, slopeUnit, springClamp, springGeometry } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, signed, slopeUnit, postClamp, springGeometry } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis, Force } from "./api";
 import { FALL_ROOM, accelerationOf } from "./displacement";
@@ -34,8 +34,8 @@ export function springRun(scene: Scene, answer: Analysis) {
   // Where the block can go, in q: the surface's ends and the spring's shortest length; under a hook, the spring's
   // shortest length above and the fall room below.
   const edge = surface ? BODY_SIZE / 2 / surface.length : 0, toQ = (s: number) => (s - body.s) * (surface?.length ?? 0) / PX_PER_METRE;
-  const low = surface ? toQ(Math.max(edge, springClamp(scene, body, 0))) : -(FALL_ROOM - BODY_SIZE / 2) / PX_PER_METRE;
-  const high = surface ? toQ(Math.min(1 - edge, springClamp(scene, body, 1))) : Math.max(0, layout.length - SPRING_MIN) / PX_PER_METRE;
+  const low = surface ? toQ(Math.max(edge, postClamp(scene, body, 0))) : -(FALL_ROOM - BODY_SIZE / 2) / PX_PER_METRE;
+  const high = surface ? toQ(Math.min(1 - edge, postClamp(scene, body, 1))) : Math.max(0, layout.length - SPRING_MIN) / PX_PER_METRE;
   const swings: Swing[] = [];
   let q = 0, heading = direction, t = 0, stopped = false, settled = false;
   while (t < SPRING_RUN_MAX && swings.length < 64) {
@@ -157,7 +157,7 @@ export function springSceneAt(scene: Scene, run: SpringRun, t: number): Scene {
   const { q } = springState(run, t), { body, surface } = run;
   if (!surface) return { ...scene, bodies: scene.bodies.map((item) => item.id === body.id ? { ...item, y: body.y - q * PX_PER_METRE } : item) };
   const edge = BODY_SIZE / 2 / surface.length;
-  const s = springClamp(scene, body, Math.max(edge, Math.min(1 - edge, body.s + q * PX_PER_METRE / surface.length)));
+  const s = postClamp(scene, body, Math.max(edge, Math.min(1 - edge, body.s + q * PX_PER_METRE / surface.length)));
   return { ...scene, bodies: scene.bodies.map((item) => item.id === body.id ? { ...item, s } : item) };
 }
 

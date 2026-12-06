@@ -3,6 +3,7 @@ import type { Body, Label, Scene, Spring, Surface, ValidationIssue } from "../sc
 import type { Tool } from "../scene/store";
 import { MAX_BODIES, MAX_PULLEYS, MAX_ROPES, issue } from "../scene/validate";
 import { buildRope, nextRopePicks, type RopePick } from "./ropeBuilder";
+import { canTether } from "./tether";
 import { newId } from "../scene/id";
 
 /** Every block can take one push; on a block in the air it points straight up or down. */
@@ -52,7 +53,9 @@ export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []):
     return scene.bodies.some((body) => canSpring(scene, body)) ? null : issue("spring_unknown_ref");
   }
   if (tool !== "rope") return null;
-  if (scene.ropes.length >= MAX_ROPES) return full("too_many_ropes", "This scene already has three ropes, so delete one to draw another.", scene.ropes[scene.ropes.length - 1].id);
+  // A block can still be tied to a post (picked twice) when the three ropes between blocks are drawn.
+  const tie = scene.bodies.some((body) => (ropePicks.length === 0 || (ropePicks.length === 1 && ropePicks[0].id === body.id)) && canTether(scene, body));
+  if (scene.ropes.length >= MAX_ROPES) return tie ? null : full("too_many_ropes", "This scene already has three ropes, so delete one to draw another.", scene.ropes[scene.ropes.length - 1].id);
   const picked = new Set(ropePicks.map(({ id }) => id));
   const candidates: RopePick[] = [...scene.bodies.map(({ id }) => ({ kind: "body" as const, id })), ...scene.pulleys.map(({ id }) => ({ kind: "pulley" as const, id }))].filter(({ id }) => !picked.has(id));
   let first: ValidationIssue | undefined;
@@ -61,7 +64,7 @@ export function toolIssue(scene: Scene, tool: Tool, ropePicks: RopePick[] = []):
     if (!reason) return null;
     first ??= { code: reason.code, message: reason.message };
   }
-  return first ?? issue("rope_unknown_ref");
+  return tie ? null : first ?? issue("rope_unknown_ref");
 }
 
 export function createPlacement(scene: Scene, tool: Tool, point: { x: number; y: number }) {

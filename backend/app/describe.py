@@ -44,7 +44,8 @@ DESCRIBE_SYSTEM = (
     "- blocks: at most four, labelled A, B, C and D in the order the text introduces them (m1 or the first block is A). "
     "massKg is the mass. A block rests on a surface (on: the surface id; onBlock null), sits on top of another block "
     "(onBlock: that block's label; on null; muS and muK are then the friction between the two blocks), or is in the air "
-    "(on and onBlock null): hanging from a rope over a pulley, hanging from a spring on the ceiling, or falling freely. "
+    "(on and onBlock null): hanging from a rope over a pulley, from a rope tied to the ceiling or from a spring on the "
+    "ceiling, or falling freely. "
     "muS and muK are null unless the block sits on another block. shape is block for a box, crate, book or cart; ball "
     "for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop. A "
     "ball, cylinder or ring is as wide as a block and rolls on its surface (a rope or push on it acts at its centre, like "
@@ -73,6 +74,13 @@ DESCRIBE_SYSTEM = (
     "on top of another block holds no rope. A block on a table or incline joined to a hanging block goes over a pulley "
     "at the end of that surface on the hanging block's side; two blocks on two surfaces that meet go over a pulley "
     "where they meet. On a surface, list a block tied over a pulley last on the pulley's side.\n"
+    "- tethers: ropes tied from a block to something fixed, ids t1, t2. A block on a surface tied by a rope, string or "
+    "cord to a post, peg, nail or wall at an end of that surface has anchor left, right, top or bottom (that end); a "
+    "block held still on an incline by a rope tied at the top is tied at the top. A block in the air hanging from a rope "
+    "tied to the ceiling has anchor ceiling. A block has at most one tether, and it counts as one of the block's ropes, "
+    "so a hanging block tied to the ceiling hangs from nothing else. Each end of a surface takes one tether, from the "
+    "block nearest it (list that block first or last on that side), and no pulley sits at that end. A rope between two "
+    "blocks is a rope, not a tether.\n"
     "- touching: pairs of blocks side by side on one surface, next to each other in its list, that press on each other "
     "(a push on one moves both).\n"
     "- pushes: at most one per block, ids f1, f2. magnitudeN in N, and angleDeg its direction in degrees "
@@ -81,7 +89,7 @@ DESCRIBE_SYSTEM = (
     "and down the slope is 360 minus a. A push that presses a block against a wall points at the wall: 0 for a wall on "
     "the block's right, 180 for one on its left, or tilted up or down from that. A push on a block in the air is "
     "straight up or down.\n"
-    "- springs: at most one, id k1, only with a single block and no rope. A block on a surface tied to a post at an end "
+    "- springs: at most one, id k1, only with a single block and no rope or tether. A block on a surface tied to a post at an end "
     "of that surface (anchor left, right, top or bottom), or a block in the air hanging from a hook on the ceiling "
     "(anchor ceiling). kNPerM is the stiffness, restM the natural length in m (null when the text does not give it), "
     "stretchM how much longer than natural the spring is at the start, in m: positive stretched, negative compressed, "
@@ -101,7 +109,7 @@ DESCRIBE_SYSTEM = (
     "one of them, use it for both. muK is never larger than muS.\n\n"
     "notes: one per thing the student should check, kind assumed (a value or arrangement you chose because the text "
     "does not say), left out (something in the text AnySics cannot draw) or simplified (drawn simpler than the text "
-    "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1) or null. Each text is one short "
+    "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1, t1) or null. Each text is one short "
     "sentence of at most twelve words that a high school student follows, with no dashes, such as \"No mass is given, "
     "so B is 2 kg.\" or \"The pulley's friction is ignored.\" When the text calls the blocks something else (m1, the cart), "
     "add an assumed note such as \"The cart is block A.\" Write no note for what the text states plainly. A question "
@@ -118,35 +126,42 @@ DESCRIBE_SYSTEM = (
     '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":4,'
     '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":2,"on":null,"onBlock":null,"muS":null,'
     '"muK":null,"shape":"block"}],"pulleys":[{"id":"p1","surface":"s1","end":"top","massKg":0}],"ropes":[{"id":"r1","blocks":["A","B"],'
-    '"pulley":"p1"}],"touching":[],"pushes":[],"springs":[],"notes":[]}\n'
+    '"pulley":"p1"}],"touching":[],"pushes":[],"springs":[],"tethers":[],"notes":[]}\n'
     "Example. Text: \"Two crates of 3 kg and 5 kg sit side by side on a floor with a coefficient of friction of 0.2. "
     "A worker pushes the 3 kg crate from the left with 40 N.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,'
     '"risesTo":"right","muS":0.2,"muK":0.2,"blocks":["A","B"],"joinsPrevious":false}],"blocks":[{"label":"A",'
     '"massKg":3,"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":5,"on":"s1","onBlock":null,'
     '"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[{"blocks":["A","B"]}],"pushes":[{"id":"f1",'
-    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"s1",'
+    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"tethers":[],"notes":[{"kind":"assumed","about":"s1",'
     '"text":"One coefficient is given, so it is used for both."}]}\n'
     "Example. Text: \"A 2 kg mass hangs from a spring of stiffness 50 N/m and is released from the spring's natural "
     "length. It was thrown down at 1 m/s.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
     '"on":null,"onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
-    '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],'
+    '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],"tethers":[],'
     '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}\n'
     "Example. Text: \"A horizontal 40 N push holds a 2 kg book against a vertical wall. The coefficients of friction "
     "are 0.5 and 0.4.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":90,'
     '"risesTo":"right","muS":0.5,"muK":0.4,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":2,'
     '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[{"id":"f1",'
-    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"A",'
+    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"tethers":[],"notes":[{"kind":"assumed","about":"A",'
     '"text":"The book is block A."}]}\n'
     "Example. Text: \"A solid 1.5 kg ball rolls from rest down a 25 degree ramp with a coefficient of friction of 0.4.\" "
     "Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":25,'
     '"risesTo":"right","muS":0.4,"muK":0.4,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A",'
     '"massKg":1.5,"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"ball"}],"pulleys":[],"ropes":[],'
-    '"touching":[],"pushes":[],"springs":[],"notes":[{"kind":"assumed","about":"A","text":"The ball is A."},'
-    '{"kind":"assumed","about":"s1","text":"One coefficient is given, so it is used for both."}]}'
+    '"touching":[],"pushes":[],"springs":[],"tethers":[],"notes":[{"kind":"assumed","about":"A","text":"The ball is A."},'
+    '{"kind":"assumed","about":"s1","text":"One coefficient is given, so it is used for both."}]}\n'
+    "Example. Text: \"A 5 kg crate is held at rest on a frictionless ramp inclined at 40 degrees by a rope tied to a "
+    "post at the top of the ramp.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":40,'
+    '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":5,'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"springs":[],"tethers":[{"id":"t1","block":"A","anchor":"top"}],"notes":[{"kind":"assumed","about":"A",'
+    '"text":"The crate is block A."}]}'
     "\n\n"
     "Drawings. Sometimes the message comes with an image: the student's freehand drawing of the situation on a white "
     "page, and text (which may be empty) adds to it. The message then also holds imageSize, the image's [width, height] "
@@ -165,7 +180,9 @@ DESCRIBE_SYSTEM = (
     "at the corner where two lines meet, is a pulley at that end; a circle on its own near the top is a ceiling pulley; a "
     "mass written in or right beside a pulley's circle is that pulley's massKg. "
     "A line from a block to a pulley and on to another block is a rope; a rope is often drawn only up to the pulley, so "
-    "tie a block on a surface to the block hanging beside the same pulley. A zigzag or coil is a spring. An arrow that "
+    "tie a block on a surface to the block hanging beside the same pulley. A line from a block to the end of its "
+    "surface, to a wall or a peg there, or up to the ceiling, with no pulley, is a tether tied there; a short hatched "
+    "line or a dot at its far end is the post or the ceiling. A zigzag or coil is a spring. An arrow that "
     "starts at a block and is labelled F, P or a value in N is a push in the direction it points; an arrow labelled mg, "
     "W, N, T, f or friction is a force AnySics works out itself, so leave it out with a note such as \"AnySics works out "
     "gravity and the normal force itself.\" An unlabelled arrow on a block that is not straight down is a push. "
@@ -182,9 +199,10 @@ DESCRIBE_SYSTEM = (
     "block in the drawing, so draw one as a box.\"\n\n"
     "With a drawing, the answer also holds drawn: where on the image each surface, block and pulley of your sketch is "
     "drawn, so that AnySics builds the board where the student drew it. One entry per element: of is its id or label "
-    "(s1, A, p1), and points are in image pixels, x and y as in the strokes: a surface's two ends, left end first (a "
+    "(s1, A, p1, t1), and points are in image pixels, x and y as in the strokes: a surface's two ends, left end first (a "
     "wall's foot first); the "
-    "middle of a block's box, or of its circle for a ball, cylinder or ring; the middle of a pulley's circle. Take them from the strokes: the first and last points "
+    "middle of a block's box, or of its circle for a ball, cylinder or ring; the middle of a pulley's circle; a "
+    "tether's two ends, its post or ceiling end first. Take them from the strokes: the first and last points "
     "of the stroke that draws a line, the middle of the points of the stroke that draws a box or a circle. An element "
     "you added that is not drawn has no entry."
 )
@@ -342,16 +360,20 @@ def _leave_out(drawing: Drawing) -> Drawing:
             scene.ropes = [rope for rope in scene.ropes if target not in (rope.fromBodyId, rope.toBodyId)]
             scene.appliedForces = [force for force in scene.appliedForces if force.bodyId != target]
             scene.springs = [spring for spring in scene.springs if spring.bodyId != target]
+            scene.tethers = [tether for tether in scene.tethers if tether.bodyId != target]
         else:
-            # A rope, pulley, push, spring or surface: remove it and whatever hangs on it.
+            # A rope, pulley, push, spring, tether or surface: remove it and whatever hangs on it.
             scene.ropes = [rope for rope in scene.ropes if target not in (rope.id, rope.pulleyId)]
             scene.pulleys = [pulley for pulley in scene.pulleys if pulley.id != target]
             scene.appliedForces = [force for force in scene.appliedForces if force.id != target]
             scene.springs = [spring for spring in scene.springs if spring.id != target]
+            scene.tethers = [tether for tether in scene.tethers if tether.id != target]
             if any(surface.id == target for surface in scene.surfaces):
                 scene.surfaces = [surface for surface in scene.surfaces if surface.id != target]
                 scene.bodies = [body for body in scene.bodies if body.surfaceId != target]
-    known = {element.id for group in (scene.bodies, scene.surfaces, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs) for element in group}
+                kept = {body.id for body in scene.bodies}
+                scene.tethers = [tether for tether in scene.tethers if tether.bodyId in kept]
+    known = {element.id for group in (scene.bodies, scene.surfaces, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers) for element in group}
     for note in drawing.notes:
         if note.elementId not in known:
             note.elementId = None

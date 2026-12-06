@@ -201,3 +201,17 @@ def test_a_pulley_with_mass_says_its_mass_and_that_the_rope_turns_it():
     assert described["relations"][-1] == ("Pulley p1 has a mass of 2.0 kg: it is a uniform disc (I = 1/2 M r^2) that the rope turns "
                                           "without slipping, so while it turns the rope pulls harder on one side of it than on the other.")
     assert physical_scene(atwood(2, 3, 0))["pulleys"] == [{"id": "p1"}]
+
+
+def test_a_rope_tied_to_a_post_says_which_way_it_can_pull():
+    from tests.test_system import tied, scene, block
+    described = physical_scene(tied(1, mu_s=0.3, mu_k=0.2))
+    assert described["tethers"] == [{"id": "t1", "onBody": "a", "post": "up the slope from the block"}]
+    assert described["relations"] == ["Rope t1 ties a to a fixed post up the slope from it, along s1: it can pull a up the slope, never "
+                                      "push, and it goes slack if a moves up the slope. It is tied snug, not stretched, so it pulls only "
+                                      "when friction alone cannot hold a, and then only what friction cannot hold."]
+    assert physical_scene(tied(0, angle=0))["tethers"][0]["post"] == "to the left from the block"
+    hooked = physical_scene(scene(bodies=[block("a", "A", 2, None, x=400, y=300)], tethers=[{"id": "t1", "bodyId": "a", "end": "hook", "hookY": 150}]))
+    assert hooked["bodies"][0]["hanging"] is True  # held, not free
+    assert hooked["tethers"][0]["post"] == "a hook straight above the block"
+    assert hooked["relations"] == ["Rope t1 ties a to a fixed hook straight above it: it can pull a up, never push, and it goes slack if a moves up."]

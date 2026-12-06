@@ -1,8 +1,8 @@
 """Describe without the AI: what the backend reads from a description in stub mode.
 
 It knows a handful of textbook situations by their words (an incline, a table, a pulley with a hanging mass, two
-masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall, and a ball, cylinder or ring
-in place of the first block) and takes the numbers in the order they appear, but for a pulley's own mass ("a 2 kg
+masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall, a block tied to a post or
+hanging from the ceiling by a rope, and a ball, cylinder or ring in place of the first block) and takes the numbers in the order they appear, but for a pulley's own mass ("a 2 kg
 pulley", "a pulley of mass 2 kg"), which it reads first. Anything
 else gets an honest answer: start the backend with the AI to describe it. It exists so that the describe box can be
 tried and tested without a key, as Analyze can in stub mode.
@@ -11,7 +11,7 @@ tried and tested without a key, as Analyze can in stub mode.
 import re
 
 from app.schemas import Scene
-from app.sketch import Sketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring, SketchSurface, SketchTouch
+from app.sketch import Sketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring, SketchSurface, SketchTether, SketchTouch
 
 NUMBER = r"(\d+(?:[.,]\d+)?|[.,]\d+)"
 UNREAD = "Stub mode reads only simple descriptions, so start the backend with the AI for this one."
@@ -107,6 +107,11 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
     pushed = force is not None and any(word in words for word in ("push", "pull", "force", "applied"))
     falling = any(word in words for word in ("free fall", "dropped", "falls", "falling"))
     wall = re.search(r"\bwalls?\b", words) is not None
+    # A rope tied to something fixed: a post, peg or nail, the wall beside a table, the top of a slope, or the ceiling.
+    fixed = re.search(r"\b(?:posts?|pegs?|nails?)\b", words) is not None or re.search(
+        r"\b(?:tied|attached|fastened|anchored|fixed)\s+to\s+(?:the\s+|a\s+)?(?:top|bottom|foot|wall|ceiling|end)\b", words) is not None \
+        or re.search(r"\bheld\b[^.]*\bby\s+(?:a|the)\s+(?:rope|string|cord)\b", words) is not None
+    tethered = tied and not pulley and not spring and (fixed or (wall and (incline or table)) or "ceiling" in words)
 
     if not masses and not (incline or table or pulley or spring or falling or wall):
         return Sketch(startsFrom="nothing", drawable=False, reason=UNREAD, g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[],
@@ -118,7 +123,7 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
     sketch = dict(startsFrom="nothing", drawable=True, reason=None, g=g, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[],
                   pushes=[], springs=[], notes=notes)
 
-    if wall and not (incline or pulley or spring):
+    if wall and not (incline or pulley or spring or (tethered and table)):
         # A block held against a wall by a push, and a second block pressed against the first one from outside.
         friction = (mu_s or 0.0, mu_k or 0.0)
         if mu_s is None and "frictionless" not in words and "smooth" not in words:
@@ -175,10 +180,20 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
             centimetres = re.search(r"(?:stretched|extended|compressed|squeezed)\D{0,10}" + NUMBER + r"\s*cm", words) is not None
             amount = (stretch if stretch is not None else -(squeeze or 0.0)) / (100 if centimetres else 1)
             sketch["springs"] = [SketchSpring(id="k1", block="A", kNPerM=k, anchor="left" if not incline else "bottom", restM=None, stretchM=amount)]
+        if tethered and len(blocks) == 1:
+            if incline:
+                anchor = "bottom" if re.search(r"\b(?:bottom|foot|base)\b", words) else "top"
+            else:
+                anchor = "right" if re.search(r"\b(?:post|peg|nail|wall)\b[^.]{0,20}\bright\b|\bright\b[^.]{0,20}\b(?:post|peg|nail|wall)\b", words) else "left"
+            sketch["tethers"] = [SketchTether(id="t1", block="A", anchor=anchor)]
         if pushed:
             direction = 0.0
             if incline:
                 direction = 180 + slope if "down the" in words else slope
+            elif sketch.get("tethers"):
+                # Away from the post the block is tied to, unless the text says toward it.
+                away = 180.0 if sketch["tethers"][0].anchor == "right" else 0.0
+                direction = 180.0 - away if re.search(r"\btowards?\s+the\s+(?:post|peg|nail|wall)\b", words) else away
             elif "left" in words:
                 direction = 180.0
             # On a stack the push goes to the block on the surface unless the text says the top one.
@@ -192,7 +207,11 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
         sketch["ropes"] = [SketchRope(id="r1", blocks=["A", "B"], pulley="p1")]
         return Sketch(**sketch)
     sketch["blocks"] = [_block("A", masses[0])]
-    if spring and k is not None:
+    if tethered and "ceiling" in words:
+        sketch["tethers"] = [SketchTether(id="t1", block="A", anchor="ceiling")]
+        if pushed:
+            sketch["pushes"] = [SketchPush(id="f1", block="A", magnitudeN=force, angleDeg=270.0 if "down" in words else 90.0)]
+    elif spring and k is not None:
         if any(word in words for word in ("equilibrium", "at rest", "hangs still")):
             stretch = masses[0] * g / k
         else:

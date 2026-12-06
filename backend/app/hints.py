@@ -27,7 +27,7 @@ def _agent(value: str, scene: Scene) -> str:
         return "hand"
     if value in {surface.id for surface in scene.surfaces}:
         return "surface"
-    if value in {rope.id for rope in scene.ropes}:
+    if value in {rope.id for rope in scene.ropes} | {tether.id for tether in scene.tethers}:
         return "rope"
     if value in {spring.id for spring in scene.springs}:
         return "spring"
@@ -49,6 +49,10 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
             explanation = f"Motion is not a force, so no object pushes the {thing} along its path."
         elif finding.forceType == "air":
             explanation = "Air resistance is ignored in this problem."
+        elif finding.forceType == "tension" and (tether := next((t for t in scene.tethers if t.bodyId == finding.bodyId), None)) is not None \
+                and not any(f.exertedBy == tether.id for f in reference.forces):
+            post = "hook" if tether.end == "hook" else "post"
+            explanation = f"The rope to the {post} is slack here, so it does not pull the {thing}."
         else:
             explanation = f"No {name} acts on this {thing} here."
         return {"question": "What object is exerting this force?", "explanation": explanation}

@@ -29,6 +29,10 @@ const messages = {
   spring_hook: "Hang the spring from a hook above its block.",
   spring_k: "Give the spring a stiffness above zero.",
   spring_round: "Attach the spring to a block, not to a ball, cylinder or ring.",
+  tether_unknown_ref: "Tie the rope from a block on a surface to a post at one of its ends, or from a hanging block to a hook above it.",
+  tether_hook: "Tie the rope to a hook above its block.",
+  tether_one: "Tie a block to one post at most.",
+  tether_end: "Tie the block to an end of its surface with room before it and no block or pulley in the way.",
 } as const;
 
 export const MAX_BODIES = 4, MAX_ROPES = 3, MAX_PULLEYS = 3;
@@ -111,6 +115,16 @@ export function validate(scene: Scene): ValidationIssue[] {
     ropesOver.set(pulley.id, (ropesOver.get(pulley.id) ?? 0) + 1);
     if (first.surfaceId !== null && first.surfaceId === second.surfaceId) issues.push(issue("rope_same_surface", rope.id));
   }
+  // A rope to a post takes one of its block's rope places, as a rope does.
+  const tied = new Set<string>();
+  for (const tether of scene.tethers) {
+    const body = bodies.get(tether.bodyId);
+    if (!body || (tether.end === "hook") !== airborne(body) || (tether.end !== "hook" && (body.surfaceId === null || !surfaces.has(body.surfaceId)))) { issues.push(issue("tether_unknown_ref", tether.id)); continue; }
+    if (tied.has(body.id)) { issues.push(issue("tether_one", tether.id)); continue; }
+    tied.add(body.id);
+    ropesOn.set(body.id, (ropesOn.get(body.id) ?? 0) + 1);
+    if (tether.end === "hook" && (tether.hookY == null || tether.hookY >= body.y - BLOCK / 2)) issues.push(issue("tether_hook", tether.id));
+  }
   for (const body of scene.bodies) {
     const count = ropesOn.get(body.id) ?? 0;
     if (airborne(body) && count > 1) issues.push(issue("hanging_two_ropes", body.id));
@@ -142,12 +156,13 @@ export function validate(scene: Scene): ValidationIssue[] {
 
 /**
  * A stored scene, upgraded: version 1 (saved before springs) is the same scene with no springs, so it opens unchanged
- * as version 2. Anything else that does not check out is null.
+ * as version 2, and a scene saved before ropes to a post has none. Anything else that does not check out is null.
  */
 export function upgradeScene(value: unknown): Scene | null {
   if (!value || typeof value !== "object") return null;
-  const raw = value as Scene | (Omit<Scene, "version" | "springs"> & { version: 1 });
-  const scene = raw.version === 1 && !("springs" in raw) ? { ...raw, version: 2 as const, springs: [] } : raw as Scene;
+  const raw = value as Partial<Omit<Scene, "version">> & { version?: number };
+  const springs = raw.version === 1 && !("springs" in raw) ? { version: 2 as const, springs: [] } : {};
+  const scene = { ...raw, ...springs, ...("tethers" in raw ? {} : { tethers: [] }) };
   return validScene(scene) ? scene : null;
 }
 export function validScene(value: unknown): value is Scene {
@@ -156,7 +171,7 @@ export function validScene(value: unknown): value is Scene {
     const scene = value as Scene;
     const finite = (item: object, keys: string[]) => keys.every((key) => Number.isFinite((item as Record<string, unknown>)[key]));
     const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
-    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs].every(Array.isArray)
+    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers].every(Array.isArray)
       && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0)
       && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string")
         && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value))
@@ -164,6 +179,7 @@ export function validScene(value: unknown): value is Scene {
       && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]) && (item.mass === undefined || Number.isFinite(item.mass)))
       && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId"]) && (item.pulleyId === null || typeof item.pulleyId === "string"))
       && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]))
-      && scene.springs.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["k", "rest"]) && item.rest >= 0 && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))));
+      && scene.springs.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["k", "rest"]) && item.rest >= 0 && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))))
+      && scene.tethers.every((item) => named(item, ["id", "bodyId"]) && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))));
   } catch { return false; }
 }

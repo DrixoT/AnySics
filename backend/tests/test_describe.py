@@ -74,7 +74,7 @@ def test_the_prompt_ends_with_the_schema_of_the_answer(system, model):
 def test_the_prompt_explains_every_field_of_the_sketch():
     fields = set(Sketch.model_fields)
     fields |= set(DrawnSketch.model_fields)
-    for model in ("SketchSurface", "SketchBlock", "SketchPulley", "SketchRope", "SketchTouch", "SketchPush", "SketchSpring", "SketchNote",
+    for model in ("SketchSurface", "SketchBlock", "SketchPulley", "SketchRope", "SketchTouch", "SketchPush", "SketchSpring", "SketchTether", "SketchNote",
                   "DrawnPlace", "DrawnPoint"):
         fields |= set(getattr(__import__("app.sketch", fromlist=[model]), model).model_fields)
     missing = {name for name in fields if name not in describe.DESCRIBE_SYSTEM}
@@ -397,3 +397,28 @@ def test_an_empty_drawing_says_what_to_draw(client):
 def test_a_drawing_too_large_to_send_is_refused(client):
     response = client.post("/api/describe", json={"image": "data:image/png;base64," + "A" * (describe.MAX_IMAGE_CHARS + 1)})
     assert response.status_code == 422 and "too large" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(("text", "anchor", "tension"), [
+    ("A 2 kg block is held at rest on a 30 degree frictionless incline by a rope tied to the top.", "right", 9.8),
+    ("A 3 kg block on a frictionless table is tied to the wall by a string and pushed with 10 N.", "left", 10.0),
+    ("A 2 kg mass hangs from the ceiling by a rope.", "ceiling", 19.6),
+])
+def test_stub_mode_reads_a_block_held_by_a_rope_tied_to_a_post(client, text, anchor, tension):
+    body = client.post("/api/describe", json={"text": text}).json()
+    scene = Scene.model_validate(body["scene"])
+    assert body["drawable"] and validate_scene(scene) == [] and len(scene.tethers) == 1
+    assert read_back(scene).tethers[0].anchor == anchor
+    result = solve(scene)
+    assert result.regime == "static" and result.tension == pytest.approx(tension, abs=0.01)
+
+
+def test_the_ai_s_rope_to_a_post_is_laid_out_beside_its_block(monkeypatch):
+    sketch = {**INCLINE, "blocks": INCLINE["blocks"][:1], "pulleys": [], "ropes": [], "notes": [],
+              "surfaces": [{**INCLINE["surfaces"][0], "muS": 0, "muK": 0}], "tethers": [{"id": "t1", "block": "a", "anchor": "Top"}]}
+    use(monkeypatch, Recorder(sketch))
+    result = describe.describe("A 2 kg block held on a smooth 30° incline by a rope tied to the top.", None, "sk-ant-test")
+    assert result.drawable and [(t.bodyId, t.end) for t in result.scene.tethers] == [("b1", 1)]
+    assert solve(result.scene).tension == pytest.approx(9.8, abs=0.01)
+    # The board goes back to the AI with its rope to the post, so a change keeps it.
+    assert read_back(result.scene).model_dump()["tethers"] == [{"id": "t1", "block": "A", "anchor": "right"}]

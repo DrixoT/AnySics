@@ -201,3 +201,9 @@ def test_the_analysis_prompt_says_how_a_round_body_rolls():
 def test_the_analysis_prompt_says_how_a_pulley_with_mass_turns():
     assert "massless unless it has massKg" in llm.ANALYSIS_SYSTEM and "1/2 M a" in llm.ANALYSIS_SYSTEM
     assert "on the side of the first block it joins" in llm.ANALYSIS_SYSTEM
+
+
+def test_the_analysis_prompt_says_how_a_rope_tied_to_a_post_pulls():
+    assert "tethers (a massless rope that ties a block to a fixed post" in llm.ANALYSIS_SYSTEM
+    assert "never pushes, and is slack" in llm.ANALYSIS_SYSTEM and "only what friction cannot hold" in llm.ANALYSIS_SYSTEM
+    assert "exertedBy the rope id or the tether id" in llm.ANALYSIS_SYSTEM

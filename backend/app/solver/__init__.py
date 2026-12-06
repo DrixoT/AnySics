@@ -8,10 +8,12 @@ from app.solver.system import solve_system
 def is_classic(scene: Scene) -> bool:
     """One of the four setups the original solver was written for, which keep its exact answers and sentences: a block
     on a rising or flat surface (with a push or a post spring), that block over a pulley to a hanging block, or two
-    hanging blocks over a pulley. Everything else (a wall, a ball that rolls or a pulley with mass, too) goes to the
-    general solver."""
+    hanging blocks over a pulley. Everything else (a wall, a ball that rolls, a pulley with mass or a rope tied to a
+    post, too) goes to the general solver."""
     bodies, ropes = scene.bodies, scene.ropes
     if any(is_wall(surface) for surface in scene.surfaces) or any(is_round(body) for body in bodies) or any(is_heavy(p) for p in scene.pulleys):
+        return False
+    if scene.tethers:
         return False
     if len(bodies) > 2 or len(ropes) > 1 or len(scene.pulleys) > 1 or len(scene.appliedForces) > 1:
         return False

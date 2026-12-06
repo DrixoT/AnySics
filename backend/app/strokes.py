@@ -4,7 +4,8 @@ The drawing arrives as its pen strokes, each a list of [x, y] points on the page
 a textbook diagram: a closed shape is a block (a round one is a pulley, or a ball when it rests on a line away from the
 line's ends: a cylinder when a dot or a small circle marks its axle, a ring when it is drawn as two circles), a long
 straight line is a surface (an upright one is a wall, and the blocks drawn against it rest on it), a line that starts or
-ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
+ends at a block is a push (a rope tied there when its other end is at an end of the block's surface, or on a level line
+above a block in the air), a zigzag next to a block is a spring, and the lines that run to a pulley are ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
 hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and are
 otherwise chosen and noted. The sketch also says where each surface, block and pulley was drawn, so the board can be
 built there (see `app.drawn`). With the AI, the drawing itself is read instead (see `app.describe`); this exists so
@@ -18,7 +19,7 @@ from math import atan2, degrees, hypot, pi, radians, sin
 from app.reader import NUMBER, ROUND_WORDS, _first, _friction, _masses, pulley_mass
 from app.sketch import (
     LABELS, DrawnPlace, DrawnPoint, DrawnSketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring,
-    SketchSurface, SketchTouch,
+    SketchSurface, SketchTether, SketchTouch,
 )
 
 Point = tuple[float, float]
@@ -602,9 +603,49 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
         close = [(shape_of[label].distance(point), label) for label in labels if shape_of[label].near(point)]
         return min(close)[1] if close else None
 
+    def post_end(owner: str, far: Point) -> str | None:
+        """The end of its block's surface a line from the block reaches, as an anchor, when it reaches one."""
+        surface = next((item for item in surfaces if item["id"] == on.get(owner)), None)
+        if surface is None:
+            return None
+        line = surface["line"]
+        for point, first in ((line.start, True), (line.end, False)):
+            if hypot(point[0] - far[0], point[1] - far[1]) <= NEAR:
+                if surface["wall"]:
+                    return "bottom" if first else "top"  # a wall's line runs from its foot up
+                if not surface["angleDeg"]:
+                    return "left" if first else "right"
+                return "top" if point == line.high() else "bottom"
+        return None
+
+    def ceiling_above(owner: str, far: Point) -> bool:
+        """Whether a line from a block in the air goes up to a level line above it (the ceiling), or to where the
+        caption puts one."""
+        shape = shape_of[owner]
+        if far[1] >= shape.top or abs(far[0] - shape.centre[0]) > shape.size:
+            return False
+        level = [item["line"].locate(far) for item in surfaces if not item["angleDeg"] and not item["blocks"]]
+        return "ceiling" in words or any(-0.05 <= t <= 1.05 and distance <= NEAR for t, distance, _ in level)
+
+    # A line from a block to an end of its surface, or up to the ceiling, is a rope tied there.
+    tethers, tether_ends = [], {}
     for number, (tail, tip) in enumerate(reading.arrows):
         owner = owner_at(tail) or owner_at(tip)
         if owner is None:
+            continue
+        far = tip if owner_at(tail) == owner else tail
+        anchor = post_end(owner, far) if owner in on else "ceiling" if owner in in_air and owner not in tied and ceiling_above(owner, far) else None
+        if anchor is None or any(t.block == owner for t in tethers) or any(p.surface == on.get(owner) and p.end == anchor for p in pulleys):
+            continue
+        tethers.append(SketchTether(id=f"t{len(tethers) + 1}", block=owner, anchor=anchor))
+        tether_ends[tethers[-1].id] = (far, shape_of[owner].centre)
+        tied.add(owner)
+    taken = {number for number, (tail, tip) in enumerate(reading.arrows)
+             if any(far in (tail, tip) for far, _ in tether_ends.values())}
+
+    for number, (tail, tip) in enumerate(reading.arrows):
+        owner = owner_at(tail) or owner_at(tip)
+        if owner is None or number in taken:
             continue
         angle = _snap(degrees(atan2(-(tip[1] - tail[1]), tip[0] - tail[0])) % 360) % 360
         if abs(angle - 270) <= 10 and abs(tail[0] - shape_of[owner].centre[0]) < shape_of[owner].size / 3:
@@ -691,5 +732,6 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     drawn = [DrawnPlace(of=renumber[s["id"]], points=[point(s["line"].start), point(s["line"].end)]) for s in surfaces if s["id"] in renumber]
     drawn += [DrawnPlace(of=label, points=[point(shape_of[label].centre)]) for label in labels]
     drawn += [DrawnPlace(of=pulley.id, points=[point(pulley_centre[pulley.id])]) for pulley in pulleys]
+    drawn += [DrawnPlace(of=tether_id, points=[point(far), point(near)]) for tether_id, (far, near) in tether_ends.items()]
     return DrawnSketch(startsFrom="nothing", drawable=True, reason=None, g=9.8, surfaces=sketch_surfaces, blocks=blocks, pulleys=pulleys,
-                       ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=notes, drawn=drawn)
+                       ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, notes=notes, drawn=drawn)

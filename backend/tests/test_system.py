@@ -602,3 +602,154 @@ def test_one_side_of_a_rope_over_a_pulley_with_mass_goes_slack_on_its_own():
 def test_a_pulley_needs_a_mass_of_zero_or_more():
     result = solve(atwood(2, 3, -1))
     assert not result.supported and result.reason == "Give the pulley a mass of zero or more."
+
+
+# -- ropes tied to a post -------------------------------------------------------------------------------------------------
+def tied(end, angle=30, mu_s=0.0, mu_k=0.0, push=None, mass=2, shape=None):
+    extra = {"shape": shape} if shape else {}
+    return scene(
+        surfaces=[flat(angle=angle, mu_s=mu_s, mu_k=mu_k)], bodies=[block("a", "A", mass, **extra)],
+        tethers=[{"id": "t1", "bodyId": "a", "end": end}],
+        appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": push[0], "angleDeg": push[1]}] if push else [],
+    )
+
+
+def test_a_rope_to_the_top_of_a_smooth_slope_holds_the_block_with_mg_sin_theta():
+    data = tied(1)
+    assert not is_classic(data)
+    result = solve(data)
+    assert result.supported and result.regime == "static" and result.motion == []
+    close(result.tension, 2 * G * sin(radians(30)))  # 9.8 N
+    pull = force_of(result, "a", "tension", "t1")
+    assert pull.angleDeg == 30 and not pull.optional  # up the slope, toward the post
+    assert result.hint == "The rope to the post pulls the block up the slope with 9.8 N, just enough to balance the pull down the slope, so it stays put."
+
+
+def test_a_rope_to_the_bottom_of_the_slope_goes_slack_as_the_block_slides_toward_it():
+    result = solve(tied(0))
+    assert result.regime == "moving"
+    close(result.acceleration, G * sin(radians(30)))
+    assert result.motion[0].directionDeg == 210
+    assert not [f for f in result.forces if f.type == "tension"]
+    close(result.tension, 0)
+    assert result.hint == "The 9.8 N pull is not balanced, so the block accelerates at 4.90 m/s², and the rope to the post goes slack."
+
+
+def test_friction_holds_what_it_can_and_the_rope_takes_the_rest():
+    result = solve(tied(1, mu_s=0.3, mu_k=0.2))
+    limit = 0.3 * 2 * G * cos(radians(30))  # 5.09 N
+    assert result.regime == "static"
+    friction, pull = force_of(result, "a", "friction"), force_of(result, "a", "tension", "t1")
+    close(friction.magnitude, limit)
+    close(pull.magnitude, 2 * G * sin(radians(30)) - limit)  # 4.71 N
+    assert friction.angleDeg == 30 and pull.angleDeg == 30
+    assert friction.optional and pull.optional  # the laws leave the share open: any split that adds up is right
+    assert result.hint == "Friction holds 5.1 N of the 9.8 N pull down the slope, and the rope to the post takes the other 4.7 N, so nothing moves."
+
+
+def test_a_rope_to_a_post_stays_slack_while_friction_alone_holds_the_block():
+    result = solve(tied(1, mu_s=0.8, mu_k=0.6))
+    assert result.regime == "static"
+    assert not [f for f in result.forces if f.type == "tension"]
+    close(force_of(result, "a", "friction").magnitude, 9.8)
+    assert not force_of(result, "a", "friction").optional
+    assert result.hint == "Friction can hold up to 13.6 N, more than the 9.8 N pull, so nothing moves, and the rope to the post stays slack."
+
+
+def test_a_rope_to_a_post_pulls_against_a_push_away_but_not_toward_it():
+    away = solve(tied(0, angle=0, push=(10, 0)))
+    assert away.regime == "static"
+    close(force_of(away, "a", "tension", "t1").magnitude, 10)
+    assert force_of(away, "a", "tension", "t1").angleDeg == 180
+    assert away.hint == "The rope to the post pulls the block to the left with 10.0 N, just enough to balance the push to the right, so it stays put."
+    toward = solve(tied(0, angle=0, push=(10, 180)))
+    assert toward.regime == "moving"
+    close(toward.acceleration, 5)
+    assert toward.hint.endswith("so the block accelerates at 5.00 m/s², and the rope to the post goes slack.")
+
+
+def test_a_rope_to_a_post_holds_a_chain_of_blocks():
+    result = solve(scene(
+        surfaces=[flat(mu_s=0, mu_k=0)], bodies=[block("a", "A", 2, s=0.3), block("b", "B", 3, s=0.6)],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": None}], tethers=[{"id": "t1", "bodyId": "a", "end": 0}],
+        appliedForces=[{"id": "f1", "bodyId": "b", "magnitude": 12, "angleDeg": 0}],
+    ))
+    assert result.regime == "static"
+    close(force_of(result, "a", "tension", "t1").magnitude, 12)
+    close(force_of(result, "b", "tension", "r1").magnitude, 12)
+    close(result.tension, 12)  # the first rope's
+    assert result.hint == "The rope to the post pulls A to the left with 12.0 N and holds everything still."
+
+
+def test_a_rope_to_a_post_takes_what_friction_along_a_chain_cannot_hold():
+    def chain(push):
+        return solve(scene(
+            surfaces=[flat(mu_s=0.3, mu_k=0.2)], bodies=[block("a", "A", 2, s=0.3), block("b", "B", 2, s=0.6)],
+            ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": None}], tethers=[{"id": "t1", "bodyId": "a", "end": 0}],
+            appliedForces=[{"id": "f1", "bodyId": "b", "magnitude": push, "angleDeg": 0}],
+        ))
+    held = chain(10)  # friction can hold 11.8 N
+    assert held.regime == "static" and not [f for f in held.forces if f.exertedBy == "t1"]
+    assert held.hint.endswith("so nothing moves, and the rope to the post stays slack.")
+    pulled = chain(12)
+    close(force_of(pulled, "a", "tension", "t1").magnitude, 12 - 2 * 0.3 * 2 * G)  # 0.24 N
+    close(force_of(pulled, "a", "friction").magnitude, 0.3 * 2 * G)
+    close(force_of(pulled, "b", "friction").magnitude, 0.3 * 2 * G)
+    assert pulled.hint == "Friction cannot hold everything on its own, so the rope to the post pulls A to the left with 0.2 N, and nothing moves."
+
+
+def test_a_rope_to_the_bottom_post_holds_a_block_a_hanging_one_pulls_up_the_slope():
+    top = (200 + 500 * cos(radians(30)), 500 - 500 * sin(radians(30)))
+    result = solve(scene(
+        surfaces=[flat(angle=30, mu_s=0, mu_k=0)], bodies=[block("a", "A", 2), block("b", "B", 4, None, x=top[0] + 20, y=top[1] + 150)],
+        pulleys=[{"id": "p1", "x": top[0], "y": top[1]}], ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+        tethers=[{"id": "t1", "bodyId": "a", "end": 0}],
+    ))
+    assert result.regime == "static"
+    close(force_of(result, "a", "tension", "r1").magnitude, 4 * G)
+    close(force_of(result, "a", "tension", "t1").magnitude, 4 * G - 2 * G * sin(radians(30)))  # 29.4 N
+    assert force_of(result, "a", "tension", "t1").angleDeg == 210
+
+
+def test_a_rope_to_a_hook_holds_a_hanging_block_until_a_push_lifts_it():
+    def hooked(push=None):
+        return scene(bodies=[block("a", "A", 2, None, x=400, y=300)], tethers=[{"id": "t1", "bodyId": "a", "end": "hook", "hookY": 150}],
+                     appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": push[0], "angleDeg": push[1]}] if push else [])
+    still = solve(hooked())
+    assert still.regime == "static"
+    close(force_of(still, "a", "tension", "t1").magnitude, 2 * G)
+    assert force_of(still, "a", "tension", "t1").angleDeg == 90
+    assert still.hint == "The rope to the hook pulls the block up with 19.6 N, just enough to balance the pull down, so it stays put."
+    lifted = solve(hooked((30, 90)))
+    close(lifted.acceleration, (30 - 2 * G) / 2)
+    assert lifted.motion[0].directionDeg == 90
+    assert lifted.hint.endswith("so the block accelerates up at 5.20 m/s², and the rope to the hook goes slack.")
+    pressed = solve(hooked((10, 270)))
+    close(force_of(pressed, "a", "tension", "t1").magnitude, 2 * G + 10)
+
+
+def test_a_ball_tied_to_the_top_of_a_slope_hangs_on_the_rope_alone():
+    result = solve(tied(1, mu_s=0.5, mu_k=0.4, shape="ball"))
+    assert result.regime == "static"
+    close(force_of(result, "a", "tension", "t1").magnitude, 9.8)
+    assert not [f for f in result.forces if f.type == "friction"]  # friction only turns a ball, and it does not turn
+
+
+@pytest.mark.parametrize("tether, code", [
+    ({"id": "t1", "bodyId": "a", "end": "hook", "hookY": 100}, "tether_unknown_ref"),  # a hook for a block on a surface
+    ({"id": "t1", "bodyId": "zz", "end": 0}, "tether_unknown_ref"),
+    ({"id": "t1", "bodyId": "h", "end": 1}, "tether_unknown_ref"),  # a post for a block in the air
+    ({"id": "t1", "bodyId": "h", "end": "hook", "hookY": 290}, "tether_hook"),  # a hook below the block's top
+    ({"id": "t1", "bodyId": "h", "end": "hook"}, "tether_hook"),
+])
+def test_a_rope_to_a_post_needs_a_block_and_a_post_that_fit(tether, code):
+    from app.schemas import validate_scene
+    data = scene(surfaces=[flat()], bodies=[block("a", "A", 2), block("h", "B", 1, None, x=600, y=300)], tethers=[tether])
+    assert [issue.code for issue in validate_scene(data)] == [code]
+
+
+def test_a_block_is_tied_to_one_post_at_most():
+    from app.schemas import validate_scene
+    data = scene(surfaces=[flat()], bodies=[block("a", "A", 2)], tethers=[{"id": "t1", "bodyId": "a", "end": 0}, {"id": "t2", "bodyId": "a", "end": 1}])
+    assert [issue.code for issue in validate_scene(data)] == ["tether_one"]
+    assert solve(data).reason == "Tie a block to one post at most."

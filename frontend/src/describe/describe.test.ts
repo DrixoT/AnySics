@@ -45,7 +45,7 @@ group("describe", () => {
   });
 
   it("sends an empty board as nothing to change", async () => {
-    useSceneStore.getState().loadScene({ version: 2, g: 9.8, surfaces: [], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [] });
+    useSceneStore.getState().loadScene({ version: 2, g: 9.8, surfaces: [], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [], tethers: [] });
     vi.mocked(describeApi).mockResolvedValue(answer());
     await sendDescription();
     expect(vi.mocked(describeApi).mock.calls[0][1]).toBeNull();

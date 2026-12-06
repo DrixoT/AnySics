@@ -5,7 +5,7 @@ import { bodyPose, ropePath, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats, overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBox, surfaceBox, type LabelRect } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBox, surfaceBox, tetherBox, type LabelRect } from "./labels";
 import { answerAt, firstTurn, springRun, springSceneAt } from "./oscillation";
 import { actionBand, graphPlacement, progressAt, roundTime, trackPlacement, travelTime, union } from "./timeline";
 import type { Analysis } from "./api";
@@ -49,6 +49,8 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       ...scene.bodies.map((_, index) => sweep((frame) => bodyBox(frame, frame.bodies[index]))),
       // The coil stretches and squeezes with the block.
       ...scene.springs.flatMap((spring) => springBox(scene, spring) ? [sweep((frame) => springBox(frame, spring)!)] : []),
+      // A rope to a post shortens (and sags) as its block comes toward the post.
+      ...scene.tethers.flatMap((tether, index) => tetherBox(scene, tether) ? [sweep((frame) => tetherBox(frame, frame.tethers[index]) ?? tetherBox(scene, tether)!)] : []),
       ...(() => {
         if (run) return samples.flatMap(({ time, frame }) => aiForceSegments(frame, answerAt(scene, answer, time), settled.scale).map((item) => lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y })));
         const frames = [scene, endScene].map((frame) => aiForceSegments(frame, answer, settled.scale));

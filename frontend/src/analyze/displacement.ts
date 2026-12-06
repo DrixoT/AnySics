@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, baseOf, bodyPose, isHeavy, isRound, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, TETHER_MIN, baseOf, bodyPose, isHeavy, isRound, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface, tetherGeometry } from "../scene/geometry";
 import type { Body, Pulley, Scene } from "../scene/types";
 import type { Analysis } from "./api";
 
@@ -27,10 +27,14 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
     // A pulley at the end the block heads for: it stops a block length short of the wheel.
     const ahead = pulleys.find((pulley) => ((pulley.x - pose.x) * unit.x + (pulley.y - pose.y) * unit.y) * sign > 0);
     if (ahead) available = Math.max(0, available - pulleyRadius(scene, ahead) - PULLEY_GAP);
+    // A block heading for the post its rope is tied to (the rope slack) stops just short of the post.
+    if (scene.tethers.some((tether) => tether.bodyId === body.id && tether.end === (sign > 0 ? 1 : 0))) available -= TETHER_MIN;
     return Math.max(0, available - BODY_SIZE / 2);
   }
-  const pulley = pulleys[0];
+  const pulley = pulleys[0], hook = scene.tethers.find((tether) => tether.bodyId === body.id && tether.end === "hook");
   if (dy < 0 && pulley) return Math.max(0, pose.y - (pulley.y + pulleyRadius(scene, pulley) + PULLEY_GAP + BODY_SIZE / 2));
+  // Lifted toward its hook (the rope slack), it stops just under the hook.
+  if (dy < 0 && hook?.hookY != null) return Math.max(0, pose.y - BODY_SIZE / 2 - (hook.hookY + TETHER_MIN));
   if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
   if (dy > 0) return Math.max(0, FALL_ROOM - arrowBelow - BODY_SIZE / 2);
   return TRAVEL_CAP;
@@ -162,7 +166,8 @@ function pulleyTurn(scene: Scene, pulley: Pulley, shift: (body: Body) => { x: nu
 /**
  * The scene `t` seconds into a uniform run (t past `runEnd` holds the end frame). A block on another moves with its base
  * plus its own slip along the base's top face; one the answer leaves at rest keeps its ground place while its base slides.
- * A round body that turns carries `turnDeg`, how far it has turned, for the drawing only, and so does a pulley with mass.
+ * A round body that turns carries `turnDeg`, how far it has turned, for the drawing only, and so does a pulley with mass;
+ * a rope to a post carries its `length` at the start, so it sags once its block comes closer to the post.
  */
 export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number, answer?: Analysis): Scene {
   if (!moves.length) return scene;
@@ -186,6 +191,7 @@ export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number, 
     }
     return { ...body, x: body.x + own.x, y: body.y + own.y };
   });
-  if (!scene.pulleys.some(isHeavy)) return { ...scene, bodies };
-  return { ...scene, bodies, pulleys: scene.pulleys.map((pulley) => isHeavy(pulley) ? pulleyTurn(scene, pulley, shift, answer) : pulley) };
+  const tethers = scene.tethers.map((tether) => { const layout = tetherGeometry(scene, tether); return layout ? { ...tether, length: layout.length } : tether; });
+  if (!scene.pulleys.some(isHeavy)) return { ...scene, bodies, tethers };
+  return { ...scene, bodies, tethers, pulleys: scene.pulleys.map((pulley) => isHeavy(pulley) ? pulleyTurn(scene, pulley, shift, answer) : pulley) };
 }
