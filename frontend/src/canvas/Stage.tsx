@@ -24,11 +24,14 @@ import { useFreeBody } from "../analyze/freeBody";
 import { BODY_SIZE, bodyPose } from "../scene/geometry";
 import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
-import { SketchPad } from "../describe/SketchPad";
+import { SketchLayer } from "../describe/SketchLayer";
+import { useDescribe } from "../describe/describe";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
   const scene = useSceneStore((state) => state.scene), mode = useSceneStore((state) => state.mode);
+  // Sketch makes the board the page: the scene steps back and only the ink and Sketch's bar take input.
+  const sketching = useDescribe((state) => state.sketching) && mode === "build";
   const tokens = useThemeTokens();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const transform = useStageCamera(scene, size, mode === "analyze" ? ACTION_BAND : 0);
@@ -50,8 +53,14 @@ export function Stage({ children }: { children?: ReactNode }) {
   // Keep canvas pixels in sync with pointer conversion and view-transition snapshots.
   useLayoutEffect(() => { stageRef.current?.draw(); }, [transform, tokens]);
   useEffect(() => { const node = hostRef.current; if (!node) return; const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height })); observer.observe(node); return () => observer.disconnect(); }, []);
+  // Leaving Build closes Sketch (the drawing stays for the next time) and ends a fade still under way.
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => handleCanvasKey(event, (key) => {
+    if (mode === "build") return;
+    const { sketching, inkFading, setSketching } = useDescribe.getState();
+    if (sketching) setSketching(false); else if (inkFading) useDescribe.setState({ inkFading: false });
+  }, [mode]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => !useDescribe.getState().sketching && handleCanvasKey(event, (key) => {
       if ((event.metaKey || event.ctrlKey) && (key.toLowerCase() === "z" || key.toLowerCase() === "y")) {
         if (mode !== "analyze") { event.preventDefault(); if (event.shiftKey || key.toLowerCase() === "y") redo(mode); else undo(mode); }
         return;
@@ -72,7 +81,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   }, [mode, build, exercise]);
 
   return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop} >
-    {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default" }}>
+    {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default", opacity: sketching ? 0.25 : 1, transition: "opacity var(--dur-ui) var(--ease-out-expo)" }}>
       <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={build.selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <BuildLayer
         build={build} scene={scene} motionScene={mode === "analyze" && analyze.moving ? analyze.analysisScene : scene} mode={mode} tokens={tokens} transform={transform} size={size}
         // The spring's x readout: an open force ring hides it, and in Analyze it shows until the Analyze layer mounts and
@@ -84,20 +93,20 @@ export function Stage({ children }: { children?: ReactNode }) {
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
     <div key={mode} className="mode-overlays pointer-events-none absolute inset-0">
-    <BuildScrubbers build={build} scene={scene} mode={mode} transform={transform} size={size} />
+    {!sketching && <BuildScrubbers build={build} scene={scene} mode={mode} transform={transform} size={size} />}
     {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} runCheck={exercise.runCheck} />}
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
-    {mode !== "analyze" && <HistoryControls mode={mode} />}
+    {mode !== "analyze" && !sketching && <HistoryControls mode={mode} />}
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />
     {mode === "analyze" && <FreeBodyPanel scene={scene} answer={playback.answer} t={analyze.t} />}
     <FreeBodyHint show={mode === "analyze" && !!playback.answer?.supported && (playback.status === "done" || playback.status === "paused")} />
-    <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} onInspect={inspect} />
+    {!sketching && <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} onInspect={inspect} />}
     {mode === "build" && <SpringAnnouncer scene={scene} />}
-    {mode === "build" && <DescribeNotes scene={scene} />}
+    {mode === "build" && !sketching && <DescribeNotes scene={scene} />}
     {mode === "build" && <DescribeBox />}
-    {mode === "build" && <SketchPad />}
+    {mode === "build" && <SketchLayer transform={transform} size={size} />}
     </div>
   </div>;
 }

@@ -16,10 +16,12 @@ type Element = Surface | Body | Pulley | Rope | AppliedForce | Spring;
 type SceneStore = {
   scene: Scene; mode: Mode; tool: Tool; selectionId: string | null;
   railDrag: RailDrag | null; setRailDrag: (drag: RailDrag | null) => void;
-  studentForces: StudentForce[]; studentForcesRevision: number; sceneEpoch: number; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
+  studentForces: StudentForce[]; studentForcesRevision: number; sceneEpoch: number;
+  /** The epoch whose scene is framed in the view it was drawn in (a scene built where it was drawn on the board), until its ink has faded. */
+  keptEpoch: number | null; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
   setMode: (mode: Mode) => void; setTool: (tool: Tool) => void; select: (id: string | null) => void;
   addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void; setFindings: (findings: Finding[]) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
-  loadScene: (scene: Scene, presetIndex?: number) => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring", element: Element) => void;
+  loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring", element: Element) => void;
   update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
   applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void;
 };
@@ -50,7 +52,7 @@ function sceneChange(state: SceneStore, scene: Scene) {
 export const useSceneStore = create<SceneStore>((set) => ({
   scene: initialScene(), mode: "build", tool: null, selectionId: null,
   railDrag: null, setRailDrag: (railDrag) => set({ railDrag }),
-  studentForces: [], studentForcesRevision: 0, sceneEpoch: 0, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0,
+  studentForces: [], studentForcesRevision: 0, sceneEpoch: 0, keptEpoch: null, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0,
   setMode: (mode) => { set({ mode, tool: null, selectionId: null, railDrag: null }); logEvent("mode", { mode }); }, setTool: (tool) => set({ tool }), select: (selectionId) => set({ selectionId }),
   addStudentForce: (force) => { set((state) => ({ studentForces: [...state.studentForces, force], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: force.id, checkState: "idle", findings: [], feedbackStep: 0 })); logEdit({ action: "add", elementType: force.type }); },
   updateStudentForce: (id, patch) => { set((state) => ({ studentForces: state.studentForces.map((force) => force.id === id ? { ...force, ...patch } : force), studentForcesRevision: state.studentForcesRevision + 1, findings: state.findings.filter((finding) => finding.studentForceId !== id), checkState: "idle", feedbackStep: 0 })); logEdit({ action: "update", elementType: "force" }); },
@@ -58,7 +60,8 @@ export const useSceneStore = create<SceneStore>((set) => ({
   selectStudentForce: (id) => set({ selectedStudentForceId: id }), setCheckState: (checkState) => set({ checkState }), setFindings: (findings) => set({ findings, checkState: "done", feedbackStep: 0 }), setFeedbackStep: (feedbackStep) => set({ feedbackStep }), resetExercise: () => set((state) => ({ studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })),
   applySceneSnapshot: (scene) => { set((state) => ({ ...sceneChange(state, scene), selectionId: null, tool: null })); logEdit({ action: "undo", elementType: "scene" }); },
   applyForcesSnapshot: (forces) => { set((state) => ({ studentForces: forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); logEdit({ action: "undo", elementType: "forces" }); },
-  loadScene: (scene, presetIndex) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, tool: null, selectionId: null, studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
+  loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
+  releaseFrame: () => set((state) => state.keptEpoch === null ? state : { keptEpoch: null }),
   add: (kind, element) => { set((state) => {
     const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs";
     const scene = { ...state.scene, [key]: [...state.scene[key], element] } as Scene;

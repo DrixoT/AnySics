@@ -14,7 +14,7 @@ Exercise, Analyze), so nothing has to be found by hovering. The other words
 painted on screen are the wordmark "AnySics", a single feedback line when
 the student did something, a short how-to tooltip on hover or focus, the
 first-run guide and its help button, the Describe and Sketch buttons and,
-once opened, the student's own words or drawing (and the pad's Pen and Text
+once opened, the student's own words or drawing (and Sketch's Pen and Text
 tool names) and the notes on what the AI assumed, and
 physics notation exactly as it appears in a textbook (m, θ, μs, μk, g, F,
 N, f, T, a, mg, numbers with units).
@@ -156,24 +156,33 @@ AI glow. Shadows are tinted from Ink at low alpha.
   it cannot draw leaves the board alone and puts the reason on the line,
   in Signal.
 - **Sketch:** in Build, a 44px Panel button with a Cobalt scribble glyph
-  and its name, right of Describe (8px apart). It opens a Panel card over
-  the whole canvas (12px inset, 8px radius): a Pen / Text tool toggle
-  (Cobalt when on) and undo, clear and close glyphs on top; the page, a
-  Paper area with a hairline border where the pen draws 3px round strokes
-  in Ink; under it an optional one-line caption on Paper and a 44px Cobalt
-  send button (arrow); and one Muted line saying how a drawing is read (a
-  line is a surface, a box a block, a small circle a pulley, an arrow from
-  a block a push, a zigzag a spring, Text writes values). Text puts a small
-  field where the page is clicked; Enter places the value in Geist 18px.
-  Ctrl+Z takes back the last stroke or value, Escape closes; the drawing
-  stays for the next opening. Sending crops the page to the drawing and
-  sends it black on white as a PNG, with its strokes and typed values; the
-  AI reads it into the same sketch as Describe, so the board lands the
-  same way (one undo step, the notes card) and the card closes. A drawing
-  never changes the board: it is always a new situation. While the AI
-  works, the send button becomes a stop square and a skeleton bar
-  replaces the line; a drawing it cannot read keeps the card open and
-  puts the reason on the line, in Signal.
+  and its name, right of Describe (8px apart). It makes the board the
+  page: the diagram steps back to 25% opacity, the rail to 40% (inert),
+  the canvas's other controls go away, and the pen draws 3px round strokes
+  in Ink right on the board. The ink is kept in board units, so it stays
+  where it was drawn. A Panel bar sits at the canvas's top centre (at most
+  760px wide, 16px from the top, 8px radius): a Pen / Text tool toggle
+  (Cobalt when on), undo and clear glyphs, an optional one-line caption on
+  Paper, a 44px Cobalt send button (arrow) and a close glyph; under them
+  one Muted line saying how a drawing is read (a line is a surface, a box
+  a block, a circle a pulley, an arrow from a block a push, a zigzag a
+  spring, Text writes values). Text puts a small field where the board is
+  clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
+  last stroke or value (not the board's last edit), Escape closes; the
+  drawing stays for the next opening. Sending crops the board to the
+  drawing and sends it black on white as a PNG (at its size on screen, at
+  most 1568px on its long side), with its strokes, its typed values and
+  where it sits on the board. The AI reads it into the same sketch as
+  Describe and says where each surface, block, pulley and spring was
+  drawn; written values win over what the drawing shows. The backend
+  builds the scene there: each surface run fits its drawn ends, the blocks
+  sit along it where they were drawn, pulleys at their surface's end or
+  where drawn, hanging blocks at their drawn height. So the board lands
+  right under the ink, as one undo step with the notes card, and the ink
+  fades out over it. A drawing never changes the board: it is always a
+  new situation. While the AI works, the send button becomes a stop
+  square and a skeleton bar replaces the line; a drawing it cannot read
+  keeps Sketch open and puts the reason on the line, in Signal.
 - **Describe notes:** after a described scene lands, a 320px Panel card
   at the canvas's top right lists, one line each, what the AI assumed
   (Cobalt question glyph), left out (Signal eye-slash glyph) or drew more
@@ -298,7 +307,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   `--dur-arrow`, `--dur-rail` (280ms).
 - Camera: the diagram eases to a new framing over 320ms (preset load,
   added element, rail slide, resize) and holds still while a drag or scrub
-  is in progress.
+  is in progress. A board built from a drawing keeps the view it was drawn
+  in (moving only if the board would touch its edge) while the ink fades
+  out over it in 900ms, then eases to its usual framing.
 - Mode switch: the Cobalt indicator slides between segments; mode overlays
   fade in over 150ms; the diagram itself stays put. Theme changes crossfade
   the whole page (View Transitions) in 200ms.
@@ -316,9 +327,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 ## 8. Anti-Patterns (Banned)
 
 No headings, section titles or empty-state copy; the only labels are the
-tool and mode names, Describe, Sketch and the pad's Pen and Text, and the
+tool and mode names, Describe, Sketch and its Pen and Text, and the
 only helper text is the tooltips, the key dialog's sentence, the describe
-box's line, the sketch pad's line and the
+box's line, Sketch's line and the
 first-run guide. No
 emojis. No Inter. No pure black. No neon or outer glows. No gradient text.
 No em-dashes or en-dashes in any string. No three equal cards. No

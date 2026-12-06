@@ -91,9 +91,13 @@
 .animate-ui-state[data-state="closed"] { animation: ui-state-closed var(--dur-ui) var(--ease-out-expo); }
 
 .shell-rail { width: 72px; flex-shrink: 0; overflow: hidden; transition: width var(--dur-rail) var(--ease-out-expo); }
-.shell-rail > * { height: 100%; transition: transform var(--dur-rail) var(--ease-out-expo); }
+.shell-rail > * { height: 100%; transition: transform var(--dur-rail) var(--ease-out-expo), opacity var(--dur-ui) var(--ease-out-expo); }
 .shell-rail[data-collapsed="true"] { width: 0; }
 .shell-rail[data-collapsed="true"] > * { transform: translateX(-100%); }
+.shell-rail[data-dimmed="true"] > * { opacity: .4; }
+/* Sketch: a drawing's ink stays a moment over the board built under it, then fades out. */
+@keyframes sketch-ink-out { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
+.sketch-ink-out { animation: sketch-ink-out 900ms var(--ease-out-expo) forwards; }
 .mode-indicator { position: absolute; left: 4px; top: 4px; width: var(--mode-width); height: 44px; border-radius: var(--radius); background: var(--accent); pointer-events: none; transition: transform var(--dur-ui) var(--ease-out-expo); }
 .mode-switch { --mode-width: 112px; }
 .mode-switch [data-slot="toggle-group-item"] { position: relative; width: var(--mode-width); gap: 6px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }

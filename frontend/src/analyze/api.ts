@@ -76,13 +76,17 @@ export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: 
 export type Described = { drawable: boolean; reason: string | null; scene: Scene | null; notes: DescribeNote[]; startsFrom: "nothing" | "current" };
 /** The scene a description gives, drawn by the backend from the AI's sketch. The board goes along so it can be changed. */
 export function describe(text: string, scene: Scene | null, signal?: AbortSignal, drawing?: Drawing) {
-  const body = drawing ? { text, scene: null, image: drawing.image, strokes: drawing.strokes, labels: drawing.labels ?? [] } : { text, scene };
+  const body = drawing ? { text, scene: null, image: drawing.image, strokes: drawing.strokes, labels: drawing.labels ?? [], frame: drawing.frame ?? null } : { text, scene };
   return request<Described>("/api/describe", { method: "POST", body: JSON.stringify(body), signal });
 }
-/** A freehand drawing from the sketch pad: the page as a PNG data URL (what the AI reads), and its pen strokes as
- * [x, y] page points and its typed labels (what the backend reads by rules when it runs without the AI; the AI gets
- * the labels too, to read their values exactly). */
-export type Drawing = { image: string; strokes: number[][][]; labels?: { x: number; y: number; text: string }[] };
+/** A freehand drawing made on the board: the drawing as a PNG data URL (what the AI reads), its pen strokes as [x, y]
+ * image points and its typed labels (the AI places what it reads with them; without the AI the backend reads them by
+ * rules), and where the image sits on the board (its pixel (x, y) is the world point (left + x / scale, top + y /
+ * scale)), so the board is built where each element was drawn. */
+export type Drawing = {
+  image: string; strokes: number[][][]; labels?: { x: number; y: number; text: string }[];
+  frame?: { left: number; top: number; scale: number; width: number; height: number };
+};
 export type RegimeField = "mass" | "angleDeg" | "muS" | "magnitude" | "k";
 export type RegimeSegment = { start: number; end: number; regime: "static" | "moving" | "unsupported"; way: string | null };
 /** Where, as one value sweeps `low` to `high`, the scene stays at rest or moves (and which way): from the solver. */

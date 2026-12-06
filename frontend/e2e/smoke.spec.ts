@@ -294,17 +294,28 @@ test("describe a situation in words, check what was assumed, undo it", async ({ 
   await expect(notes).toHaveCount(0);
 });
 
-test("sketch a situation freehand, label its values, and get the board", async ({ page }) => {
+test("sketch a situation freehand on the board, label its values, and get the board right where it was drawn", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
   await page.reload();
-  const texts = () => page.evaluate(() => ((window as unknown as { Konva?: { stages: { find: (selector: string) => { text: () => string }[] }[] } }).Konva?.stages[0]?.find("Text") ?? []).map((node) => node.text()));
+  type KonvaNode = { text: () => string; x: () => number; y: () => number; scaleX: () => number; getClientRect: () => { x: number; y: number; width: number; height: number } };
+  type KonvaStage = { find: (selector: string) => KonvaNode[]; getLayers: () => { getChildren: () => KonvaNode[] }[] };
+  const texts = () => page.evaluate(() => ((window as unknown as { Konva?: { stages: KonvaStage[] } }).Konva?.stages[0]?.find("Text") ?? []).map((node) => node.text()));
+  // The camera is the first group of the stage's layer: a screen point (x, y) on the stage is the world point ((x − its x) / its scale, …).
+  const camera = () => page.evaluate(() => { const group = (window as unknown as { Konva: { stages: KonvaStage[] } }).Konva.stages[0].getLayers()[0].getChildren()[0]; return { x: group.x(), y: group.y(), scale: group.scaleX() }; });
+  // Where on the board (in world units) the middle of a block showing this mass is, read with the camera of the same frame.
+  const blockAt = (mass: string) => page.evaluate((mass) => {
+    const stage = (window as unknown as { Konva: { stages: KonvaStage[] } }).Konva.stages[0], group = stage.getLayers()[0].getChildren()[0];
+    const rect = stage.find("Text").find((node) => node.text() === mass)?.getClientRect();
+    return rect ? [(rect.x + rect.width / 2 - group.x()) / group.scaleX(), (rect.y + rect.height / 2 - group.y()) / group.scaleX()] : null;
+  }, mass);
   await expect.poll(texts).toEqual(expect.arrayContaining(["2.0 kg", "3.0 kg"]));
 
   await page.getByRole("button", { name: "Sketch", exact: true }).click();
-  const pad = page.getByRole("dialog", { name: "Sketch" });
-  await expect(pad.getByRole("status")).toContainText("A line is a surface, a box a block");
-  const area = await pad.getByRole("img", { name: "Drawing area" }).boundingBox();
+  const bar = page.getByRole("dialog", { name: "Sketch" });
+  await expect(bar.getByRole("status")).toContainText("a line is a surface, a box a block");
+  // The board itself is the page.
+  const area = await page.getByRole("img", { name: "Drawing area" }).boundingBox();
   if (!area) throw new Error("no drawing area");
   const at = (x: number, y: number) => [area.x + x, area.y + y] as const;
   const stroke = async (points: [number, number][]) => {
@@ -317,29 +328,39 @@ test("sketch a situation freehand, label its values, and get the board", async (
     const c = Math.cos(tilt), s = Math.sin(tilt);
     return ([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -0.9]] as const).map(([x, y]) => [cx + half * (x * c - y * s), cy + half * (x * s + y * c)]);
   };
-  // An incline rising to the right at about 30°, a block on it, a pulley at the top, a rope, and a hanging block.
-  const a = Math.PI / 6, low: [number, number] = [100, 420], high: [number, number] = [100 + 400 * Math.cos(a), 420 - 400 * Math.sin(a)];
+  // An incline rising to the right at about 30°, a block on it, a pulley at the top, a rope, and a hanging block, below the bar.
+  const a = Math.PI / 6, low: [number, number] = [160, 520], high: [number, number] = [160 + 400 * Math.cos(a), 520 - 400 * Math.sin(a)];
   const mid: [number, number] = [low[0] + 200 * Math.cos(a) - 30 * Math.sin(a), low[1] - 200 * Math.sin(a) - 30 * Math.cos(a)];
+  const hanging: [number, number] = [high[0] + 24, high[1] + 160];
   await stroke([low, high]);
   await stroke(box(mid[0], mid[1], 25, -a));
   await stroke(Array.from({ length: 25 }, (_, i) => [high[0] + 10 + 14 * Math.cos(i * Math.PI / 12), high[1] - 10 + 14 * Math.sin(i * Math.PI / 12)] as [number, number]));
   await stroke([mid, high]);
-  await stroke(box(high[0] + 24, high[1] + 160));
+  await stroke(box(...hanging));
   // Undo takes back the last stroke, which is drawn again.
   await page.keyboard.press("ControlOrMeta+z");
-  await stroke(box(high[0] + 24, high[1] + 160));
+  await stroke(box(...hanging));
   // Values typed next to the blocks.
-  await pad.getByRole("radio", { name: "Text" }).click();
+  await bar.getByRole("radio", { name: "Text" }).click();
   for (const [x, y, text] of [[mid[0] - 30, mid[1] - 60, "5 kg"], [high[0] + 60, high[1] + 160, "3 kg"], [low[0] + 80, low[1] - 14, "30°"]] as const) {
     await page.mouse.click(...at(x, y));
-    await pad.getByRole("textbox", { name: "Label" }).fill(text);
-    await pad.getByRole("textbox", { name: "Label" }).press("Enter");
+    await page.getByRole("textbox", { name: "Label" }).fill(text);
+    await page.getByRole("textbox", { name: "Label" }).press("Enter");
   }
-  await pad.getByRole("button", { name: "Make the board" }).click();
-  await expect(pad).toHaveCount(0);
+  const drawnIn = await camera();
+  const world = ([x, y]: [number, number]) => [(x - drawnIn.x) / drawnIn.scale, (y - drawnIn.y) / drawnIn.scale];
+  await bar.getByRole("button", { name: "Make the board" }).click();
+  await expect(bar).toHaveCount(0);
   await expect.poll(texts).toEqual(expect.arrayContaining(["5.0 kg", "3.0 kg"]));
   await expect(page.locator('#stage-host .canvas-element-button[aria-label="Block B"]')).toHaveCount(1);
   await expect(page.getByRole("region", { name: "What the AI assumed" })).toContainText("Read without the AI");
+  // Each block is built where its box was drawn, and the ink fades out over the board.
+  for (const [mass, drawn] of [["5.0 kg", mid], ["3.0 kg", hanging]] as const) {
+    const [x, y] = world(drawn), built = await blockAt(mass);
+    expect(built, mass).not.toBeNull();
+    expect(Math.hypot(built![0] - x, built![1] - y), mass).toBeLessThan(25);
+  }
+  await expect(page.getByRole("img", { name: "Drawing area" })).toHaveCount(0);
 
   // It plays in Analyze: (3 g − 5 g sin 30°) / 8 kg ≈ 0.61 m/s².
   await page.getByRole("radio", { name: "Analyze" }).click();
@@ -348,14 +369,14 @@ test("sketch a situation freehand, label its values, and get the board", async (
   await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+0\.61\s+m\/s²/);
   await page.getByRole("radio", { name: "Build" }).click();
 
-  // The drawing is still on the pad when it opens again; a page with no block says what to draw.
+  // The drawing is still on the board when Sketch opens again; a drawing with no block says what to draw.
   await page.getByRole("button", { name: "Sketch", exact: true }).click();
-  await expect(pad.getByRole("button", { name: "Clear the drawing" })).toBeEnabled();
-  await pad.getByRole("button", { name: "Clear the drawing" }).click();
-  await stroke([[100, 300], [400, 300]]);
-  await pad.getByRole("button", { name: "Make the board" }).click();
-  await expect(pad.getByRole("status")).toContainText("closed box");
+  await expect(bar.getByRole("button", { name: "Clear the drawing" })).toBeEnabled();
+  await bar.getByRole("button", { name: "Clear the drawing" }).click();
+  await stroke([[160, 400], [460, 400]]);
+  await bar.getByRole("button", { name: "Make the board" }).click();
+  await expect(bar.getByRole("status")).toContainText("closed box");
   await page.keyboard.press("Escape");
-  await expect(pad).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
   await expect.poll(texts).toEqual(expect.arrayContaining(["5.0 kg", "3.0 kg"]));
 });

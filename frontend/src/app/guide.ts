@@ -22,7 +22,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   },
   {
     target: 'button[aria-label="Describe"]', side: "top", title: "Or describe it, or sketch it",
-    body: "Type the situation as a problem states it, or press Sketch and draw it freehand, and the AI lays it out here. A list shows what it assumed: click a line to check that value on the diagram.",
+    body: "Type the situation as a problem states it, or press Sketch and draw it freehand right on the board, and the AI builds it where you drew it. A list shows what it assumed: click a line to check that value on the diagram.",
   },
   {
     target: '[role="radio"][aria-label="Exercise"]', side: "bottom", title: "2. Draw the forces",

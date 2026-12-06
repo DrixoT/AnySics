@@ -18,23 +18,43 @@ export function easeCamera(from: CameraFrame, to: CameraFrame, progress: number,
   return { scale, offsetX, offsetY, worldToScreen: (x, y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x, y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) };
 }
 
+const union = (a: Box, b: Box): Box => ({ minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) });
+/** The room a scene built where it was drawn keeps from the edge of the view, in world units. */
+const KEPT_ROOM = 40;
+
+/**
+ * The world box the camera frames: a new scene epoch frames its own scene (`padded`), and within an epoch the box only
+ * grows. A scene built where it was drawn on the board (`kept`) starts from the view it was drawn in instead, growing
+ * only as far as the scene needs (`kept.fit`), so that it lands right under the ink.
+ */
+export function frameBox(previous: { epoch: number; box: Box } | null, padded: Box, epoch: number, kept?: { view: Box; fit: Box }): Box {
+  if (previous?.epoch === epoch) return union(previous.box, kept?.fit ?? padded);
+  return kept ? union(kept.view, kept.fit) : padded;
+}
+
 /**
  * The frame grows within a scene epoch, holds during gestures, and eases between fits. In Analyze it leaves
  * `reserveBottom` screen px free under the scene for the action row, and room under each hanging block to fall into.
  */
 export function useStageCamera(scene: Scene, size: { width: number; height: number }, reserveBottom = 0): StageTransform {
-  const sceneEpoch = useSceneStore((state) => state.sceneEpoch), frameRef = useRef<{ epoch: number; box: Box } | null>(null);
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch), keptEpoch = useSceneStore((state) => state.keptEpoch), frameRef = useRef<{ epoch: number; box: Box } | null>(null);
   const gesture = useHistory((state) => state.gesture);
+  const displayed = useRef<CameraFrame | null>(null);
   const frame = useMemo(() => {
     if (gesture && frameRef.current) return frameRef.current.box;
     const empty = !scene.surfaces.length && !scene.bodies.length && !scene.pulleys.length;
     const bounds = sceneBounds(scene);
     const padded = empty ? { minX: 0, minY: 0, maxX: WORLD_W, maxY: WORLD_H } : { minX: bounds.minX - 120, minY: bounds.minY - 140, maxX: bounds.maxX + 120, maxY: bounds.maxY + 140 };
-    const previous = frameRef.current;
-    const box = !previous || previous.epoch !== sceneEpoch ? padded : { minX: Math.min(previous.box.minX, padded.minX), minY: Math.min(previous.box.minY, padded.minY), maxX: Math.max(previous.box.maxX, padded.maxX), maxY: Math.max(previous.box.maxY, padded.maxY) };
+    // A scene built where it was drawn keeps the view on screen when it lands (the size is read then, not followed).
+    const shown = displayed.current, room = size.height - reserveBottom;
+    const kept = keptEpoch === sceneEpoch && !empty && shown && size.width > 0 && room > 0 ? {
+      view: { minX: -shown.offsetX / shown.scale, minY: -shown.offsetY / shown.scale, maxX: (size.width - shown.offsetX) / shown.scale, maxY: (room - shown.offsetY) / shown.scale },
+      fit: { minX: bounds.minX - KEPT_ROOM, minY: bounds.minY - KEPT_ROOM, maxX: bounds.maxX + KEPT_ROOM, maxY: bounds.maxY + KEPT_ROOM },
+    } : undefined;
+    const box = frameBox(frameRef.current, padded, sceneEpoch, kept);
     frameRef.current = { epoch: sceneEpoch, box };
     return box;
-  }, [scene, sceneEpoch, gesture]);
+  }, [scene, sceneEpoch, keptEpoch, gesture]);
   // Blocks in the air only (hanging, falling or on a hook spring; not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
   const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter(inAir).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
   const target = useMemo(() => {
@@ -44,7 +64,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     return { scale, offsetX, offsetY };
   }, [size.width, size.height, frame.minX, frame.minY, frame.maxX, frame.maxY, fallBottom, reserveBottom]);
   const [transform, setTransform] = useState(() => easeCamera(target, target, 1));
-  const displayed = useRef(transform), initialized = useRef(false);
+  const initialized = useRef(false);
   useLayoutEffect(() => { displayed.current = transform; window.dispatchEvent(new Event("anysics-stage-transform")); }, [transform]);
   useLayoutEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -53,7 +73,8 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
       cancel?.();
       if (!size.width || !size.height) return;
       const from = displayed.current;
-      if (from.scale === target.scale && from.offsetX === target.offsetX && from.offsetY === target.offsetY) return;
+      // Equal up to rounding (a view kept as it was comes back through the fit with a little of it).
+      if (!from || Math.abs(from.scale - target.scale) < 1e-9 && Math.abs(from.offsetX - target.offsetX) < 1e-6 && Math.abs(from.offsetY - target.offsetY) < 1e-6) return;
       if (gesture || media.matches || !initialized.current) setTransform(easeCamera(from, target, 1, gesture));
       else {
         // Start now so continuous resize targets still advance on their first frame.
