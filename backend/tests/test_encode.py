@@ -192,3 +192,12 @@ def test_a_round_body_says_what_it_is_and_that_it_rolls():
     assert described["relations"] == ["a is a solid cylinder (I = 1/2 m r^2 about its centre) that can roll along s1: friction "
                                       "at its contact point turns it as well as pushing it, and a rope or push on it acts at its centre."]
     assert "shape" not in physical_scene(rolling("block"))["bodies"][0]
+
+
+def test_a_pulley_with_mass_says_its_mass_and_that_the_rope_turns_it():
+    from tests.test_system import atwood
+    described = physical_scene(atwood(2, 3, 2))
+    assert described["pulleys"] == [{"id": "p1", "massKg": 2.0}]
+    assert described["relations"][-1] == ("Pulley p1 has a mass of 2.0 kg: it is a uniform disc (I = 1/2 M r^2) that the rope turns "
+                                          "without slipping, so while it turns the rope pulls harder on one side of it than on the other.")
+    assert physical_scene(atwood(2, 3, 0))["pulleys"] == [{"id": "p1"}]

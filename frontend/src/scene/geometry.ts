@@ -1,6 +1,6 @@
 import type { Body, Pulley, Rope, Scene, Shape, Spring, Surface } from "./types";
-import { CONTACT_TOLERANCE, isRound } from "./validate";
-export { isRound };
+import { CONTACT_TOLERANCE, isHeavy, isRound } from "./validate";
+export { isHeavy, isRound };
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
 export const BODY_SIZE = 56;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "θ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
+const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
 // The names painted under the tool glyphs and beside the mode glyphs, the Describe and Sketch buttons in Build and the Play my forces
 // button in Exercise.
@@ -431,4 +431,37 @@ test("a circle drawn resting on a line is a ball: it rolls in Analyze, and the s
   await expect(page.locator('#stage-host .canvas-element-button[aria-label="Ring A"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(ball).toHaveCount(1);
+});
+
+test("a pulley given a mass turns with the rope, so the rope pulls each side differently", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 4", exact: true }).click();
+  // Build: the selected pulley offers its mass M, 0 while it is massless; typing 2 makes it a 2 kg disc.
+  await page.locator('#stage-host .canvas-element-button[aria-label="Pulley"]').focus();
+  const mass = page.getByRole("button", { name: "Pulley mass in kilograms, 0 for a massless pulley" });
+  await expect(mass).toContainText("0.0");
+  await expect(page.getByLabel("Frictionless")).toHaveCount(1);
+  await mass.focus();
+  await mass.press("Enter");
+  await page.getByRole("textbox", { name: "Pulley mass in kilograms, 0 for a massless pulley" }).fill("2");
+  await page.getByRole("textbox", { name: "Pulley mass in kilograms, 0 for a massless pulley" }).press("Enter");
+  const heavy = page.locator('#stage-host .canvas-element-button[aria-label="Pulley, M 2.0 kg"]');
+  await expect(heavy).toHaveCount(1);
+  await assertTextCensus(page);
+
+  // Analyze: a = (3 - 2) g / (2 + 3 + 2/2) = 1.63 m/s², and each side's tension differs by the 1.6 N it takes to turn the wheel.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+1\.63\s+m\/s²/);
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/T\s+22\.9\s+N,\s+24\.5\s+N/);
+
+  // Build: one undo makes it massless again.
+  await page.getByRole("radio", { name: "Build" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(heavy).toHaveCount(0);
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Pulley"]')).toHaveCount(1);
 });

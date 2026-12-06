@@ -140,3 +140,13 @@ def test_hints_on_a_rolling_ball_speak_of_rolling():
     assert templates([turned], reference, scene)[0]["explanation"] == "The friction points along the surface, against the way its contact point would slide."
     missing = next(finding for finding in wrong if finding.kind == "missing")
     assert templates([missing], reference, scene)[0]["question"] == "Is anything else pushing or pulling on this ball?"
+
+
+def test_a_tension_hint_says_a_turning_pulley_pulls_each_side_differently():
+    from tests.test_system import atwood
+    scene = atwood(2, 3, 2)
+    reference = solve(scene)
+    pull = next(force for force in reference.forces if force.type == "tension" and force.bodyId == "a")
+    drawn = student_force(id="sf1", bodyId="a", type="tension", exertedBy="r1", angleDeg=pull.angleDeg, magnitude=24.5)
+    size = next(finding for finding in compare(reference, [drawn]) if finding.kind == "wrong_magnitude")
+    assert templates([size], reference, scene)[0]["explanation"] == "The 2.0 kg pulley turns, so the rope pulls each side differently, and T is 22.9 N here."

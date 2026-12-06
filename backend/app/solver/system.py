@@ -10,6 +10,10 @@ well as pushing it along. While it rolls without slipping its contact point stay
 f = -k·m·a; that is its "holding" friction, kept within μs·N like a block's. When friction cannot give that much, the
 contact point slips the way the centre's and the spin's accelerations add up to, and kinetic friction acts against it.
 
+A pulley with mass is a uniform disc that the rope turns without slipping. Its rim is one more thing that moves, with
+an inertia k·M (k = 1/2), and each side of the rope is a rope of its own from a block to the rim: the rim's speed is the
+rope's, and the two sides' tensions differ by k·M times the rim's acceleration. Each side can go slack on its own.
+
 Which of these happens is decided by cases, as an expert would: every combination of taut or slack ropes, touching or
 parting blocks, and holding or slipping friction is solved as a linear system, and the first combination whose answer
 is consistent (taut ropes pull, touching blocks push, held friction stays within μs·N, slipping blocks slip the way
@@ -21,7 +25,10 @@ from dataclasses import dataclass, field
 from itertools import product
 from math import atan2, cos, degrees, hypot, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, ROLL_FACTOR, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair, is_round, is_wall
+from app.schemas import (
+    BODY_SIZE, CONTACT_TOLERANCE, PULLEY_ROLL, ROLL_FACTOR, Analysis, Body, Force, Motion, Pulley, Scene, Spring, Surface, friction_pair, is_heavy, is_round,
+    is_wall,
+)
 
 UNITS_PER_METRE = 40
 EPSILON = 1e-9
@@ -70,13 +77,26 @@ class Member:
 @dataclass
 class Link:
     """A rope (pulls, tension ≥ 0) or two touching blocks (push, ≥ 0). `sa`/`sb`: ±1, the way along each block's track
-    toward its pulley or toward the other block."""
+    toward its pulley or toward the other block. One side of a rope over a pulley with mass joins its block (`a`) to the
+    pulley's rim (`b`), whose way is the rope's from the rope's first block to its second; `rope` is then the rope's id."""
     kind: str
     id: str
     a: str
     b: str
     sa: int
     sb: int
+    rope: str | None = None
+
+    @property
+    def agent(self) -> str:
+        return self.rope or self.id
+
+
+@dataclass
+class Rim:
+    """The rim of a pulley with mass: it moves with the rope over it, and turning it takes k·M times its acceleration."""
+    pulley: Pulley
+    inertia: float
 
 
 @dataclass
@@ -223,6 +243,7 @@ class System:
         self.scene = scene
         self.g = float(scene.g)
         self.members: dict[str, Member] = {}
+        self.rims: dict[str, Rim] = {}
         self.links: list[Link] = []
         self.rubs: list[Rub] = []
         self.failure: str | None = None
@@ -300,7 +321,14 @@ class System:
                 self.links.append(Link("rope", rope.id, a.body.id, b.body.id, toward, -toward))
             else:
                 pulley = next(p for p in scene.pulleys if p.id == rope.pulleyId)
-                self.links.append(Link("rope", rope.id, a.body.id, b.body.id, self._toward(a, pulley), self._toward(b, pulley)))
+                if is_heavy(pulley):
+                    # Each side joins its block to the rim, which moves the way the rope runs from the first block to the second.
+                    rim = f"rim:{pulley.id}"
+                    self.rims[rim] = Rim(pulley, PULLEY_ROLL * float(pulley.mass))
+                    self.links.append(Link("rope", rope.id, a.body.id, rim, self._toward(a, pulley), -1, rope=rope.id))
+                    self.links.append(Link("rope", f"{rope.id}:far", b.body.id, rim, self._toward(b, pulley), 1, rope=rope.id))
+                else:
+                    self.links.append(Link("rope", rope.id, a.body.id, b.body.id, self._toward(a, pulley), self._toward(b, pulley)))
 
         on_surface = [m for m in self.members.values() if m.kind == "surface"]
         for index, first in enumerate(on_surface):
@@ -337,14 +365,14 @@ class System:
     # -- solving by cases -------------------------------------------------------------------------------------------
     def _solve_case(self, taut: tuple[bool, ...], slips: tuple[int, ...]) -> tuple[Outcome, float] | None:
         """One combination: active links (taut ropes, touching blocks) and each rub's state (0 holds, ±1 slips that way)."""
-        ids = list(self.members)
+        ids = list(self.members) + list(self.rims)
         index = {body_id: i for i, body_id in enumerate(ids)}
         active = [link for link, on in zip(self.links, taut) if on]
         holding = [rub for rub, slip in zip(self.rubs, slips) if slip == 0]
         n, columns = len(ids), len(ids) + len(active) + len(holding)
         rows: list[list[float]] = []
         rhs: list[float] = []
-        known = {body_id: self.members[body_id].known for body_id in ids}
+        known = {body_id: self.members[body_id].known for body_id in self.members} | {rim: 0.0 for rim in self.rims}
         for rub, slip in zip(self.rubs, slips):
             if slip:
                 friction = -slip * rub.mu_k * rub.normal
@@ -353,7 +381,7 @@ class System:
                     known[rub.base] -= friction
         for body_id in ids:
             row = [0.0] * columns
-            row[index[body_id]] = float(self.members[body_id].body.mass)
+            row[index[body_id]] = self.rims[body_id].inertia if body_id in self.rims else float(self.members[body_id].body.mass)
             for j, link in enumerate(active):
                 if link.a == body_id:
                     row[n + j] -= link.sa if link.kind == "rope" else -link.sa
@@ -454,8 +482,9 @@ def _label(scene: Scene, body_id: str) -> str:
 
 
 def _groups(system: System, outcome: Outcome) -> list[list[str]]:
-    """Blocks that move as one: joined by taut ropes, by blocks pressing on each other, or by friction that holds."""
-    parent = {body_id: body_id for body_id in system.members}
+    """Blocks that move as one: joined by taut ropes (over a pulley with mass, through its rim), by blocks pressing on
+    each other, or by friction that holds."""
+    parent = {body_id: body_id for body_id in [*system.members, *system.rims]}
 
     def find(item: str) -> str:
         while parent[item] != item:
@@ -476,7 +505,8 @@ def _groups(system: System, outcome: Outcome) -> list[list[str]]:
 
 
 def _gear(system: System, outcome: Outcome, group: list[str]) -> dict[str, int]:
-    """How each block of a linked group moves when the first one moves +1 along its track: ±1 per block."""
+    """How each block of a linked group moves when the first one moves +1 along its track: ±1 per block. A rope over a
+    pulley with mass passes the motion on through the pulley's rim."""
     gears = {group[0]: 1}
     changed = True
     while changed:
@@ -485,7 +515,7 @@ def _gear(system: System, outcome: Outcome, group: list[str]) -> dict[str, int]:
             if link.id not in outcome.links:
                 continue
             for here, there, s_here, s_there in ((link.a, link.b, link.sa, link.sb), (link.b, link.a, link.sb, link.sa)):
-                if here in gears and there in group and there not in gears:
+                if here in gears and (there in group or there in system.rims) and there not in gears:
                     gears[there] = -gears[here] * s_here * s_there
                     changed = True
         for rub in system.rubs:
@@ -494,7 +524,7 @@ def _gear(system: System, outcome: Outcome, group: list[str]) -> dict[str, int]:
                     if here in gears and there in group and there not in gears:
                         gears[there] = gears[here]
                         changed = True
-    return gears
+    return {body_id: gear for body_id, gear in gears.items() if body_id in system.members}
 
 
 def _way(member: Member, sign: float) -> str:
@@ -526,7 +556,7 @@ def solve_system(scene: Scene) -> Analysis:
 def _answer(system: System, outcome: Outcome) -> Analysis:
     scene, g = system.scene, system.g
     forces: list[Force] = []
-    moving = {body_id: a for body_id, a in outcome.accelerations.items() if abs(a) > 1e-9 * max(1.0, g)}
+    moving = {body_id: a for body_id, a in outcome.accelerations.items() if body_id in system.members and abs(a) > 1e-9 * max(1.0, g)}
 
     def add(body_id: str, kind: str, magnitude: float, angle: float, agent: str, regime: str | None = None, optional: bool = False) -> None:
         if magnitude <= 1e-9:
@@ -565,7 +595,7 @@ def _answer(system: System, outcome: Outcome) -> Analysis:
                     continue
                 value = outcome.links[link.id]
                 if link.kind == "rope":
-                    add(body_id, "tension", value, along(member, sign), link.id, optional=link.id in outcome.optional)
+                    add(body_id, "tension", value, along(member, sign), link.agent, optional=link.id in outcome.optional)
                 else:
                     other = link.b if end == link.a else link.a
                     add(body_id, "normal", value, along(member, -sign), other, optional=link.id in outcome.optional)
@@ -669,6 +699,19 @@ def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dic
     # On level ground every pull along the track comes from a hand: call it a push, as students do.
     pushed_on_flat = bool(scene.appliedForces) and all(m.kind != "air" and abs(m.theta) < 1e-9 for m in members.values())
     noun = "push" if pushed_on_flat else "pull"
+
+    def turning() -> str:
+        """A pulley with mass that turns: what turning it takes, and so how hard the rope pulls on each side."""
+        out = ""
+        for rim_id, rim in system.rims.items():
+            sides = [link for link in system.links if link.b == rim_id and link.id in outcome.links]
+            if len(sides) != 2 or abs(outcome.accelerations.get(rim_id, 0.0)) <= 1e-9 * max(1.0, system.g):
+                continue
+            (harder, more), (other, less) = sorted(((label(link.a), round(outcome.links[link.id], 1)) for link in sides), key=lambda side: -side[1])
+            out += (f", and turning the {float(rim.pulley.mass):.1f} kg pulley takes {more - less:.1f} N, so the rope pulls {harder} "
+                    f"with {more:.1f} N and {other} with {less:.1f} N")
+        return out
+
     if single and rough_round:
         # Friction on a round body only turns it: at rest it is zero, so only the blocks' friction can hold.
         grip = sum(rub.limit for rub in system.rubs if members[rub.body].roll is None)
@@ -679,7 +722,7 @@ def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dic
         a = abs(next(iter(moving.values())))
         turns = [f"{label(m.body.id)} {'rolls without slipping' if outcome.states.get(m.body.id) == 'static' else 'slips as it turns'}"
                  for m in sorted(rough_round, key=lambda m: label(m.body.id))]
-        return f"The {abs(drive):.1f} N {noun} is not balanced, so everything accelerates together at {a:.2f} m/s², and {' and '.join(turns)}."
+        return f"The {abs(drive):.1f} N {noun} is not balanced, so everything accelerates together at {a:.2f} m/s², and {' and '.join(turns)}{turning()}."
     if single:
         if not moving:
             if limit > 0:
@@ -694,6 +737,7 @@ def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dic
             pusher = link.a if members[link.a].known * link.sa > members[link.b].known * link.sb else link.b
             pushed = link.b if pusher == link.a else link.a
             tail = f", and {label(pusher)} pushes {label(pushed)} with {outcome.links[link.id]:.1f} N"
+        tail += turning()
         if limit > 0:
             return f"The {abs(drive):.1f} N {noun} beats friction's {limit:.1f} N limit, so {who} at {a:.2f} m/s²{tail}."
         return f"The {abs(drive):.1f} N {noun} is not balanced, so {who} at {a:.2f} m/s²{tail}."

@@ -1,5 +1,5 @@
 import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, isWall, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Scene, Spring, Surface } from "../scene/types";
+import type { Body, Rope, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
 import { overlaps } from "./beats";
@@ -163,7 +163,7 @@ export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale 
   // Each body at its own acceleration, all stopping together when the first meets a limit.
   const moves = movesOf(scene, answer);
   if (!moves.length) return scene;
-  return runSceneAt(scene, moves, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, runEnd(scene, moves, arrowBelowByBody(scene, answer, scale)));
+  return runSceneAt(scene, moves, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, runEnd(scene, moves, arrowBelowByBody(scene, answer, scale)), answer);
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
@@ -331,11 +331,15 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   }
 
   // Every tension arrow reads T; each rope's value T = … N shows once, on its first hanging block's arrow, else by the rope.
+  // A rope over a turning pulley with mass pulls its two sides differently, so each side's value goes on its own block's arrow.
   const segments = aiForceSegments(scene, answer, scale), valued = new Map<(typeof segments)[number], number>(), told = new Set<string>();
   const pulls = ropeTensions(scene, answer);
-  for (const { rope, tension } of pulls) {
-    const segment = segments.find((item) => item.force.type === "tension" && item.body.surfaceId === null && !valued.has(item) && (item.force.exertedBy === rope.id || scene.ropes.length === 1));
-    if (segment) { valued.set(segment, tension); told.add(rope.id); }
+  for (const { rope, tension, bodyId } of pulls) {
+    const segment = bodyId
+      ? segments.find((item) => item.force.type === "tension" && item.body.id === bodyId && item.force.exertedBy === rope.id && !valued.has(item))
+      : segments.find((item) => item.force.type === "tension" && item.body.surfaceId === null && !valued.has(item) && (item.force.exertedBy === rope.id || scene.ropes.length === 1));
+    if (segment) valued.set(segment, tension);
+    if (segment || bodyId) told.add(rope.id);
   }
   for (const segment of segments) {
     // A push's label sits by its free tail, beyond it; any other arrow's by its head.
@@ -359,11 +363,15 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   return labels;
 }
 
-/** Each taut rope's pull: from its own tension arrows, or the answer's single `T` when the scene has one rope. */
-export function ropeTensions(scene: Scene, answer: Analysis) {
+/**
+ * Each taut rope's pull: from its own tension arrows, or the answer's single `T` when the scene has one rope. A rope
+ * whose two sides pull differently (over a pulley with mass that turns) gives each side's, with the block it pulls.
+ */
+export function ropeTensions(scene: Scene, answer: Analysis): { rope: Rope; tension: number; bodyId?: string }[] {
   return scene.ropes.flatMap((rope) => {
-    const own = answer.forces.find((force) => force.type === "tension" && force.exertedBy === rope.id);
-    const tension = own ? own.magnitude : scene.ropes.length === 1 ? answer.tension ?? 0 : 0;
+    const sides = answer.forces.filter((force) => force.type === "tension" && force.exertedBy === rope.id && force.magnitude > 0);
+    if (sides.length === 2 && Math.abs(sides[0].magnitude - sides[1].magnitude) >= 0.05) return sides.map((force) => ({ rope, tension: force.magnitude, bodyId: force.bodyId }));
+    const tension = sides[0] ? sides[0].magnitude : scene.ropes.length === 1 ? answer.tension ?? 0 : 0;
     return tension > 0 ? [{ rope, tension }] : [];
   });
 }

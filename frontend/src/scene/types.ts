@@ -48,7 +48,18 @@ export type Body = {
   turnDeg?: number;
 };
 
-export type Pulley = { id: string; x: number; y: number };
+/**
+ * A pulley. With `mass` (kg) above 0 it is a uniform disc that the rope turns without slipping, so the rope pulls its
+ * two sides differently while it turns; without one (scenes saved before pulleys had a mass) it is massless.
+ */
+export type Pulley = {
+  id: string;
+  x: number;
+  y: number;
+  mass?: number;
+  /** Analyze's moving copy only, never stored or sent: how far the wheel has turned, in degrees clockwise on the screen. */
+  turnDeg?: number;
+};
 
 /** A rope over a pulley, or with `pulleyId` null tied straight between two blocks on one surface. */
 export type Rope = {

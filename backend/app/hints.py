@@ -1,4 +1,4 @@
-from app.schemas import Analysis, Finding, Scene, is_round, is_wall
+from app.schemas import Analysis, Finding, Scene, is_heavy, is_round, is_wall
 
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
@@ -66,6 +66,8 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
     friction = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == "friction"), None)
     if finding.forceType == "spring":
         explanation = f"Fs = k|x|, so Fs is {value:.1f} N here."
+    elif finding.forceType == "tension" and reference.regime == "moving" and (pulley := _heavy_pulley(finding, reference, scene)) is not None:
+        explanation = f"The {float(pulley.mass):.1f} kg pulley turns, so the rope pulls each side differently, and T is {value:.1f} N here."
     elif finding.forceType == "friction" and rolls and friction is not None and friction.regime == "static":
         explanation = f"Rolling without slipping takes f = {ROLLING[body.shape]}, so f is {value:.1f} N here."
     elif finding.forceType == "normal" and surface is not None and is_wall(surface):
@@ -75,6 +77,15 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
     else:
         explanation = f"{sym} is {value:.1f} N here."
     return {"question": f"Is {sym} really that size here?", "explanation": explanation}
+
+
+def _heavy_pulley(finding: Finding, reference: Analysis, scene: Scene):
+    """The pulley with mass that the rope pulling on this block runs over, if any."""
+    tension = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == "tension"
+                    and (finding.expectedMagnitude is None or abs(f.magnitude - finding.expectedMagnitude) < 1e-6)), None)
+    rope = next((r for r in scene.ropes if tension is not None and r.id == tension.exertedBy), None)
+    pulley = next((p for p in scene.pulleys if rope is not None and p.id == rope.pulleyId), None)
+    return pulley if pulley is not None and is_heavy(pulley) else None
 
 
 def templates(findings: list[Finding], reference: Analysis, scene: Scene) -> list[dict[str, str]]:

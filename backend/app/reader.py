@@ -2,7 +2,8 @@
 
 It knows a handful of textbook situations by their words (an incline, a table, a pulley with a hanging mass, two
 masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall, and a ball, cylinder or ring
-in place of the first block) and takes the numbers in the order they appear. Anything
+in place of the first block) and takes the numbers in the order they appear, but for a pulley's own mass ("a 2 kg
+pulley", "a pulley of mass 2 kg"), which it reads first. Anything
 else gets an honest answer: start the backend with the AI to describe it. It exists so that the describe box can be
 tried and tested without a key, as Analyze can in stub mode.
 """
@@ -25,6 +26,25 @@ def _number(text: str) -> float:
 def _first(pattern: str, text: str) -> float | None:
     match = re.search(pattern, text)
     return _number(match.group(1)) if match else None
+
+
+# A pulley's own mass: "a 2 kg pulley", "a pulley of mass 2 kg", "the pulley's mass is 2 kg", "a pulley (M = 2 kg)".
+# Words naming something else between "pulley" and the mass ("a pulley to a hanging block of mass 2 kg") end the search.
+OTHER_THING = r"\b(?:blocks?|box(?:es)?|crates?|carts?|objects?|bod(?:y|ies)|weights?|balls?|buckets?|loads?|spheres?|rings?|hoops?|hang\w*|tied|joins?|connect\w*|attached)\b"
+PULLEY_MASS = (
+    NUMBER + r"\s*(?:kg|kilograms?)\s+(?:(?:uniform|solid|heavy|massive|disc|disk|wheel|cylindrical)[\s-]+){0,3}pulley\b",
+    r"\bpulley\b(?:(?!" + OTHER_THING + r")[^.;]){0,60}?\bmass(?:\s+is|\s+of)?\s*(?:=|:)?\s*" + NUMBER + r"\s*(?:kg|kilograms?)\b",
+    r"\bpulley\b\s*\(\s*(?:m\s*=\s*)?" + NUMBER + r"\s*(?:kg|kilograms?)\s*\)",
+)
+
+
+def pulley_mass(text: str) -> tuple[float, str]:
+    """A pulley's own mass in lowercase text (0 when none is given), and the text without the words that give it."""
+    for pattern in PULLEY_MASS:
+        match = re.search(pattern, text)
+        if match:
+            return _number(match.group(1)), text[:match.start()] + " " * (match.end() - match.start()) + text[match.end():]
+    return 0.0, text
 
 
 def _masses(text: str) -> list[float]:
@@ -54,8 +74,10 @@ def _block(label: str, mass: float, on: str | None = None, on_block: str | None 
 
 def read(text: str, current: Scene | None = None) -> Sketch:
     sketch = _read(text, current)
-    words = text.lower()
-    named = [(kind, re.search(pattern, words).group(0)) for kind, pattern in ROUND_WORDS.items() if re.search(pattern, words)]
+    _, words = pulley_mass(text.lower())
+    # Beside a pulley, a disc or a wheel is the pulley itself.
+    patterns = {**ROUND_WORDS, "cylinder": r"\bcylinders?\b"} if "pulley" in text.lower() else ROUND_WORDS
+    named = [(kind, re.search(pattern, words).group(0)) for kind, pattern in patterns.items() if re.search(pattern, words)]
     first = sketch.blocks[0] if sketch.drawable and sketch.blocks else None
     # The one round thing the text names is the first block, unless that block stacks or hangs from the spring.
     if first is not None and len(named) == 1 and first.onBlock is None and not any(b.onBlock == first.label for b in sketch.blocks) and not sketch.springs:
@@ -67,7 +89,8 @@ def read(text: str, current: Scene | None = None) -> Sketch:
 def _read(text: str, current: Scene | None = None) -> Sketch:
     words = text.lower().replace("°", " degrees").replace("º", " degrees")
     notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
-    masses = _masses(words)
+    wheel, unwheeled = pulley_mass(words)
+    masses = _masses(unwheeled)
     angle = _first(NUMBER + r"\s*(?:degrees?|deg)\b", words)
     force = _first(NUMBER + r"\s*(?:n|newtons?)\b(?!\s*/)", words)
     k = _first(NUMBER + r"\s*(?:n\s*/\s*m|newtons? per met(?:er|re))", words)
@@ -125,7 +148,7 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
         blocks = [_block("A", masses[0], on="s1")]
         if len(masses) > 1 and (pulley or hanging):
             blocks.append(_block("B", masses[1]))
-            sketch["pulleys"] = [SketchPulley(id="p1", surface="s1", end="top" if incline else "right")]
+            sketch["pulleys"] = [SketchPulley(id="p1", surface="s1", end="top" if incline else "right", massKg=wheel)]
             sketch["ropes"] = [SketchRope(id="r1", blocks=["A", "B"], pulley="p1")]
         elif len(masses) > 1 and stacked:
             # "A 1 kg block on top of a 4 kg block": the block named first sits on the second one.
@@ -165,7 +188,7 @@ def _read(text: str, current: Scene | None = None) -> Sketch:
 
     if pulley and len(masses) > 1:
         sketch["blocks"] = [_block("A", masses[0]), _block("B", masses[1])]
-        sketch["pulleys"] = [SketchPulley(id="p1", surface=None, end=None)]
+        sketch["pulleys"] = [SketchPulley(id="p1", surface=None, end=None, massKg=wheel)]
         sketch["ropes"] = [SketchRope(id="r1", blocks=["A", "B"], pulley="p1")]
         return Sketch(**sketch)
     sketch["blocks"] = [_block("A", masses[0])]

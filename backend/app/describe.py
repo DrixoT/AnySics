@@ -61,9 +61,12 @@ DESCRIBE_SYSTEM = (
     "blocks lists its blocks from the bottom up. Only a push toward the wall presses a block against it, so a block "
     "with no such push slides down the wall without friction. A block pressed against a block that is pressed against "
     "the wall sits on it (onBlock), on the side away from the wall.\n"
-    "- pulleys: at most three, massless and frictionless. One mounted at an end of a surface has surface (its id) and "
+    "- pulleys: at most three, frictionless. One mounted at an end of a surface has surface (its id) and "
     "end: left, right, top or bottom (top and bottom are the high and low ends of an incline or a wall). A pulley whose two "
-    "blocks both hang from it hangs from the ceiling: surface and end null.\n"
+    "blocks both hang from it hangs from the ceiling: surface and end null. massKg is 0 for a massless pulley (also "
+    "called light or ideal), or the pulley's mass when the text gives one: AnySics draws such a pulley as a uniform "
+    "disc that the rope turns, so the rope pulls its two sides differently. A pulley called a disc, a wheel or a "
+    "cylinder is still a pulley, not a block.\n"
     "- ropes: at most three, massless and never stretching. blocks names the two blocks it joins; pulley is the pulley "
     "it runs over, or null for a rope tied straight between two blocks on the same surface. Each pulley carries one "
     "rope. A block on a surface holds at most two ropes, one on each side; a hanging block hangs from one rope; a block "
@@ -86,7 +89,7 @@ DESCRIBE_SYSTEM = (
     "unstretched spring has stretchM 0.\n"
     "- g in m/s^2: 9.8 unless the text gives another value.\n\n"
     "Everything starts at rest: AnySics plays the motion from rest and stops at the first obstacle. It cannot draw "
-    "initial speeds, pulleys with mass or friction, more than four blocks, three blocks stacked, a rope on a block that "
+    "initial speeds, pulleys with friction, more than four blocks, three blocks stacked, a rope on a block that "
     "sits on another block, a rope wound around a cylinder (a yo-yo), a spring with two blocks or with a rope, a spring between two blocks, circular motion, "
     "projectiles, collisions, air resistance or a surface that moves. Leave such things out and say so in a note, and "
     "keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
@@ -100,7 +103,7 @@ DESCRIBE_SYSTEM = (
     "does not say), left out (something in the text AnySics cannot draw) or simplified (drawn simpler than the text "
     "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1) or null. Each text is one short "
     "sentence of at most twelve words that a high school student follows, with no dashes, such as \"No mass is given, "
-    "so B is 2 kg.\" or \"The pulley's mass is ignored.\" When the text calls the blocks something else (m1, the cart), "
+    "so B is 2 kg.\" or \"The pulley's friction is ignored.\" When the text calls the blocks something else (m1, the cart), "
     "add an assumed note such as \"The cart is block A.\" Write no note for what the text states plainly. A question "
     "the text asks (find the tension) needs no note.\n\n"
     "startsFrom: when the text asks for a change to the scene on the board (make the slope steeper, add friction, hang "
@@ -114,7 +117,7 @@ DESCRIBE_SYSTEM = (
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":30,'
     '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":4,'
     '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":2,"on":null,"onBlock":null,"muS":null,'
-    '"muK":null,"shape":"block"}],"pulleys":[{"id":"p1","surface":"s1","end":"top"}],"ropes":[{"id":"r1","blocks":["A","B"],'
+    '"muK":null,"shape":"block"}],"pulleys":[{"id":"p1","surface":"s1","end":"top","massKg":0}],"ropes":[{"id":"r1","blocks":["A","B"],'
     '"pulley":"p1"}],"touching":[],"pushes":[],"springs":[],"notes":[]}\n'
     "Example. Text: \"Two crates of 3 kg and 5 kg sit side by side on a floor with a coefficient of friction of 0.2. "
     "A worker pushes the 3 kg crate from the left with 40 N.\" Sketch: "
@@ -159,7 +162,8 @@ DESCRIBE_SYSTEM = (
     "inside the other or called a hoop); label the blocks A, B, C, D from left to right (higher first when one is above "
     "another), unless the drawing writes its own names. A block drawn on a line rests on that surface, a block drawn on "
     "top of a block sits on it, and a block drawn below a pulley hangs from it. A small circle at the end of a line, or "
-    "at the corner where two lines meet, is a pulley at that end; a circle on its own near the top is a ceiling pulley. "
+    "at the corner where two lines meet, is a pulley at that end; a circle on its own near the top is a ceiling pulley; a "
+    "mass written in or right beside a pulley's circle is that pulley's massKg. "
     "A line from a block to a pulley and on to another block is a rope; a rope is often drawn only up to the pulley, so "
     "tie a block on a surface to the block hanging beside the same pulley. A zigzag or coil is a spring. An arrow that "
     "starts at a block and is labelled F, P or a value in N is a push in the direction it points; an arrow labelled mg, "

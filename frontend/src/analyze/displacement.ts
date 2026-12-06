@@ -1,5 +1,5 @@
-import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, baseOf, bodyPose, isRound, pulleyRadius, slopeUnit, supportSurface } from "../scene/geometry";
-import type { Body, Scene } from "../scene/types";
+import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, baseOf, bodyPose, isHeavy, isRound, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface } from "../scene/geometry";
+import type { Body, Pulley, Scene } from "../scene/types";
 import type { Analysis } from "./api";
 
 export { PX_PER_METRE };
@@ -139,11 +139,32 @@ export function runEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, n
 }
 
 /**
+ * How far a pulley with mass has turned: its rim runs with the rope over it, so it turns by the rope's run over its
+ * radius, the way the rope enters it from the rope's first block. The rope runs with a side the answer keeps taut (one
+ * side of a rope over a pulley with mass can go slack on its own); without an answer both sides count as taut.
+ */
+function pulleyTurn(scene: Scene, pulley: Pulley, shift: (body: Body) => { x: number; y: number }, answer?: Analysis): Pulley {
+  const rope = scene.ropes.find(({ pulleyId }) => pulleyId === pulley.id), path = rope && ropeDrawingPath(scene, rope);
+  const from = rope && scene.bodies.find(({ id }) => id === rope.fromBodyId), to = rope && scene.bodies.find(({ id }) => id === rope.toBodyId);
+  if (!rope || !path || !from || !to) return pulley;
+  const taut = (body: Body) => !answer || answer.forces.some((force) => force.type === "tension" && force.bodyId === body.id && force.exertedBy === rope.id && force.magnitude > 1e-9);
+  // How far a block has moved toward the wheel, along the rope from its end to where the rope meets the wheel.
+  const toward = (body: Body, end: { x: number; y: number }, onWheel: { x: number; y: number }) => {
+    const own = shift(body);
+    return Math.hypot(own.x, own.y) * Math.sign(own.x * (onWheel.x - end.x) + own.y * (onWheel.y - end.y));
+  };
+  const run = taut(from) ? toward(from, path.start, path.entry) : taut(to) ? -toward(to, path.end, path.exit) : 0;
+  const rim = { x: path.entry.x - pulley.x, y: path.entry.y - pulley.y }, along = { x: path.entry.x - path.start.x, y: path.entry.y - path.start.y };
+  const way = Math.sign(rim.x * along.y - rim.y * along.x) || 1;
+  return { ...pulley, turnDeg: way * run / path.radius * 180 / Math.PI };
+}
+
+/**
  * The scene `t` seconds into a uniform run (t past `runEnd` holds the end frame). A block on another moves with its base
  * plus its own slip along the base's top face; one the answer leaves at rest keeps its ground place while its base slides.
- * A round body that turns carries `turnDeg`, how far it has turned, for the drawing only.
+ * A round body that turns carries `turnDeg`, how far it has turned, for the drawing only, and so does a pulley with mass.
  */
-export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number): Scene {
+export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number, answer?: Analysis): Scene {
   if (!moves.length) return scene;
   const time = Math.max(0, Math.min(end, t));
   const shift = (body: Body) => { const move = moves.find((item) => item.body.id === body.id); return move ? moveShift(scene, move, time) : { x: 0, y: 0 }; };
@@ -165,5 +186,6 @@ export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number):
     }
     return { ...body, x: body.x + own.x, y: body.y + own.y };
   });
-  return { ...scene, bodies };
+  if (!scene.pulleys.some(isHeavy)) return { ...scene, bodies };
+  return { ...scene, bodies, pulleys: scene.pulleys.map((pulley) => isHeavy(pulley) ? pulleyTurn(scene, pulley, shift, answer) : pulley) };
 }

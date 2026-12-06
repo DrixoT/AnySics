@@ -216,7 +216,7 @@ def test_a_sketch_anysics_cannot_draw_names_its_problems(parts, expected):
 def test_a_scene_built_by_hand_reads_back_in_the_ai_format():
     scene = load(SCENES / "10-hanging-table-hanging.json")
     back = read_back(scene)
-    assert [p.model_dump() for p in back.pulleys] == [{"id": "p1", "surface": "s1", "end": "left"}, {"id": "p2", "surface": "s1", "end": "right"}]
+    assert [p.model_dump() for p in back.pulleys] == [{"id": "p1", "surface": "s1", "end": "left", "massKg": 0.0}, {"id": "p2", "surface": "s1", "end": "right", "massKg": 0.0}]
     assert back.surfaces[0].blocks == ["B"]
     assert {block.label: block.on for block in back.blocks} == {"A": None, "B": "s1", "C": None}
     assert Sketch.model_validate(back.model_dump()) == back
@@ -313,3 +313,18 @@ def test_a_round_body_that_would_stack_or_hang_from_the_spring_is_drawn_as_a_blo
                             springs=[{"id": "k1", "block": "A", "kNPerM": 50, "anchor": "left", "restM": None, "stretchM": 0.1}]))
     assert sprung.problems == [] and sprung.scene.bodies[0].shape == "block"
     assert "The ring A is drawn as a block, since a spring holds only a block." in [note.text for note in sprung.notes]
+
+
+def test_a_pulley_with_mass_keeps_it_through_the_layout_and_back():
+    drawn = sketch(blocks=[block("A", 3), block("B", 5)], pulleys=[{"id": "p1", "surface": None, "end": None, "massKg": 2}],
+                   ropes=[{"id": "r1", "blocks": ["A", "B"], "pulley": "p1"}])
+    scene = lay_out(drawn).scene
+    assert [p.mass for p in scene.pulleys] == [2]
+    assert [p.massKg for p in read_back(scene).pulleys] == [2]
+    assert solve(scene).acceleration == pytest.approx(9.8 * 2 / 9, abs=1e-4)
+    # A sketch from before pulleys had a mass reads as massless; a negative mass is left out with a note.
+    assert lay_out(sketch(blocks=[block("A", 3), block("B", 5)], pulleys=[{"id": "p1", "surface": None, "end": None}],
+                          ropes=[{"id": "r1", "blocks": ["A", "B"], "pulley": "p1"}])).scene.pulleys[0].mass == 0
+    negative = lay_out(drawn.model_copy(update={"pulleys": [drawn.pulleys[0].model_copy(update={"massKg": -1})]}))
+    assert negative.scene.pulleys[0].mass == 0
+    assert "A pulley's mass must be zero or more, so it is massless." in [note.text for note in negative.notes]

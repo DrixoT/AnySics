@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { massLabel } from "../canvas/elements/massLabel";
 import { forceColor } from "../canvas/forces";
-import { bodyPose, isRound } from "../scene/geometry";
+import { bodyPose, isHeavy, isRound } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
@@ -24,7 +24,8 @@ export function analyzeLiveText(answer: Analysis, scene?: Scene) {
   const own = answer.motion.map(({ bodyId }) => accelerationOf(answer, bodyId)), apart = own.some((value) => Math.abs(value - own[0]) > 5e-3);
   const label = (bodyId: string) => scene?.bodies.find(({ id }) => id === bodyId)?.label ?? bodyId;
   const accelerations = apart ? answer.motion.map(({ bodyId }) => `${label(bodyId)} a ${accelerationOf(answer, bodyId).toFixed(2)} m/s²`).join(", ") : `a ${answer.acceleration.toFixed(2)} m/s²`;
-  const pulls = scene && scene.ropes.length > 1 ? ropeTensions(scene, answer).map(({ tension }) => tension) : answer.tension == null ? [] : [answer.tension];
+  // Each rope's pull, and each side's of a rope over a turning pulley with mass.
+  const pulls = scene && (scene.ropes.length > 1 || scene.pulleys.some(isHeavy)) ? ropeTensions(scene, answer).map(({ tension }) => tension) : answer.tension == null ? [] : [answer.tension];
   return `${accelerations}${pulls.length ? ` T ${pulls.map((value) => `${value.toFixed(1)} N`).join(", ")}` : ""}`;
 }
 

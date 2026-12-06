@@ -531,3 +531,74 @@ def test_a_ball_a_cylinder_and_a_ring_race_down_equal_slopes():
     steep = scene(surfaces=[flat(id=f"s{i}", x=260, y=300 + 210 * i, length=380, angle=60, mu_s=0.1, mu_k=0.1) for i in range(3)],
                   bodies=race.model_dump()["bodies"])
     assert "the ball A slips at" in solve(steep).hint
+
+
+# -- pulleys with mass --------------------------------------------------------------------------------------------------
+def atwood(mass_a, mass_b, pulley_mass):
+    return scene(
+        bodies=[block("a", "A", mass_a, surface=None, x=468, y=340), block("b", "B", mass_b, surface=None, x=532, y=340)],
+        pulleys=[{"id": "p1", "x": 500, "y": 160, "mass": pulley_mass}],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+    )
+
+
+def test_a_pulley_with_mass_takes_half_its_mass_times_a_to_turn():
+    # Atwood: a = (mB − mA) g / (mA + mB + M/2), and the rope pulls the side it runs toward harder by M a / 2.
+    massless = solve(atwood(2, 3, 0))
+    assert is_classic(atwood(2, 3, 0)) and not is_classic(atwood(2, 3, 2))
+    result = solve(atwood(2, 3, 2))
+    a = (3 - 2) * G / (2 + 3 + 1)
+    assert result.supported and result.regime == "moving"
+    close(result.acceleration, a)
+    assert result.acceleration < massless.acceleration
+    pull_a, pull_b = force_of(result, "a", "tension", "r1"), force_of(result, "b", "tension", "r1")
+    close(pull_a.magnitude, 2 * (G + a))  # 22.87 N on the rising side
+    close(pull_b.magnitude, 3 * (G - a))  # 24.50 N on the falling side
+    close(pull_b.magnitude - pull_a.magnitude, 0.5 * 2 * a)
+    close(result.tension, pull_a.magnitude)  # the first block's side
+    close(result.drive, G)
+    assert {m.bodyId: m.directionDeg for m in result.motion} == {"a": 90, "b": 270}
+    assert result.hint == ("The 9.8 N pull is not balanced, so the blocks accelerate together at 1.63 m/s², and turning the 2.0 kg "
+                           "pulley takes 1.6 N, so the rope pulls B with 24.5 N and A with 22.9 N.")
+
+
+def test_a_pulley_with_mass_at_rest_pulls_both_sides_alike():
+    result = solve(scene(
+        surfaces=[flat(mu_s=1.2, mu_k=1.0)], bodies=[block("a", "A", 2, s=0.5), block("b", "B", 2, surface=None, x=720, y=660)],
+        pulleys=[{"id": "p1", "x": 700, "y": 500, "mass": 4}], ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+    ))
+    assert result.regime == "static"
+    close(force_of(result, "a", "tension").magnitude, 2 * G)
+    close(force_of(result, "b", "tension").magnitude, 2 * G)
+
+
+def test_a_block_on_a_rough_table_drags_a_pulley_with_mass_round():
+    result = solve(scene(
+        surfaces=[flat(mu_s=0.3, mu_k=0.2)], bodies=[block("a", "A", 4, s=0.5), block("b", "B", 2, surface=None, x=720, y=660)],
+        pulleys=[{"id": "p1", "x": 700, "y": 500, "mass": 4}], ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+    ))
+    a = (2 * G - 0.2 * 4 * G) / (4 + 2 + 2)  # 1.47 m/s²
+    close(result.acceleration, a)
+    close(force_of(result, "a", "tension").magnitude, 4 * a + 0.2 * 4 * G)
+    close(force_of(result, "b", "tension").magnitude, 2 * (G - a))
+    close(result.drive, 2 * G)
+    close(result.maxStaticFriction, 0.3 * 4 * G)
+
+
+def test_one_side_of_a_rope_over_a_pulley_with_mass_goes_slack_on_its_own():
+    # A shoves A toward the pulley faster than the rope can follow: its side goes slack, and B still has to turn the
+    # pulley as it falls, so it falls at mB g / (mB + M/2), not at g.
+    result = solve(scene(
+        surfaces=[flat(mu_s=0, mu_k=0)], bodies=[block("a", "A", 2, s=0.5), block("b", "B", 2, surface=None, x=720, y=660)],
+        pulleys=[{"id": "p1", "x": 700, "y": 500, "mass": 4}], ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+        appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": 60, "angleDeg": 0}],
+    ))
+    close(accel(result, "a"), 30)
+    close(accel(result, "b"), 2 * G / (2 + 2))
+    close(force_of(result, "b", "tension").magnitude, 2 * 2 * G / 4)
+    assert not [f for f in result.forces if f.bodyId == "a" and f.type == "tension"]
+
+
+def test_a_pulley_needs_a_mass_of_zero_or_more():
+    result = solve(atwood(2, 3, -1))
+    assert not result.supported and result.reason == "Give the pulley a mass of zero or more."

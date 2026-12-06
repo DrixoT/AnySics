@@ -255,6 +255,26 @@ def test_stub_mode_reads_a_ball_rolling_down_a_ramp(client):
     assert solve(scene).hint.startswith("Friction gives the ball")
 
 
+@pytest.mark.parametrize("text", [
+    "Two blocks of 3 kg and 5 kg hang over a pulley that is a uniform disc of mass 2 kg.",
+    "A 3 kg and a 5 kg mass hang from a 2 kg pulley.",
+    "A pulley (M = 2 kg) holds a 3 kg block and a 5 kg block.",
+])
+def test_stub_mode_reads_a_pulley_with_mass_apart_from_the_blocks(client, text):
+    body = client.post("/api/describe", json={"text": text}).json()
+    scene = Scene.model_validate(body["scene"])
+    assert body["drawable"] and validate_scene(scene) == []
+    assert [b.mass for b in scene.bodies] == [3, 5] and [b.shape for b in scene.bodies] == ["block", "block"]
+    assert [p.mass for p in scene.pulleys] == [2]
+    assert solve(scene).acceleration == pytest.approx(9.8 * 2 / 9, abs=1e-3)
+
+
+def test_stub_mode_never_takes_a_hanging_block_s_mass_for_the_pulley_s(client):
+    body = client.post("/api/describe", json={"text": "A 4 kg block on a table is tied over a pulley to a hanging block of mass 2 kg."}).json()
+    scene = Scene.model_validate(body["scene"])
+    assert [b.mass for b in scene.bodies] == [4, 2] and [p.mass for p in scene.pulleys] == [0]
+
+
 def test_stub_mode_says_plainly_what_it_cannot_read(client):
     body = client.post("/api/describe", json={"text": "Explain Newton's third law."}).json()
     assert body == {"drawable": False, "reason": body["reason"], "scene": None, "notes": [], "startsFrom": "nothing"}

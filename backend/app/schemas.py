@@ -25,6 +25,8 @@ Label = Literal["A", "B", "C", "D"]
 Shape = Literal["block", "ball", "cylinder", "ring"]
 # k in I = k·m·r² about the centre: a solid ball, a solid cylinder and a thin ring.
 ROLL_FACTOR = {"ball": 2 / 5, "cylinder": 1 / 2, "ring": 1.0}
+# k of a pulley with mass, a uniform disc: the tensions on its two sides differ by k·M·a while it turns.
+PULLEY_ROLL = 1 / 2
 
 
 class Body(SchemaModel):
@@ -47,6 +49,9 @@ class Pulley(SchemaModel):
     id: StrictStr
     x: Number
     y: Number
+    # 0 for a massless pulley; with a mass it is a uniform disc (I = PULLEY_ROLL·M·r²) that the rope turns without
+    # slipping, so the rope pulls harder on one side than on the other while it turns.
+    mass: Number = 0
 
 
 class Rope(SchemaModel):
@@ -160,6 +165,7 @@ MESSAGES = {
     "rope_same_surface": "Tie two blocks on one surface straight to each other, without a pulley.",
     "angle_range": "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
     "mass_positive": "Give every block a mass above zero.",
+    "pulley_mass": "Give the pulley a mass of zero or more.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",
     "blocks_overlap": "Keep blocks on one surface from overlapping.",
@@ -191,6 +197,11 @@ def is_round(body: Body) -> bool:
     return body.shape != "block"
 
 
+def is_heavy(pulley: Pulley) -> bool:
+    """A pulley with mass: the rope turns it, so its two sides pull differently while it turns."""
+    return float(pulley.mass) > 0
+
+
 def friction_pair(item: Surface | Body) -> tuple[float, float]:
     """(μs, μk) of a surface, or of a stacked block on its base (unset reads as frictionless)."""
     return float(item.muS or 0), float(item.muK or 0)
@@ -210,6 +221,10 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
     surfaces = {surface.id: surface for surface in scene.surfaces}
     bodies = {body.id: body for body in scene.bodies}
     pulleys = {pulley.id: pulley for pulley in scene.pulleys}
+
+    for pulley in scene.pulleys:
+        if pulley.mass < 0:
+            issues.append(_issue("pulley_mass", pulley.id))
 
     for surface in scene.surfaces:
         if not -75 <= surface.angleDeg <= 75 and not is_wall(surface):

@@ -116,7 +116,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   selecting it offers the shape picker), surface (horizontal bar
   with hatching; dragging its end handle tilts it into an incline, or near
   straight up or down stands it up as a wall), pulley
-  (wheel with axle), rope (curve with two end dots), applied force (arrow
+  (wheel with axle; once placed, selecting it offers its mass M), rope (curve with two end dots), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
   canvas draws. The rail exists only in Build: in Exercise and Analyze it
   slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
@@ -169,7 +169,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   one Muted line saying how a drawing is read (a line is a surface, an
   upright one a wall, a box a block, a circle on a line a ball, with a dot
   in it a cylinder and a circle in it a ring, any other circle a pulley,
-  an arrow from a block a push, a zigzag a spring, Text writes values). Text puts a small field where the board is
+  an arrow from a block a push, a zigzag a spring, Text writes values, and
+  a mass written in a pulley is its own). Text puts a small field where the board is
   clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
   last stroke or value (not the board's last edit), Escape closes; the
   drawing stays for the next opening. Sending crops the board to the
@@ -248,7 +249,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   is not asked again while the value itself is dragged.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
-  clear of ropes and the pulley.
+  clear of ropes and the pulley. A pulley's own cluster takes the side its
+  ropes leave clear, and its `μ 0` chip moves off the wheel's upper right
+  when the cluster or a rope is there.
 - **Shape picker:** in the cluster of a body that stands alone (not on a
   block, carrying none, with no spring), above delete: a 144px segmented
   group of four glyphs drawn with the canvas's own marks (Block, Ball,
@@ -282,7 +285,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   blocks against it are drawn upright, a push into it is drawn as a push
   onto the block, and a pulley on top of it has the larger wheel so the
   block hanging from it clears the wall.
-- Pulley: circle with axle dot and a short bracket to its mount.
+- Pulley: circle with axle dot and a short bracket to its mount. A pulley
+  with mass (its M scrubber above 0 kg; 0 is massless) is a solid disc the
+  rope turns: the wheel is tinted Muted, its mass sits inside in mono in
+  place of the axle dot, and a short Ink tick on its bottom rim turns with
+  the rope in Analyze (by the rope's run over its radius). While it turns,
+  each block's tension arrow carries that side's own value, since the rope
+  pulls the two sides differently.
 - Rope: 2px Muted Ink line, straight segments over the pulley.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.

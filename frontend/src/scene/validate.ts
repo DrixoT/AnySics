@@ -1,4 +1,4 @@
-import type { Body, Scene, Shape, ValidationIssue } from "./types";
+import type { Body, Pulley, Scene, Shape, ValidationIssue } from "./types";
 
 const messages = {
   too_many_bodies: "Use at most four blocks.",
@@ -14,6 +14,7 @@ const messages = {
   rope_same_surface: "Tie two blocks on one surface straight to each other, without a pulley.",
   angle_range: "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
   mass_positive: "Give every block a mass above zero.",
+  pulley_mass: "Give the pulley a mass of zero or more.",
   friction_order: "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
   unknown_surface: "Place the block on a surface.",
   blocks_overlap: "Keep blocks on one surface from overlapping.",
@@ -46,6 +47,8 @@ export function issue(code: IssueCode, elementId?: string): ValidationIssue {
 export const SHAPES: readonly Shape[] = ["block", "ball", "cylinder", "ring"];
 /** A ball, cylinder or ring: drawn as a circle as wide as a block, it rolls on its surface instead of sliding. */
 export const isRound = (body: Body) => !!body.shape && body.shape !== "block";
+/** A pulley with mass: a uniform disc the rope turns, so its two sides pull differently while it turns. */
+export const isHeavy = (pulley: Pulley) => (pulley.mass ?? 0) > 0;
 
 /** In the air: not on a surface and not on a block (hanging from a rope or a hook spring, or free to fall). */
 export const airborne = (body: Body) => body.surfaceId === null && !body.onBodyId;
@@ -60,6 +63,8 @@ export function validate(scene: Scene): ValidationIssue[] {
   const surfaces = new Map(scene.surfaces.map((surface) => [surface.id, surface]));
   const bodies = new Map(scene.bodies.map((body) => [body.id, body]));
   const pulleys = new Map(scene.pulleys.map((pulley) => [pulley.id, pulley]));
+
+  for (const pulley of scene.pulleys) if ((pulley.mass ?? 0) < 0) issues.push(issue("pulley_mass", pulley.id));
 
   for (const surface of scene.surfaces) {
     if ((surface.angleDeg < -75 || surface.angleDeg > 75) && Math.abs(surface.angleDeg) !== 90) issues.push(issue("angle_range", surface.id));
@@ -156,7 +161,7 @@ export function validScene(value: unknown): value is Scene {
       && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string")
         && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value))
         && (item.shape === undefined || SHAPES.includes(item.shape)))
-      && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]))
+      && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]) && (item.mass === undefined || Number.isFinite(item.mass)))
       && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId"]) && (item.pulleyId === null || typeof item.pulleyId === "string"))
       && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]))
       && scene.springs.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["k", "rest"]) && item.rest >= 0 && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))));

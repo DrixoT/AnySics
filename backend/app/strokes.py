@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from math import atan2, degrees, hypot, pi, radians, sin
 
-from app.reader import NUMBER, ROUND_WORDS, _first, _friction, _masses
+from app.reader import NUMBER, ROUND_WORDS, _first, _friction, _masses, pulley_mass
 from app.sketch import (
     LABELS, DrawnPlace, DrawnPoint, DrawnSketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring,
     SketchSurface, SketchTouch,
@@ -391,7 +391,8 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     label gave a value."""
     reading = classify(strokes)
     values = _labels(labels)
-    words = (caption or "").lower().replace("°", " degrees").replace("º", " degrees")
+    # The caption's pulley mass ("a 2 kg pulley") is the drawn pulley's, and not a block's.
+    caption_wheel, words = pulley_mass((caption or "").lower().replace("°", " degrees").replace("º", " degrees"))
     notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
     empty = dict(startsFrom="nothing", g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[], pushes=[], springs=[], notes=[], drawn=[])
     if not reading.blocks:
@@ -503,9 +504,22 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
 
     shape_of = {label_of[id(shape)]: shape for shape in shapes if id(shape) in label_of}
     mass: dict[str, float] = {}
+    # A mass typed in or right beside a pulley's circle, nearer to it than to any block, is the pulley's own.
+    wheels = sorted(reading.pulleys, key=lambda shape: shape.centre[0])[:3]
+    wheel_mass: dict[int, float] = {}
     for where, kind, value in values:
-        if kind == "mass" and (target := _nearest(where, {label: shape_of[label].centre for label in labels})):
+        if kind != "mass":
+            continue
+        target = _nearest(where, {label: shape_of[label].centre for label in labels})
+        wheel = min(wheels, key=lambda shape: hypot(shape.centre[0] - where[0], shape.centre[1] - where[1]), default=None)
+        reach = hypot(wheel.centre[0] - where[0], wheel.centre[1] - where[1]) if wheel is not None else float("inf")
+        if wheel is not None and reach <= wheel.size / 2 + NEAR and (
+                target is None or reach < hypot(shape_of[target].centre[0] - where[0], shape_of[target].centre[1] - where[1])):
+            wheel_mass[id(wheel)] = value
+        elif target:
             mass[target] = value
+    if caption_wheel and len(wheels) == 1:
+        wheel_mass.setdefault(id(wheels[0]), caption_wheel)
     masses = iter(_masses(words))
     for label in labels:
         if label not in mass:
@@ -521,7 +535,7 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
 
     # Pulleys: at the end of a surface they sit by, else on the ceiling.
     pulleys, ropes, tied, pulley_centre = [], [], set(), {}
-    for pulley in sorted(reading.pulleys, key=lambda shape: shape.centre[0])[:3]:
+    for pulley in wheels:
         pid, centre = f"p{len(pulleys) + 1}", pulley.centre
         pulley_centre[pid] = centre
         mount = None
@@ -554,12 +568,12 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
                 second = others[0] if others else None
             else:
                 second = None
-            pulleys.append(SketchPulley(id=pid, surface=surface["id"], end=end))
+            pulleys.append(SketchPulley(id=pid, surface=surface["id"], end=end, massKg=wheel_mass.get(id(pulley), 0.0)))
             if first and second:
                 ropes.append(SketchRope(id=f"r{len(ropes) + 1}", blocks=[first, second], pulley=pid))
                 tied |= {first, second}
         else:
-            pulleys.append(SketchPulley(id=pid, surface=None, end=None))
+            pulleys.append(SketchPulley(id=pid, surface=None, end=None, massKg=wheel_mass.get(id(pulley), 0.0)))
             left = [label for label in hanging if shape_of[label].centre[0] <= centre[0]]
             right = [label for label in hanging if shape_of[label].centre[0] > centre[0]]
             if drawn_rope is not None:
@@ -646,7 +660,9 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
             notes.append(SketchNote(kind="assumed", about=label, text=f"Nothing holds {label}, so it falls freely."))
 
     # A circle drawn with no mark is a ball, unless the caption names one other round thing (a wheel, a hoop).
-    named = [kind for kind, pattern in ROUND_WORDS.items() if re.search(pattern, words)]
+    # Beside a pulley, a disc or a wheel the caption names is the pulley itself.
+    round_words = {**ROUND_WORDS, "cylinder": r"\bcylinders?\b"} if "pulley" in (caption or "").lower() else ROUND_WORDS
+    named = [kind for kind, pattern in round_words.items() if re.search(pattern, words)]
     form = {label: shape_of[label].form for label in labels}
     for label in labels:
         if form[label] == "ball" and len(named) == 1:

@@ -7,7 +7,7 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import cos, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_round, is_wall
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_heavy, is_round, is_wall
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
 
@@ -158,6 +158,15 @@ def _air_relations(scene: Scene) -> list[str]:
 
 
 def _rope_relations(scene: Scene, rope) -> list[str]:
+    lines = _over_pulley(scene, rope)
+    pulley = next((p for p in scene.pulleys if p.id == rope.pulleyId), None)
+    if lines and pulley is not None and is_heavy(pulley):
+        lines.append(f"Pulley {pulley.id} has a mass of {float(pulley.mass)} kg: it is a uniform disc (I = 1/2 M r^2) that the rope "
+                     f"turns without slipping, so while it turns the rope pulls harder on one side of it than on the other.")
+    return lines
+
+
+def _over_pulley(scene: Scene, rope) -> list[str]:
     if rope.pulleyId is None:
         ends = [next((b for b in scene.bodies if b.id == body_id), None) for body_id in (rope.fromBodyId, rope.toBodyId)]
         surface = next((s for s in scene.surfaces if ends[0] is not None and s.id == ends[0].surfaceId), None)
@@ -227,7 +236,7 @@ def physical_scene(scene: Scene) -> dict:
             for s in scene.surfaces
         ],
         "bodies": bodies,
-        "pulleys": [{"id": p.id} for p in scene.pulleys],
+        "pulleys": [{"id": p.id, **({"massKg": float(p.mass)} if is_heavy(p) else {})} for p in scene.pulleys],
         "ropes": [{"id": r.id, "joins": [r.fromBodyId, r.toBodyId], "overPulley": r.pulleyId} for r in scene.ropes],
         "appliedForces": [
             {"id": f.id, "onBody": f.bodyId, "magnitudeN": float(f.magnitude), "angleDeg": float(f.angleDeg)}

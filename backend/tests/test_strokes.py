@@ -155,6 +155,22 @@ def test_two_blocks_over_a_ceiling_pulley():
     assert solve(scene).acceleration == pytest.approx(9.8 * 2 / 8, abs=0.01)
 
 
+def test_a_mass_typed_in_a_pulley_is_the_pulley_s_own():
+    strokes = [circle(300, 80, 20), line((285, 85), (260, 300)), box(260, 320), box(340, 320)]
+    labels = [{"text": "3 kg", "x": 220, "y": 380}, {"text": "5 kg", "x": 320, "y": 380}, {"text": "2 kg", "x": 288, "y": 82}]
+    sketch = read_strokes(strokes, "", labels)
+    scene = lay_out(sketch).scene
+    assert [b.massKg for b in sketch.blocks] == [3, 5] and [p.massKg for p in sketch.pulleys] == [2]
+    assert [p.mass for p in scene.pulleys] == [2]
+    assert solve(scene).acceleration == pytest.approx(9.8 * 2 / 9, abs=0.01)
+
+
+def test_a_pulley_mass_in_the_caption_goes_to_the_one_pulley_drawn():
+    strokes = [circle(300, 80, 20), line((285, 85), (260, 300)), box(260, 320), box(340, 320)]
+    sketch, scene = scene_of(strokes, "3 kg and 5 kg over a 2 kg pulley")
+    assert [b.massKg for b in sketch.blocks] == [3, 5] and [p.massKg for p in sketch.pulleys] == [2]
+
+
 def test_an_arrow_from_a_block_is_a_push_and_one_straight_down_is_its_weight():
     strokes = [line((100, 300), (500, 300)), box(250, 274), arrow((276, 274), (360, 274)), arrow((250, 274), (250, 360))]
     sketch, scene = scene_of(strokes, "5 kg pushed with 20 N")

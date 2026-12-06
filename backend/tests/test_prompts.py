@@ -196,3 +196,8 @@ def test_findings_are_still_decided_by_the_solver_not_the_model(monkeypatch, cap
 def test_the_analysis_prompt_says_how_a_round_body_rolls():
     assert "shape ball, cylinder or ring" in llm.ANALYSIS_SYSTEM and "k m a" in llm.ANALYSIS_SYSTEM
     assert "(a round body that rolls is moving)" in llm.ANALYSIS_SYSTEM
+
+
+def test_the_analysis_prompt_says_how_a_pulley_with_mass_turns():
+    assert "massless unless it has massKg" in llm.ANALYSIS_SYSTEM and "1/2 M a" in llm.ANALYSIS_SYSTEM
+    assert "on the side of the first block it joins" in llm.ANALYSIS_SYSTEM

@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, bodyName, elementBounds, signed, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, bodyName, elementBounds, isHeavy, signed, springDimension, pulleyRadius, ropeDrawingPath, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -23,36 +23,69 @@ import type { BuildState } from "./useBuildState";
 const idealizationChip = "pointer-events-auto absolute z-20 rounded-[6px] border border-hairline bg-panel px-1.5 font-mono text-[12px] tabular-nums text-muted";
 
 type Point = { x: number; y: number };
-export type ClusterAvoid = { normal: Point; segments: Segment[]; rects: LabelRect[] };
+/** What the cluster must clear; `normal` (a block on a surface) sends it out from the surface, else it goes beside. */
+export type ClusterAvoid = { normal?: Point; segments: Segment[]; rects: LabelRect[] };
 
-/** For a block on a surface (screen px): the surface's outward normal, plus the ropes, slopes, pulleys and blocks the cluster must clear. */
-export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
-  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
-  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
-  const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!body || !surface) return undefined;
+/** A rope's points as the canvas draws it (world): to the wheel, around it in short steps, and on to the other block. */
+function ropePoints(scene: Scene, rope: Scene["ropes"][number]): Point[] {
+  const drawn = ropeDrawingPath(scene, rope);
+  if (!drawn) { const path = ropePath(scene, rope); return Array.from({ length: Math.floor(path.length / 2) }, (_, i) => ({ x: path[i * 2], y: path[i * 2 + 1] })); }
+  // The canvas arc's sweep: clockwise (growing angles, y down) unless anticlockwise, the short way round either way.
+  const turn = 2 * Math.PI, ahead = ((drawn.endAngle - drawn.startAngle) % turn + turn) % turn, sweep = drawn.anticlockwise ? ahead - turn : ahead;
+  const arc = Array.from({ length: 9 }, (_, i) => { const angle = drawn.startAngle + sweep * i / 8; return { x: drawn.center.x + Math.cos(angle) * drawn.radius, y: drawn.center.y + Math.sin(angle) * drawn.radius }; });
+  return [drawn.start, ...arc, drawn.end];
+}
+
+/** The ropes, surfaces, spring dimensions, pulleys and blocks (screen px) that what Build places beside an element must clear. */
+function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point, except?: string): { segments: Segment[]; rects: LabelRect[] } {
   const segment = (a: Point, b: Point) => { const p = toScreen(a.x, a.y), q = toScreen(b.x, b.y); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; };
   const box = (id: string) => { const b = elementBounds(scene, id)!, min = toScreen(b.minX, b.minY), max = toScreen(b.maxX, b.maxY); return { x: min.x, y: min.y, width: max.x - min.x, height: max.y - min.y }; };
   const dimensions = scene.springs.flatMap((spring) => { const layout = springGeometry(scene, spring); return layout ? [springDimension(layout)] : []; });
   return {
-    normal: surfaceNormal(surface),
     segments: [
-      ...scene.ropes.flatMap((rope) => { const path = ropePath(scene, rope); return Array.from({ length: Math.max(0, path.length / 2 - 1) }, (_, i) => segment({ x: path[i * 2], y: path[i * 2 + 1] }, { x: path[i * 2 + 2], y: path[i * 2 + 3] })); }),
+      ...scene.ropes.flatMap((rope) => { const points = ropePoints(scene, rope); return points.slice(1).map((point, i) => segment(points[i], point)); }),
       ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
       // A spring's x dimension line.
       ...dimensions.map((dim) => segment(dim.from, dim.to)),
     ],
-    rects: [...[...scene.pulleys, ...scene.bodies].map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
+    rects: [...[...scene.pulleys, ...scene.bodies].filter(({ id }) => id !== except).map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
   };
 }
 
 /**
- * Where the selected element's scrubbers and delete sit. With `avoid` (a block on a surface) they go out along the
- * surface normal, sliding along the surface to clear ropes and pulleys, inside the canvas; otherwise beside, above or below.
+ * What a selected element's cluster must clear (screen px). For a block on a surface, also the surface's outward
+ * normal; a pulley has none, since its cluster goes beside it on whichever side its ropes leave clear.
+ */
+export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
+  if (scene.pulleys.some(({ id }) => id === elementId)) return sceneObstacles(scene, toScreen);
+  // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by.
+  const bodyId = scene.springs.find(({ id }) => id === elementId)?.bodyId ?? elementId;
+  const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!body || !surface) return undefined;
+  return { normal: surfaceNormal(surface), ...sceneObstacles(scene, toScreen) };
+}
+
+/**
+ * Where a pulley's μ 0 chip sits (screen px): just off the top of the wheel, on its upper right unless a rope, another
+ * element or the selection cluster is there, then its upper left, then above either, a little higher if a rope still
+ * runs just under it.
+ */
+export function pulleyChipSpot(scene: Scene, pulley: Scene["pulleys"][number], toScreen: (x: number, y: number) => Point, cluster?: LabelRect) {
+  const center = toScreen(pulley.x, pulley.y), radius = toScreen(pulley.x + pulleyRadius(scene, pulley), pulley.y).x - center.x, width = 36, height = 20;
+  const right = center.x + radius + 5, left = center.x - radius - 5 - width, top = center.y - radius;
+  const spots = [top, top - 4 - height, top - 16 - height].flatMap((y) => [{ x: right, y }, { x: left, y }]);
+  const { segments, rects } = sceneObstacles(scene, toScreen, pulley.id);
+  return placeLabel(spots.map((spot) => ({ ...spot, width, height })), { segments, rects: cluster ? [...rects, cluster] : rects }, 4);
+}
+
+/**
+ * Where the selected element's scrubbers and delete sit. With an `avoid` normal (a block on a surface) they go out
+ * along it, sliding along the surface to clear ropes and pulleys, inside the canvas; otherwise beside, above or below,
+ * on the first side clear of what `avoid` lists (a pulley's ropes) when it is given.
  */
 export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number, avoid?: ClusterAvoid) {
-  if (avoid) {
-    const width = rows === 1 ? 44 : 144, height = rows * 48 - 4, { normal } = avoid, along = { x: -normal.y, y: normal.x };
+  if (avoid?.normal) {
+    const width = rows === 1 ? 44 : 144, height = rows * 48 - 4, normal = avoid.normal, along = { x: -normal.y, y: normal.x };
     const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
     const out = Math.abs(normal.x) * ((bounds.maxX - bounds.minX + width) / 2) + Math.abs(normal.y) * ((bounds.maxY - bounds.minY + height) / 2);
     const candidates = [16, 40].flatMap((gap) => [0, 1, -1, 2, -2].map((slide) => ({
@@ -62,6 +95,12 @@ export function selectionCluster(bounds: { minX: number; minY: number; maxX: num
   }
   let width = rows === 1 ? 44 : 144, height = rows * 48 - 4;
   const right = bounds.maxX + 16, left = bounds.minX - 16 - width;
+  if (avoid) {
+    const middle = Math.max(8, Math.min(size.height - height - 8, (bounds.minY + bounds.maxY - height) / 2)), centre = Math.max(8, Math.min(size.width - width - 8, (bounds.minX + bounds.maxX - width) / 2));
+    const candidates = [{ x: right, y: middle }, { x: left, y: middle }, { x: centre, y: bounds.minY - height - 16 }, { x: centre, y: bounds.maxY + 16 }]
+      .map((spot) => ({ ...spot, width, height })).filter((rect) => rect.x >= 8 && rect.y >= 8 && rect.x + rect.width <= size.width - 8 && rect.y + rect.height <= size.height - 8);
+    if (candidates.length) { const rect = placeLabel(candidates, avoid, 8); return { left: rect.x, top: rect.y, width, flexDirection: "column" as const }; }
+  }
   const beside = right + width <= size.width - 8 ? right : left >= 8 ? left : null;
   const horizontal = beside === null && bounds.minY - height - 16 < 8 && bounds.maxY + height + 16 > size.height - 8;
   if (horizontal) { width = (rows - 1) * 148 + 44; height = 44; }
@@ -79,7 +118,9 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
   // A body that may roll gets its shape picker under its values.
   const selectedBody = scene.bodies.find(({ id }) => id === selectionId), shaped = selectedBody && shapeable(scene, selectedBody) ? selectedBody : undefined;
-  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0), selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
+  const rows = chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0);
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, rows, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
+  const clusterRect = mode === "build" && cluster ? { x: cluster.left, y: cluster.top, width: cluster.width, height: cluster.flexDirection === "row" ? 44 : rows * 48 - 4 } : undefined;
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
@@ -92,8 +133,8 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Delete" className="build-delete shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" onClick={(event) => { const canvas = event.currentTarget.closest<HTMLElement>('[aria-label="Canvas"]'); if (selectionId) useSceneStore.getState().remove(selectionId); canvas?.focus({ preventScroll: true }); }}><Trash size={20} /></Button></TooltipTrigger><TooltipContent>Delete</TooltipContent></Tooltip>
     </div>}
     {scene.pulleys.filter((item) => item.id === selectionId || item.id === hoverId).map((pulley) => {
-      const point = transform.worldToScreen(pulley.x + pulleyRadius(scene, pulley) + 5, pulley.y - pulleyRadius(scene, pulley));
-      return <span key={`ideal-${pulley.id}`} title="Frictionless" aria-label="Frictionless" className={idealizationChip} style={{ left: point.x, top: point.y }}>μ 0</span>;
+      const spot = pulleyChipSpot(scene, pulley, transform.worldToScreen, clusterRect);
+      return <span key={`ideal-${pulley.id}`} title="Frictionless" aria-label="Frictionless" className={idealizationChip} style={{ left: spot.x, top: spot.y }}>μ 0</span>;
     })}
     {scene.ropes.filter((item) => item.id === selectionId || item.id === hoverId).map((rope) => {
       // The middle point of the path (an x, so an even index into the flat list).
@@ -126,7 +167,7 @@ const PICK_TOOLS = ["spring", "rope", "applied"];
  * Screen-reader buttons for every canvas element; in exercise a block opens its force ring and each drawn force is
  * listed too. With a pick tool armed in build (spring, rope, push) a block or pulley button picks it as a click would,
  * and focusing it shows the same preview as the pointer's hover. A spring's button carries its k and x, and its block's
- * button is described by the same words.
+ * button is described by the same words; a pulley's carries its mass M when it has one.
  */
 export function CanvasElementButtons({ scene, mode, studentForces, openRing, build, onInspect }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState; onInspect?: (bodyId: string) => void }) {
   const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
@@ -134,7 +175,8 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
   const items = [
     ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
-    ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
+    // A pulley with mass says it, as a spring says its k.
+    ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed(1)} kg` : "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
     ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),

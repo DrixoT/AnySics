@@ -47,6 +47,7 @@ class SketchPulley(SchemaModel):
     id: str = Field(description="p1, p2, p3.")
     surface: str | None = Field(description="Id of the surface whose end the pulley is mounted at; null for a pulley hung from the ceiling.")
     end: Literal["left", "right", "top", "bottom"] | None = Field(description="Which end of that surface: left or right, or top or bottom of an incline or a wall; null with a ceiling pulley.")
+    massKg: float = Field(default=0, description="The pulley's mass in kg when one is given (a heavy pulley, a uniform disc that the rope turns); 0 for a massless pulley.")
 
 
 class SketchRope(SchemaModel):
@@ -349,6 +350,14 @@ class _Layout:
             top = 1
         return top if end == "top" else 1 - top
 
+    def pulley_mass(self, pulley_id: str) -> float:
+        """A pulley's mass in kg (0 when massless); a negative one is noted and left out."""
+        mass = float(self.pulleys[pulley_id].massKg)
+        if mass < 0:
+            self.note("left out", "A pulley's mass must be zero or more, so it is massless.", pulley_id)
+            return 0.0
+        return _round(mass)
+
     def pulley_ends(self, pulley_id: str) -> list[tuple[str, int]]:
         """Every (surface, end) a mounted pulley sits at: its own, and where two surfaces meet, the other one's too."""
         mount = self.mount.get(pulley_id)
@@ -585,7 +594,7 @@ class _Layout:
                 surface.x, surface.y = _round(float(surface.x) + dx), _round(float(surface.y) + dy)
                 surfaces.append(surface)
             for pulley_id, (px, py) in local_pulleys.items():
-                pulleys[pulley_id] = Pulley(id=self.ids[pulley_id], x=_round(px + dx), y=_round(py + dy))
+                pulleys[pulley_id] = Pulley(id=self.ids[pulley_id], x=_round(px + dx), y=_round(py + dy), mass=self.pulley_mass(pulley_id))
             for label, (hx, hy) in hanging.items():
                 bodies[label] = body(label, x=_round(hx + dx), y=_round(hy + dy))
             for spec in run:
@@ -600,7 +609,7 @@ class _Layout:
                 continue
             hanging_labels = [label for label in rope.blocks if self.in_air(label) and label not in bodies]
             px = cursor + AIR_RADIUS + HALF + 2
-            pulleys[pulley_id] = Pulley(id=self.ids[pulley_id], x=_round(px), y=160.0)
+            pulleys[pulley_id] = Pulley(id=self.ids[pulley_id], x=_round(px), y=160.0, mass=self.pulley_mass(pulley_id))
             for sign, label in zip((-1, 1), hanging_labels):
                 bodies[label] = body(label, x=_round(px + sign * (AIR_RADIUS + 1)), y=160.0 + AIR_DROP)
             cursor = px + AIR_RADIUS + HALF + 2 + APART
@@ -713,7 +722,8 @@ def read_back(scene: Scene) -> Sketch:
         if mount is not None and is_wall(by_id[mount[0]]):
             # A wall's start is its foot at 90° and its top at -90°.
             mount = (mount[0], "bottom" if (mount[1] == "left") == (float(by_id[mount[0]].angleDeg) > 0) else "top")
-        pulleys.append(SketchPulley(id=pulley_names[pulley.id], surface=names[mount[0]] if mount else None, end=mount[1] if mount else None))
+        pulleys.append(SketchPulley(id=pulley_names[pulley.id], surface=names[mount[0]] if mount else None, end=mount[1] if mount else None,
+                                    massKg=float(pulley.mass)))
     ropes = [SketchRope(id=f"r{index + 1}", blocks=[labels.get(rope.fromBodyId, "A"), labels.get(rope.toBodyId, "A")], pulley=pulley_names.get(rope.pulleyId) if rope.pulleyId else None)
              for index, rope in enumerate(scene.ropes)]
     touching = []
