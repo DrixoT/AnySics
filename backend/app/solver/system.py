@@ -5,6 +5,11 @@ straight up and down in the air. A rope keeps two blocks moving together (toward
 long as it is taut; two blocks that touch on one surface move together as long as they press on each other; friction
 between a block and what it rests on either holds (static, up to μs·N) or slips (kinetic, μk·N against the slip).
 
+A ball, cylinder or ring on a surface rolls: friction at its contact point turns it (I·α = r·f, with I = k·m·r²) as
+well as pushing it along. While it rolls without slipping its contact point stays put (a + r·α = 0), which takes
+f = -k·m·a; that is its "holding" friction, kept within μs·N like a block's. When friction cannot give that much, the
+contact point slips the way the centre's and the spin's accelerations add up to, and kinetic friction acts against it.
+
 Which of these happens is decided by cases, as an expert would: every combination of taut or slack ropes, touching or
 parting blocks, and holding or slipping friction is solved as a linear system, and the first combination whose answer
 is consistent (taut ropes pull, touching blocks push, held friction stays within μs·N, slipping blocks slip the way
@@ -16,7 +21,7 @@ from dataclasses import dataclass, field
 from itertools import product
 from math import atan2, cos, degrees, hypot, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair, is_wall
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, ROLL_FACTOR, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair, is_round, is_wall
 
 UNITS_PER_METRE = 40
 EPSILON = 1e-9
@@ -59,6 +64,7 @@ class Member:
     known: float = 0.0  # the sum along e of the forces fixed in advance (weight, push, spring)
     spring: Spring | None = None
     spring_force: float = 0.0  # along e
+    roll: float | None = None  # k in I = k·m·r² for a round body on a surface, which friction turns as well as pushes
 
 
 @dataclass
@@ -233,7 +239,7 @@ class System:
             if body.surfaceId is not None:
                 surface = surfaces[body.surfaceId]
                 theta = float(surface.angleDeg)
-                member = Member(body, "surface", *_axes(theta), theta, surface=surface)
+                member = Member(body, "surface", *_axes(theta), theta, surface=surface, roll=ROLL_FACTOR[body.shape] if is_round(body) else None)
             elif body.onBodyId is not None:
                 base = bodies[body.onBodyId]
                 surface = surfaces[base.surfaceId]
@@ -366,11 +372,17 @@ class System:
             row[index[link.b]] += link.sb
             rows.append(row)
             rhs.append(0.0)
-        for rub in holding:
+        for j, rub in enumerate(holding):
             row = [0.0] * columns
-            row[index[rub.body]] = 1.0
-            if rub.base is not None:
-                row[index[rub.base]] = -1.0
+            member = self.members[rub.body]
+            if member.roll is not None:
+                # Rolling without slipping: friction alone turns the body, and its contact point stays put, so k·m·a + f = 0.
+                row[index[rub.body]] = member.roll * float(member.body.mass)
+                row[n + len(active) + j] = 1.0
+            else:
+                row[index[rub.body]] = 1.0
+                if rub.base is not None:
+                    row[index[rub.base]] = -1.0
             rows.append(row)
             rhs.append(0.0)
 
@@ -413,10 +425,14 @@ class System:
         for rub, slip in zip(self.rubs, slips):
             if not slip:
                 continue
+            friction = -slip * rub.mu_k * rub.normal
             relative = accelerations[rub.body] - (accelerations[rub.base] if rub.base is not None else 0.0)
+            member = self.members[rub.body]
+            if member.roll is not None:
+                relative += friction / (member.roll * float(member.body.mass))  # the contact point: the centre's plus the spin's
             if slip * relative <= tol_a:
                 return None
-            frictions[rub.body], states[rub.body] = -slip * rub.mu_k * rub.normal, "kinetic"
+            frictions[rub.body], states[rub.body] = friction, "kinetic"
         links = {link.id: max(0.0, float(solution[n + j])) for j, link in enumerate(active)}
         rank = sum(1 for slip in slips if slip == 0) * 1000 + sum(taut)
         return Outcome(accelerations, links, frictions, states, optional), rank
@@ -610,58 +626,90 @@ def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dic
             return f"Friction between the blocks can give the top block only {cap:.1f} N, so it slips: {', '.join(parts)}."
         return f"Nothing grips the top block, so it slips: {', '.join(parts)}."
 
+    rough_round = [m for m in members.values() if m.roll is not None and any(rub.body == m.body.id for rub in system.rubs)]
     if len(members) == 1:
         member = next(iter(members.values()))
+        thing = member.body.shape
         weight = float(member.body.mass) * system.g
         if member.kind == "surface" and is_wall(member.surface) and member.normal == 0 and member.spring is None and moving:
             a = moving[member.body.id]
-            return f"Nothing presses the block against the wall, so there is no friction and it moves {_way(member, a)} at {abs(a):.2f} m/s²."
+            return f"Nothing presses the {thing} against the wall, so there is no friction and it moves {_way(member, a)} at {abs(a):.2f} m/s²."
+        if member.roll is not None and member in rough_round:
+            if not moving:
+                return f"Nothing pulls the {thing} along the surface, so it stays put."
+            a = moving[member.body.id]
+            if outcome.states.get(member.body.id) == "static":
+                friction = abs(outcome.frictions[member.body.id])
+                return (f"Friction gives the {thing} the {friction:.1f} N it needs to roll without slipping, less than its {limit:.1f} N "
+                        f"limit, so it rolls {_way(member, a)} at {abs(a):.2f} m/s².")
+            need = member.roll * abs(member.known) / (1 + member.roll)
+            return (f"The {thing} needs {need:.1f} N of friction to roll without slipping but can get only {limit:.1f} N, so it slips "
+                    f"and moves {_way(member, a)} at {abs(a):.2f} m/s².")
+        if member.roll is not None and moving:
+            a = moving[member.body.id]
+            return f"Nothing grips the {thing}, so it slides {_way(member, a)} at {abs(a):.2f} m/s² without turning."
         if member.kind == "air":
             if member.spring is not None:
                 pull = member.spring_force
                 if not moving:
-                    return f"The spring's {abs(pull):.1f} N pull balances the {weight:.1f} N weight, so the block hangs still."
+                    return f"The spring's {abs(pull):.1f} N pull balances the {weight:.1f} N weight, so the {thing} hangs still."
                 a = moving[member.body.id]
                 if abs(pull) < 1e-9:
-                    return f"The spring starts at its natural length, so the block sets off {_way(member, a)} at {abs(a):.2f} m/s²."
+                    return f"The spring starts at its natural length, so the {thing} sets off {_way(member, a)} at {abs(a):.2f} m/s²."
                 word = "pull" if pull > 0 else "push"
-                return f"The spring's {abs(pull):.1f} N {word} and the {weight:.1f} N weight leave a net force, so the block sets off {_way(member, a)} at {abs(a):.2f} m/s²."
+                return f"The spring's {abs(pull):.1f} N {word} and the {weight:.1f} N weight leave a net force, so the {thing} sets off {_way(member, a)} at {abs(a):.2f} m/s²."
             push = next((f for f in scene.appliedForces if f.bodyId == member.body.id), None)
             if not moving:
-                return f"The {weight:.1f} N weight is balanced, so the block stays where it is."
+                return f"The {weight:.1f} N weight is balanced, so the {thing} stays where it is."
             a = moving[member.body.id]
             if push is None:
-                return f"Only gravity acts, so the block falls at {abs(a):.2f} m/s²."
-            return f"The {float(push.magnitude):.1f} N push and the {weight:.1f} N weight leave {abs(a) * float(member.body.mass):.1f} N, so the block accelerates {_way(member, a)} at {abs(a):.2f} m/s²."
+                return f"Only gravity acts, so the {thing} falls at {abs(a):.2f} m/s²."
+            return f"The {float(push.magnitude):.1f} N push and the {weight:.1f} N weight leave {abs(a) * float(member.body.mass):.1f} N, so the {thing} accelerates {_way(member, a)} at {abs(a):.2f} m/s²."
 
     # On level ground every pull along the track comes from a hand: call it a push, as students do.
     pushed_on_flat = bool(scene.appliedForces) and all(m.kind != "air" and abs(m.theta) < 1e-9 for m in members.values())
+    noun = "push" if pushed_on_flat else "pull"
+    if single and rough_round:
+        # Friction on a round body only turns it: at rest it is zero, so only the blocks' friction can hold.
+        grip = sum(rub.limit for rub in system.rubs if members[rub.body].roll is None)
+        if not moving:
+            if grip > 0:
+                return f"Friction can hold up to {grip:.1f} N, more than the {abs(drive):.1f} N {noun}, so nothing moves."
+            return "The pulls balance, so nothing moves."
+        a = abs(next(iter(moving.values())))
+        turns = [f"{label(m.body.id)} {'rolls without slipping' if outcome.states.get(m.body.id) == 'static' else 'slips as it turns'}"
+                 for m in sorted(rough_round, key=lambda m: label(m.body.id))]
+        return f"The {abs(drive):.1f} N {noun} is not balanced, so everything accelerates together at {a:.2f} m/s², and {' and '.join(turns)}."
     if single:
         if not moving:
             if limit > 0:
-                noun = "push" if pushed_on_flat else "pull"
                 return f"Friction can hold up to {limit:.1f} N, more than the {abs(drive):.1f} N {noun}, so nothing moves."
             return "The pulls balance, so nothing moves."
         a = abs(next(iter(moving.values())))
         many = len(members) > 1
-        who = "the blocks accelerate together" if many else "the block accelerates"
+        who = "the blocks accelerate together" if many else f"the {next(iter(members.values())).body.shape} accelerates"
         tail = ""
         if contacts:
             link = contacts[0]
             pusher = link.a if members[link.a].known * link.sa > members[link.b].known * link.sb else link.b
             pushed = link.b if pusher == link.a else link.a
             tail = f", and {label(pusher)} pushes {label(pushed)} with {outcome.links[link.id]:.1f} N"
-        noun = "push" if pushed_on_flat else "pull"
         if limit > 0:
             return f"The {abs(drive):.1f} N {noun} beats friction's {limit:.1f} N limit, so {who} at {a:.2f} m/s²{tail}."
         return f"The {abs(drive):.1f} N {noun} is not balanced, so {who} at {a:.2f} m/s²{tail}."
 
+    # A ball, cylinder or ring on its own says how it goes: rolling (friction holds its contact point), slipping, or
+    # sliding without turning where nothing grips it.
+    round_ids = {m.body.id for m in members.values() if m.roll is not None}
     parts = []
     for group in groups:
         names = " and ".join(label(body_id) for body_id in sorted(group, key=label))
         lead = next((body_id for body_id in group if body_id in moving), None)
         if lead is None:
             parts.append(f"{names} {'stay' if len(group) > 1 else 'stays'} put")
+        elif len(group) == 1 and lead in round_ids:
+            verb = "rolls" if outcome.states.get(lead) == "static" else "slips" if lead in outcome.states else "slides"
+            parts.append(f"the {members[lead].body.shape} {names} {verb} at {abs(moving[lead]):.2f} m/s²")
         else:
             parts.append(f"{names} {'move' if len(group) > 1 else 'moves'} at {abs(moving[lead]):.2f} m/s²")
-    return f"The blocks do not all move together: {', '.join(parts)}."
+    return f"The {'bodies' if round_ids else 'blocks'} do not all move together: {', '.join(parts)}."

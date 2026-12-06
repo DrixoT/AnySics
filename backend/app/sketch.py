@@ -40,6 +40,7 @@ class SketchBlock(SchemaModel):
     onBlock: Label | None = Field(description="Label of the block it sits on top of, or null.")
     muS: float | None = Field(description="With onBlock: static friction between the two blocks; else null.")
     muK: float | None = Field(description="With onBlock: kinetic friction between the two blocks; else null.")
+    shape: Literal["block", "ball", "cylinder", "ring"] = Field(default="block", description="block for a box, crate or cart; ball for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop. A ball, cylinder or ring rolls.")
 
 
 class SketchPulley(SchemaModel):
@@ -102,7 +103,7 @@ class DrawnPoint(SchemaModel):
 
 class DrawnPlace(SchemaModel):
     of: str = Field(description="The id or label of the element drawn there: s1, A, p1 or k1.")
-    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first; a wall's foot first), the middle of a block's box or of a pulley's circle, a spring's two ends (its post or hook end first).")
+    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first; a wall's foot first), the middle of a block's box (of its circle, for a ball, cylinder or ring) or of a pulley's circle, a spring's two ends (its post or hook end first).")
 
 
 class DrawnSketch(Sketch):
@@ -457,6 +458,20 @@ class _Layout:
         self.rest, self.stretch = round(rest, 4), round(stretch, 4)
         self.spring_length = (self.rest + self.stretch) * UNITS_PER_METRE
 
+    def read_shapes(self) -> None:
+        """A ball, cylinder or ring rolls; one that sits on a block, carries one or holds the spring is drawn as a block."""
+        self.shape: dict[str, str] = {}
+        carried = set(self.base.values())
+        for label, spec in self.blocks.items():
+            shape = spec.shape
+            if shape != "block" and (label in self.base or label in carried):
+                self.note("simplified", f"The {shape} {label} is drawn as a block, since only blocks stack.", label)
+                shape = "block"
+            elif shape != "block" and self.spring is not None and self.spring.block == label:
+                self.note("simplified", f"The {shape} {label} is drawn as a block, since a spring holds only a block.", label)
+                shape = "block"
+            self.shape[label] = shape
+
     # Geometry -------------------------------------------------------------------------------------------------------
 
     def surface_angle(self, spec: SketchSurface) -> float:
@@ -525,7 +540,7 @@ class _Layout:
 
         def body(label: str, **where) -> Body:
             fields = {"surfaceId": None, "s": 0.0, "x": 0.0, "y": 0.0, **where}
-            return Body(id=self.ids[label], label=label, mass=round(self.mass[label], 4), **fields)
+            return Body(id=self.ids[label], label=label, mass=round(self.mass[label], 4), shape=self.shape[label], **fields)
 
         for run in self.chains():
             # The run's surfaces end to end from (0, 0); then pulleys at their ends and blocks hanging from them.
@@ -626,6 +641,7 @@ class _Layout:
         self.read_contacts()
         self.read_pushes()
         self.read_spring()
+        self.read_shapes()
         self.place_on_surfaces()
         scene = self.build()
         # The sketch's notes, kept to one short line without dashes, pointed at the scene's elements.
@@ -686,7 +702,7 @@ def read_back(scene: Scene) -> Sketch:
         blocks.append(SketchBlock(
             label=body.label, massKg=float(body.mass), on=names.get(body.surfaceId) if body.surfaceId else None,
             onBlock=labels[body.onBodyId] if stacked else None,
-            muS=float(body.muS or 0) if stacked else None, muK=float(body.muK or 0) if stacked else None,
+            muS=float(body.muS or 0) if stacked else None, muK=float(body.muK or 0) if stacked else None, shape=body.shape,
         ))
     pulley_names = {pulley.id: f"p{index + 1}" for index, pulley in enumerate(scene.pulleys)}
     pulleys = []

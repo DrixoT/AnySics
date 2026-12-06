@@ -112,7 +112,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   Panel-coloured glyph and name. The tooltip says what the mode is for.
 - **Tool rail:** 72px wide, Panel fill, flush to the left edge, six 56px
   by 60px buttons stacked, each a glyph over its name in Geist 11px; the
-  tooltip says how to use the tool: block (filled square), surface (horizontal bar
+  tooltip says how to use the tool: block (filled square; once placed,
+  selecting it offers the shape picker), surface (horizontal bar
   with hatching; dragging its end handle tilts it into an incline, or near
   straight up or down stands it up as a wall), pulley
   (wheel with axle), rope (curve with two end dots), applied force (arrow
@@ -166,8 +167,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   (Cobalt when on), undo and clear glyphs, an optional one-line caption on
   Paper, a 44px Cobalt send button (arrow) and a close glyph; under them
   one Muted line saying how a drawing is read (a line is a surface, an
-  upright one a wall, a box a block, a circle a pulley, an arrow from a block a push, a zigzag a
-  spring, Text writes values). Text puts a small field where the board is
+  upright one a wall, a box a block, a circle on a line a ball, with a dot
+  in it a cylinder and a circle in it a ring, any other circle a pulley,
+  an arrow from a block a push, a zigzag a spring, Text writes values). Text puts a small field where the board is
   clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
   last stroke or value (not the board's last edit), Escape closes; the
   drawing stays for the next opening. Sending crops the board to the
@@ -247,6 +249,12 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
   clear of ropes and the pulley.
+- **Shape picker:** in the cluster of a body that stands alone (not on a
+  block, carrying none, with no spring), above delete: a 144px segmented
+  group of four glyphs drawn with the canvas's own marks (Block, Ball,
+  Cylinder, Ring), the chosen one in Cobalt. The tooltip says what each
+  does (Block: slides; Ball: rolls, I = 2/5 m r²). A change is one undo
+  step, and the scene's values stay as they were.
 - **Failure lines:** a failed request shows one plain line centred just
   above the primary action, pointing down at it; the action becomes retry.
 - **Loaders:** skeleton blocks matching the control's footprint. No
@@ -256,6 +264,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 - Bodies: Ink-stroked rounded squares (2px stroke, 4px radius) with a
   light Panel fill. The mass value sits inside in mono: `2.0 kg`.
+- Round bodies (a ball, a cylinder, a ring, which roll): an Ink circle as
+  wide as a block, with the same stroke, fill and shadow. A ball has a
+  short Muted shine at its upper left; a cylinder, a Muted rim just inside
+  its edge (a disc seen end on); a ring, a thick rim tinted Muted around a
+  hollow centre. A short Ink tick at the top of the rim turns with the
+  body as it rolls (by its travel over its radius) or as it slips (by the
+  turn kinetic friction gives it), and the mass value stays upright, a
+  size smaller so it clears the marks. Their ghosts in Analyze are dashed
+  circles, and the net-pull gauge stands down while one rests on a rough
+  surface, since it rolls under any pull.
 - Surfaces: 3px Ink line with short 45° hatching underneath, the
   textbook ground symbol. Inclines are a filled right triangle with the
   same hatching on the base and a θ arc at the base corner. A wall (a

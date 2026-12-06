@@ -125,3 +125,18 @@ def test_spring_force_is_extra_at_natural_length():
     reference = solve(spring_scene(s=0.26))
     finding = compare(reference, [student_spring()])[0]
     assert finding.kind == "extra" and finding.forceType == "spring"
+
+
+def test_hints_on_a_rolling_ball_speak_of_rolling():
+    from tests.test_system import rolling
+    scene = rolling()
+    reference = solve(scene)
+    friction = next(force for force in reference.forces if force.type == "friction")
+    drawn = student_force(id="sf2", type="friction", exertedBy="s1", angleDeg=friction.angleDeg, magnitude=8.5)
+    wrong = compare(reference, [drawn])
+    size = next(finding for finding in wrong if finding.kind == "wrong_magnitude")
+    assert templates([size], reference, scene)[0]["explanation"] == "Rolling without slipping takes f = 2/5·m·a, so f is 2.8 N here."
+    turned = next(finding for finding in compare(reference, [drawn.model_copy(update={"angleDeg": 210})]) if finding.kind == "misdirected")
+    assert templates([turned], reference, scene)[0]["explanation"] == "The friction points along the surface, against the way its contact point would slide."
+    missing = next(finding for finding in wrong if finding.kind == "missing")
+    assert templates([missing], reference, scene)[0]["question"] == "Is anything else pushing or pulling on this ball?"

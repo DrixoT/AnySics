@@ -1,7 +1,8 @@
 """Describe without the AI: what the backend reads from a description in stub mode.
 
 It knows a handful of textbook situations by their words (an incline, a table, a pulley with a hanging mass, two
-masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall) and takes the numbers in the order they appear. Anything
+masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall, and a ball, cylinder or ring
+in place of the first block) and takes the numbers in the order they appear. Anything
 else gets an honest answer: start the backend with the AI to describe it. It exists so that the describe box can be
 tried and tested without a key, as Analyze can in stub mode.
 """
@@ -13,6 +14,8 @@ from app.sketch import Sketch, SketchBlock, SketchNote, SketchPulley, SketchPush
 
 NUMBER = r"(\d+(?:[.,]\d+)?|[.,]\d+)"
 UNREAD = "Stub mode reads only simple descriptions, so start the backend with the AI for this one."
+# Words that name a round body.
+ROUND_WORDS = {"ball": r"\b(?:balls?|spheres?|marbles?)\b", "cylinder": r"\b(?:cylinders?|discs?|disks?|wheels?)\b", "ring": r"\b(?:rings?|hoops?)\b"}
 
 
 def _number(text: str) -> float:
@@ -50,6 +53,18 @@ def _block(label: str, mass: float, on: str | None = None, on_block: str | None 
 
 
 def read(text: str, current: Scene | None = None) -> Sketch:
+    sketch = _read(text, current)
+    words = text.lower()
+    named = [(kind, re.search(pattern, words).group(0)) for kind, pattern in ROUND_WORDS.items() if re.search(pattern, words)]
+    first = sketch.blocks[0] if sketch.drawable and sketch.blocks else None
+    # The one round thing the text names is the first block, unless that block stacks or hangs from the spring.
+    if first is not None and len(named) == 1 and first.onBlock is None and not any(b.onBlock == first.label for b in sketch.blocks) and not sketch.springs:
+        first.shape = named[0][0]
+        sketch.notes.append(SketchNote(kind="assumed", about=first.label, text=f"The {named[0][1]} is {first.label}."))
+    return sketch
+
+
+def _read(text: str, current: Scene | None = None) -> Sketch:
     words = text.lower().replace("°", " degrees").replace("º", " degrees")
     notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
     masses = _masses(words)

@@ -20,6 +20,8 @@ export type Surface = {
 };
 
 export type Label = "A" | "B" | "C" | "D";
+/** A block slides; a ball, a cylinder (a disc or a wheel) and a ring (a hoop) are round and roll. */
+export type Shape = "block" | "ball" | "cylinder" | "ring";
 
 /**
  * A block. On a surface: `surfaceId` and `s` (0..1 along it). On another block: `onBodyId`, `s` its offset along that
@@ -37,6 +39,13 @@ export type Body = {
   onBodyId?: string | null;
   muS?: number | null;
   muK?: number | null;
+  /** Absent for a block (scenes saved before shapes). A round body is as wide as a block and never stacks or holds a spring. */
+  shape?: Shape;
+  /**
+   * Analyze's moving copy only, never stored or sent: how far a round body has turned since release, in degrees
+   * clockwise on the screen (as Konva rotates).
+   */
+  turnDeg?: number;
 };
 
 export type Pulley = { id: string; x: number; y: number };

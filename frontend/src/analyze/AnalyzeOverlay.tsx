@@ -13,6 +13,7 @@ import { answerAt, springForcesAt, springGaugeAt, springRun } from "./oscillatio
 import { motionAt, roundTime } from "./timeline";
 import type { AnalyzeScene } from "./useAnalyzeScene";
 import { bodyPose, signed } from "../scene/geometry";
+import { weighsPull } from "./gauge";
 import "./analyze.css";
 
 /** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
@@ -22,7 +23,7 @@ export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScen
   // `drive` is signed along the surface axis; the gauge compares its size with the friction limit. A spring run's gauge
   // and line are live: the pull at the shown t, and at the final rest the sentence on why the block stopped.
   const run = springRun(analyze.scene, playback.answer), live = run && springGaugeAt(run, playback.answer, analyze.t);
-  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} bar={!analyze.scene.bodies.some((body) => body.onBodyId)} />;
+  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} bar={weighsPull(analyze.scene)} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", motion: "Motion", air: "Air resistance" } as const;

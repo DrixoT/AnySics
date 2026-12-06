@@ -33,7 +33,7 @@ function Diagram({ view }: { view: FreeBody }) {
   const reach = (magnitude: number, deg: number) => Math.min(20 + 48 * magnitude / largest, room(deg) - 14);
   const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: "∥" }, { deg: view.acrossDeg, name: "⊥" }];
   const tilt = view.slopeDeg ?? 0;
-  return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Free-body diagram of block ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
+  return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Free-body diagram of ${view.shape} ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
     {axes.map(({ deg, name }) => {
       const out = step(deg, room(deg) - 12), back = step(deg + 180, room(deg + 180)), label = step(deg, room(deg) - 2);
       return <g key={name || "vertical"}>
@@ -51,7 +51,9 @@ function Diagram({ view }: { view: FreeBody }) {
         <ArrowLine from={C} to={{ x: C.x + across.x, y: C.y + across.y }} color={colour(force)} dashed width={1.5} opacity={.7} />
       </g>;
     })}
-    <rect x={C.x - 12} y={C.y - 12} width={24} height={24} rx={3} transform={`rotate(${-tilt} ${C.x} ${C.y})`} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} />
+    {view.shape === "block"
+      ? <rect x={C.x - 12} y={C.y - 12} width={24} height={24} rx={3} transform={`rotate(${-tilt} ${C.x} ${C.y})`} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} />
+      : <circle cx={C.x} cy={C.y} r={12} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} />}
     {view.forces.map((force, index) => {
       const length = reach(force.magnitude, force.angleDeg), tip = step(force.angleDeg, length), label = step(force.angleDeg, length + 12);
       return <g key={`force-${index}`}>
@@ -79,10 +81,10 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
   const shown = springRun(scene, answer) ? answerAt(scene, answer, t) : answer;
   const view = freeBodyOf(scene, shown, bodyId);
   if (!view) return null;
-  const balanced = view.rows.every(({ balanced }) => balanced);
-  return <section aria-label={`Free-body diagram of block ${view.label}`} className="free-body absolute top-4 left-4 z-30 w-[320px] rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
+  const balanced = view.rows.every(({ balanced }) => balanced) && (view.roll?.balanced ?? true);
+  return <section aria-label={`Free-body diagram of ${view.shape} ${view.label}`} className="free-body absolute top-4 left-4 z-30 w-[320px] rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
     <div className="flex items-center justify-between">
-      <h2 className="font-sans text-[14px] font-semibold">Block {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(1)} kg</span></h2>
+      <h2 className="font-sans text-[14px] font-semibold">{view.shape[0].toUpperCase() + view.shape.slice(1)} {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(1)} kg</span></h2>
       <button type="button" aria-label="Close the free-body diagram" onClick={close} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[8px] text-muted hover:bg-ink/5 hover:text-ink"><X size={16} /></button>
     </div>
     <Diagram view={view} />
@@ -94,6 +96,13 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
           {row.balanced ? <Check size={14} weight="bold" aria-label="adds up" className="mt-0.5 text-accent" /> : <Warning size={14} weight="bold" aria-label="does not add up" className="mt-0.5 text-signal" />}
         </div>
       </div>)}
+      {view.roll && <div>
+        <div className="text-ink">{view.roll.law}</div>
+        <div className="flex items-start gap-1.5 pl-3 text-muted">
+          <span className="flex-1">{view.roll.product}<br />{view.roll.friction}</span>
+          {view.roll.balanced ? <Check size={14} weight="bold" aria-label="adds up" className="mt-0.5 text-accent" /> : <Warning size={14} weight="bold" aria-label="does not add up" className="mt-0.5 text-signal" />}
+        </div>
+      </div>}
     </div>
     <p className={`mt-3 font-sans text-[13px] leading-snug ${balanced ? "text-muted" : "text-signal"}`}>
       {balanced ? "The forces add up to m·a, so this answer obeys Newton's second law." : "These numbers do not add up, so the AI's answer breaks Newton's second law here."}
@@ -103,8 +112,11 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
 
 const FBD_HINT_KEY = "anysics.coach.freebody";
 
-/** Once, after the first answer: where the free-body view is. It goes for good once the view has been opened. */
-export function FreeBodyHint({ show }: { show: boolean }) {
+/**
+ * Once, after the first answer: where the free-body view is. It goes for good once the view has been opened. `noun` names
+ * what to click: a block, or a body when a ball, a cylinder or a ring is on the board.
+ */
+export function FreeBodyHint({ show, noun = "block" }: { show: boolean; noun?: string }) {
   const bodyId = useFreeBody((state) => state.bodyId);
   const [seen, setSeen] = useState(() => { try { return localStorage.getItem(FBD_HINT_KEY) !== null; } catch { return true; } });
   useEffect(() => {
@@ -113,5 +125,5 @@ export function FreeBodyHint({ show }: { show: boolean }) {
     try { localStorage.setItem(FBD_HINT_KEY, "1"); } catch { /* storage unavailable */ }
   }, [bodyId, seen]);
   if (!show || seen || bodyId) return null;
-  return <div role="note" data-coach className="pointer-events-none absolute top-4 left-4 z-20 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[13px] text-ink shadow-sm">Click a block to see its free-body diagram and ΣF = m·a.</div>;
+  return <div role="note" data-coach className="pointer-events-none absolute top-4 left-4 z-20 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[13px] text-ink shadow-sm">Click a {noun} to see its free-body diagram and ΣF = m·a.</div>;
 }

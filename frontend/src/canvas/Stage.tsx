@@ -21,7 +21,7 @@ import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/Ana
 import { useAnalyzeScene } from "../analyze/useAnalyzeScene";
 import { FreeBodyHint, FreeBodyPanel } from "../analyze/FreeBodyPanel";
 import { useFreeBody } from "../analyze/freeBody";
-import { BODY_SIZE, bodyPose } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, isRound } from "../scene/geometry";
 import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
 import { SketchLayer } from "../describe/SketchLayer";
@@ -101,7 +101,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />
     {mode === "analyze" && <FreeBodyPanel scene={scene} answer={playback.answer} t={analyze.t} />}
-    <FreeBodyHint show={mode === "analyze" && !!playback.answer?.supported && (playback.status === "done" || playback.status === "paused")} />
+    <FreeBodyHint show={mode === "analyze" && !!playback.answer?.supported && (playback.status === "done" || playback.status === "paused")} noun={scene.bodies.some(isRound) ? "body" : "block"} />
     {!sketching && <CanvasElementButtons scene={scene} mode={mode} studentForces={exercise.studentForces} openRing={exercise.setRingBodyId} build={build} onInspect={inspect} />}
     {mode === "build" && <SpringAnnouncer scene={scene} />}
     {mode === "build" && !sketching && <DescribeNotes scene={scene} />}

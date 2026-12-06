@@ -95,6 +95,11 @@ def break_rule(code: str, scene: dict) -> None:
         scene["springs"] = [{"id": "k1", "bodyId": "b3", "end": "hook", "k": 1, "rest": 1, "hookY": 400}]
     elif code == "spring_k":
         scene["springs"] = [{"id": "k1", "bodyId": "b1", "end": 0, "k": 0, "rest": 1}]
+    elif code == "stack_round":
+        scene["bodies"].append(extra_block("b3", "C", None, onBodyId="b1", shape="ball"))
+    elif code == "spring_round":
+        scene["bodies"][0]["shape"] = "cylinder"
+        scene["springs"] = [{"id": "k1", "bodyId": "b1", "end": 0, "k": 10, "rest": 1}]
 
 
 RULES = [
@@ -102,7 +107,7 @@ RULES = [
     "rope_same_body", "rope_unknown_ref", "body_two_ropes", "hanging_two_ropes", "pulley_one_rope",
     "rope_needs_pulley", "rope_same_surface", "angle_range", "mass_positive", "friction_order", "unknown_surface",
     "blocks_overlap", "stack_unknown", "stack_base", "stack_one", "stack_rope", "force_unknown_body",
-    "too_many_springs", "spring_unknown_ref", "spring_hook", "spring_k",
+    "too_many_springs", "spring_unknown_ref", "spring_hook", "spring_k", "stack_round", "spring_round",
 ]
 ROPED = {"too_many_bodies", "too_many_ropes", "rope_same_body", "rope_unknown_ref", "body_two_ropes", "hanging_two_ropes",
          "pulley_one_rope", "rope_needs_pulley", "rope_same_surface", "stack_base", "stack_rope"}
@@ -175,3 +180,20 @@ def test_a_surface_is_a_slope_up_to_75_degrees_or_an_upright_wall(angle, allowed
     scene = clean_scene()
     scene["surfaces"][0]["angleDeg"] = angle
     assert (not any(issue.code == "angle_range" for issue in validate_scene(Scene.model_validate(scene)))) == allowed
+
+
+def test_a_body_is_a_block_unless_it_says_it_is_round() -> None:
+    assert Scene.model_validate(clean_scene()).bodies[0].shape == "block"
+    scene = clean_scene()
+    scene["bodies"][0]["shape"] = "ring"
+    assert validate_scene(Scene.model_validate(scene)) == []
+    scene["bodies"][0]["shape"] = "cube"
+    with pytest.raises(ValidationError):
+        Scene.model_validate(scene)
+
+
+def test_nothing_sits_on_a_round_body() -> None:
+    scene = clean_scene()
+    scene["bodies"][0]["shape"] = "ball"
+    scene["bodies"].append(extra_block("b3", "C", None, onBodyId="b1"))
+    assert [issue.code for issue in validate_scene(Scene.model_validate(scene))] == ["stack_round"]

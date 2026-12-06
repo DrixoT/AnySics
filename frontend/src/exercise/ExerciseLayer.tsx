@@ -11,10 +11,10 @@ import { CheckAction } from "./CheckAction";
 import { PlayedBlocks } from "./PlayedBlocks";
 import { PlayForcesAction } from "./PlayForcesAction";
 import { usePlayForces } from "./playForces";
-import { BlockGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
+import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
-import { BODY_SIZE, blocksTouching, bodyPose, forceEdgePoint, ropePath, springGeometry, springPoints, surfaceEnd } from "../scene/geometry";
-import type { Scene } from "../scene/types";
+import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, isRound, ropePath, springGeometry, springPoints, surfaceEnd } from "../scene/geometry";
+import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
 import { arrowOpacity, correctForces, feedbackFlags } from "./feedback";
@@ -24,9 +24,9 @@ import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 import { newId } from "../scene/id";
 
-/** A block as an agent: the block glyph with its letter. */
-function LetteredBlock({ label, size, text }: { label: string; size: string; text: string }) {
-  return <span className={`relative inline-flex ${size} items-center justify-center`}><BlockGlyph className={size} /><span className={`absolute inset-0 flex items-center justify-center font-mono ${text} font-semibold leading-none`}>{label}</span></span>;
+/** A body as an agent: its glyph (a block, a ball, a cylinder or a ring) with its letter. */
+function LetteredBlock({ body, size, text }: { body: Body; size: string; text: string }) {
+  return <span className={`relative inline-flex ${size} items-center justify-center`}><ShapeGlyph shape={bodyNoun(body)} className={size} /><span className={`absolute inset-0 flex items-center justify-center font-mono ${text} font-semibold leading-none`}>{body.label}</span></span>;
 }
 
 export { exerciseFindingKey } from "./feedback";
@@ -52,7 +52,7 @@ type Props = {
 function forceLayout(scene: Scene, force: StudentForce, transform: StageTransform) {
   const body = scene.bodies.find(({ id }) => id === force.bodyId);
   if (!body) return null;
-  const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
+  const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, isRound(body));
   const length = 80 / transform.scale, arrow = forceArrowGeometry(start.x, start.y, force.angleDeg, length);
   return { body, pose, start, tip: transform.worldToScreen(arrow.tipX, arrow.tipY), screenStart: transform.worldToScreen(start.x, start.y), length };
 }
@@ -112,7 +112,7 @@ function PushHands({ scene, transform }: { scene: Scene; transform: StageTransfo
   return <>{scene.appliedForces.map((push) => {
     const body = scene.bodies.find(({ id }) => id === push.bodyId);
     if (!body) return null;
-    const pose = bodyPose(scene, body), back = forceEdgePoint(pose, push.angleDeg + 180, pose.rotationDeg), rad = push.angleDeg * Math.PI / 180;
+    const pose = bodyPose(scene, body), back = forceEdgePoint(pose, push.angleDeg + 180, pose.rotationDeg, BODY_SIZE, isRound(body)), rad = push.angleDeg * Math.PI / 180;
     const point = transform.worldToScreen(back.x - Math.cos(rad) * 18 / transform.scale, back.y + Math.sin(rad) * 18 / transform.scale);
     return <span key={push.id} aria-hidden="true" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 text-force-applied" style={{ left: point.x, top: point.y, transform: `translate(-50%, -50%) rotate(${90 - push.angleDeg}deg)` }}><HandPointing size={30} weight="duotone" /></span>;
   })}</>;
@@ -189,7 +189,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         ...(surface ? [{ key: surface.id, label: "Surface", icon: <SurfaceGlyph className="h-6 w-6" /> }] : []),
         ...ropes.map((rope) => ({ key: rope.id, label: "Rope", icon: <RopeGlyph className="h-6 w-6" /> })),
         ...scene.springs.filter((spring) => spring.bodyId === body.id).map((spring) => ({ key: spring.id, label: "Spring", icon: <SpringGlyph className="h-6 w-6" /> })),
-        ...blocksTouching(scene, body).map((other) => ({ key: other.id, label: `Block ${other.label}`, icon: <LetteredBlock label={other.label} size="h-6 w-6" text="text-[10px]" /> })),
+        ...blocksTouching(scene, body).map((other) => ({ key: other.id, label: `${bodyName(other)} ${other.label}`, icon: <LetteredBlock body={other} size="h-6 w-6" text="text-[10px]" /> })),
         { key: "hand", label: "Hand", icon: <HandGrabbing size={24} weight="regular" /> },
         { key: "earth", label: "Earth", icon: <Globe size={24} weight="regular" /> },
       ];
@@ -206,7 +206,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
       const radius = length * transform.scale / 2 + 8;
       return <span key={`exercise-ui-${force.id}`}>
-        {force.exertedBy && !correct.some(({ id }) => id === force.id) && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock label={block.label} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
+        {force.exertedBy && !correct.some(({ id }) => id === force.id) && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
         {correct.some(({ id }) => id === force.id) && <span aria-hidden="true" className="exercise-correct pointer-events-none absolute z-20 flex items-center justify-center rounded-full bg-accent text-on-accent" style={{ left: screenStart.x - 9, top: screenStart.y - 9, width: 18, height: 18, animationDelay: `${correct.findIndex(({ id }) => id === force.id) * 60}ms` }}><Check size={12} weight="bold" /></span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}

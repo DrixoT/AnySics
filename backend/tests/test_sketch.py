@@ -294,3 +294,22 @@ def test_a_block_pressed_against_a_wall_block_sits_on_it():
     assert drawing.problems == []
     assert solve(drawing.scene).regime == "static"
     assert any("on the side away from the wall" in line for line in physical_scene(drawing.scene)["relations"])
+
+
+def test_a_round_body_keeps_its_shape_both_ways():
+    drawing = lay_out(sketch(surfaces=[surface(angle=25, blocks=["A"], mu=(0.4, 0.4))], blocks=[{**block("A", 1.5, on="s1"), "shape": "ball"}]))
+    assert drawing.problems == []
+    assert drawing.scene.bodies[0].shape == "ball"
+    assert read_back(drawing.scene).blocks[0].shape == "ball"
+    assert lay_out(sketch(blocks=[block("A")])).scene.bodies[0].shape == "block"
+
+
+def test_a_round_body_that_would_stack_or_hang_from_the_spring_is_drawn_as_a_block():
+    stacked = lay_out(sketch(surfaces=[surface(blocks=["A"])], blocks=[block("A", on="s1"), {**block("B", 1, on_block="A", mu=(0.4, 0.3)), "shape": "ball"}]))
+    assert stacked.problems == []
+    assert [body.shape for body in stacked.scene.bodies] == ["block", "block"]
+    assert "The ball B is drawn as a block, since only blocks stack." in [note.text for note in stacked.notes]
+    sprung = lay_out(sketch(surfaces=[surface(blocks=["A"])], blocks=[{**block("A", on="s1"), "shape": "ring"}],
+                            springs=[{"id": "k1", "block": "A", "kNPerM": 50, "anchor": "left", "restM": None, "stretchM": 0.1}]))
+    assert sprung.problems == [] and sprung.scene.bodies[0].shape == "block"
+    assert "The ring A is drawn as a block, since a spring holds only a block." in [note.text for note in sprung.notes]

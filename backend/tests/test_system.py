@@ -403,3 +403,131 @@ def test_two_blocks_pressed_against_a_wall_share_its_friction():
     close(force_of(result, "a", "friction", "s1").magnitude, 3 * G)  # the wall holds both
     close(force_of(result, "b", "friction", "a").magnitude, 1 * G)  # A holds B
     close(force_of(result, "a", "normal", "s1").magnitude, 80)
+
+
+# -- round bodies that roll ---------------------------------------------------------------------------------------------
+
+
+def rolling(shape="ball", angle=30, mu_s=0.5, mu_k=0.4, mass=2, push=None):
+    """A round body on a slope (or a floor, at 0°), with a push at its centre when given."""
+    return scene(
+        surfaces=[flat(x=100, y=400, length=400, angle=angle, mu_s=mu_s, mu_k=mu_k)],
+        bodies=[block("a", "A", mass, shape=shape)],
+        appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": push[0], "angleDeg": push[1]}] if push else [],
+    )
+
+
+@pytest.mark.parametrize(("shape", "k"), [("ball", 2 / 5), ("cylinder", 1 / 2), ("ring", 1.0)])
+def test_a_round_body_rolls_down_a_slope_slower_than_a_block_slides(shape, k):
+    # a = g sin θ / (1 + k), and the friction that turns it is k·m·a, up the slope.
+    result = solve(rolling(shape))
+    assert not is_classic(rolling(shape))
+    a = G * sin(radians(30)) / (1 + k)
+    assert result.regime == "moving"
+    close(result.acceleration, a)
+    assert result.motion[0].directionDeg == 210
+    friction = force_of(result, "a", "friction")
+    close(friction.magnitude, k * 2 * a)
+    assert (friction.angleDeg, friction.regime) == (30, "static")
+    assert result.hint == f"Friction gives the {shape} the {k * 2 * a:.1f} N it needs to roll without slipping, less than its {0.5 * 2 * G * cos(radians(30)):.1f} N limit, so it rolls down the slope at {a:.2f} m/s²."
+
+
+def test_a_round_body_slips_when_friction_cannot_turn_it_fast_enough():
+    # It would need 2/7 of mg sin θ = 2.8 N; μs·N is only 1.7 N, so it slips and slides like a block, with kinetic friction.
+    result = solve(rolling(mu_s=0.1, mu_k=0.08))
+    normal = 2 * G * cos(radians(30))
+    close(result.acceleration, G * sin(radians(30)) - 0.08 * normal / 2)
+    friction = force_of(result, "a", "friction")
+    assert friction.regime == "kinetic"
+    close(friction.magnitude, 0.08 * normal)
+    assert result.hint.startswith("The ball needs 2.8 N of friction to roll without slipping but can get only 1.7 N, so it slips")
+
+
+def test_a_round_body_on_ice_slides_without_turning():
+    result = solve(rolling("cylinder", mu_s=0, mu_k=0))
+    close(result.acceleration, G * sin(radians(30)))
+    assert not [force for force in result.forces if force.type == "friction"]
+    assert result.hint == "Nothing grips the cylinder, so it slides down the slope at 4.90 m/s² without turning."
+
+
+def test_a_ball_at_rest_on_a_floor_feels_no_friction():
+    result = solve(rolling(angle=0))
+    assert result.regime == "static"
+    assert not [force for force in result.forces if force.type == "friction"]
+    assert result.hint == "Nothing pulls the ball along the surface, so it stays put."
+
+
+def test_a_push_rolls_a_ball_however_small_and_friction_pulls_back():
+    # A block would need more than μs·mg = 9.8 N to move; a ball rolls under any push, at F / (1 + 2/5) m.
+    result = solve(rolling(angle=0, push=(5, 0)))
+    assert result.regime == "moving"
+    close(result.acceleration, 5 / (1.4 * 2))
+    friction = force_of(result, "a", "friction")
+    close(friction.magnitude, 0.4 * 5 / 1.4)
+    assert (friction.angleDeg, friction.regime) == (180, "static")
+
+
+def test_a_cylinder_pulled_up_a_slope_over_a_pulley_rolls_with_the_hanging_block():
+    # 3 kg hangs; the 2 kg cylinder climbs: a = (3g - 2g sin 30) / (3 + 2·3/2), friction pulls the cylinder back down.
+    pulled = scene(
+        surfaces=[flat(x=100, y=400, length=400, angle=30, mu_s=0.5, mu_k=0.4)],
+        bodies=[block("a", "A", 2, s=0.4, shape="cylinder"), block("b", "B", 3, None, x=500, y=300)],
+        pulleys=[{"id": "p1", "x": 446, "y": 200}],
+        ropes=[{"id": "r1", "fromBodyId": "a", "toBodyId": "b", "pulleyId": "p1"}],
+    )
+    result = solve(pulled)
+    a = (3 * G - 2 * G * 0.5) / 6
+    close(result.acceleration, a)
+    close(result.tension, 3 * (G - a))
+    friction = force_of(result, "a", "friction")
+    close(friction.magnitude, 0.5 * 2 * a)
+    assert friction.angleDeg == 210
+    assert result.hint == f"The 19.6 N pull is not balanced, so everything accelerates together at {a:.2f} m/s², and A rolls without slipping."
+
+
+def test_only_a_block_can_hold_a_ball_pressed_against_it_at_rest():
+    # The block's friction holds the 5 N push; at rest the ball can give no friction at all, so it only counts the block's.
+    pair = scene(
+        surfaces=[flat(mu_s=0.5, mu_k=0.4)],
+        bodies=[block("a", "A", 2, s=0.4, shape="ball"), block("b", "B", 2, s=0.4 + 56 / 500)],
+        appliedForces=[{"id": "f1", "bodyId": "b", "magnitude": 5, "angleDeg": 180}],
+    )
+    result = solve(pair)
+    assert result.regime == "static"
+    assert not [force for force in result.forces if force.type == "friction" and force.bodyId == "a"]
+    close(force_of(result, "b", "friction").magnitude, 5)
+    assert result.hint == "Friction can hold up to 9.8 N, more than the 5.0 N push, so nothing moves."
+
+
+def test_a_ball_pressed_against_a_wall_rolls_down_it():
+    pressed = scene(
+        surfaces=[flat(x=400, y=500, length=300, angle=90, mu_s=0.5, mu_k=0.4)],
+        bodies=[block("a", "A", 2, shape="ball")],
+        appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": 40, "angleDeg": 0}],
+    )
+    result = solve(pressed)
+    close(result.acceleration, G / 1.4)
+    assert result.motion[0].directionDeg == 270
+    friction = force_of(result, "a", "friction")
+    assert (friction.angleDeg, friction.regime) == (90, "static")
+    assert result.hint.startswith("Friction gives the ball the 5.6 N it needs to roll without slipping")
+
+
+def test_a_ball_a_cylinder_and_a_ring_race_down_equal_slopes():
+    # Each rolls on its own slope at g sin θ / (1 + k): the ball first, the ring last; a block on ice slides past them all.
+    lanes = [flat(id=f"s{i}", x=260, y=300 + 210 * i, length=380, angle=20, mu_s=0.5, mu_k=0.4) for i in range(3)]
+    race = scene(surfaces=lanes, bodies=[block("a", "A", 2, surface="s0", s=0.85, shape="ball"),
+                                         block("b", "B", 2, surface="s1", s=0.85, shape="cylinder"),
+                                         block("c", "C", 2, surface="s2", s=0.85, shape="ring")])
+    result = solve(race)
+    rates = {m.bodyId: m.acceleration for m in result.motion}
+    for body, k in (("a", 2 / 5), ("b", 1 / 2), ("c", 1.0)):
+        close(rates[body], G * sin(radians(20)) / (1 + k))
+    assert result.hint == ("The bodies do not all move together: the ball A rolls at 2.39 m/s², the cylinder B rolls at "
+                           "2.23 m/s², the ring C rolls at 1.68 m/s².")
+    # On ice the ring slides without turning, and a ball that cannot get enough grip slips.
+    icy = scene(surfaces=[*lanes[:2], flat(id="s2", x=260, y=720, length=380, angle=20, mu_s=0, mu_k=0)], bodies=race.model_dump()["bodies"])
+    assert solve(icy).hint.endswith("the ring C slides at 3.35 m/s².")
+    steep = scene(surfaces=[flat(id=f"s{i}", x=260, y=300 + 210 * i, length=380, angle=60, mu_s=0.1, mu_k=0.1) for i in range(3)],
+                  bodies=race.model_dump()["bodies"])
+    assert "the ball A slips at" in solve(steep).hint

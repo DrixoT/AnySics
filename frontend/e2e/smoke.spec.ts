@@ -380,3 +380,55 @@ test("sketch a situation freehand on the board, label its values, and get the bo
   await expect(bar).toHaveCount(0);
   await expect.poll(texts).toEqual(expect.arrayContaining(["5.0 kg", "3.0 kg"]));
 });
+
+test("a circle drawn resting on a line is a ball: it rolls in Analyze, and the shape picker makes it a ring", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Sketch", exact: true }).click();
+  const bar = page.getByRole("dialog", { name: "Sketch" });
+  await expect(bar.getByRole("status")).toContainText("a circle on a line a ball");
+  const area = await page.getByRole("img", { name: "Drawing area" }).boundingBox();
+  if (!area) throw new Error("no drawing area");
+  const stroke = async (points: [number, number][]) => {
+    await page.mouse.move(area.x + points[0][0], area.y + points[0][1]);
+    await page.mouse.down();
+    for (const [x, y] of points.slice(1)) await page.mouse.move(area.x + x, area.y + y, { steps: 4 });
+    await page.mouse.up();
+  };
+  // A 20° slope with friction, and a circle resting halfway up it.
+  const a = Math.PI / 9, low: [number, number] = [160, 520], high: [number, number] = [160 + 400 * Math.cos(a), 520 - 400 * Math.sin(a)];
+  const centre = [low[0] + 200 * Math.cos(a) - 28 * Math.sin(a), low[1] - 200 * Math.sin(a) - 28 * Math.cos(a)];
+  await stroke([low, high]);
+  await stroke(Array.from({ length: 25 }, (_, i) => [centre[0] + 28 * Math.cos(i * Math.PI / 12), centre[1] + 28 * Math.sin(i * Math.PI / 12)] as [number, number]));
+  await bar.getByRole("radio", { name: "Text" }).click();
+  for (const [x, y, text] of [[low[0] + 80, low[1] - 14, "20°"], [low[0] + 260, low[1] + 30, "μ = 0.3"]] as const) {
+    await page.mouse.click(area.x + x, area.y + y);
+    await page.getByRole("textbox", { name: "Label" }).fill(text);
+    await page.getByRole("textbox", { name: "Label" }).press("Enter");
+  }
+  await bar.getByRole("button", { name: "Make the board" }).click();
+  await expect(bar).toHaveCount(0);
+  const ball = page.locator('#stage-host .canvas-element-button[aria-label="Ball A"]');
+  await expect(ball).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "What the AI assumed" })).toContainText("read as a ball");
+
+  // Analyze: it rolls down at g sin 20° / 1.4 ≈ 2.39 m/s², and its free-body view adds the law that turns it.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/a\s+2\.39\s+m\/s²/);
+  await ball.focus();
+  await ball.press("Enter");
+  await expect(page.getByRole("region", { name: "Free-body diagram of ball A" })).toContainText("so f = 2/5·m·a");
+  await page.keyboard.press("Escape");
+
+  // Build: the shape picker makes it a ring, in one undo step.
+  await page.getByRole("radio", { name: "Build" }).click();
+  await ball.focus();
+  await ball.press("Enter");
+  await page.getByRole("radio", { name: "Ring" }).click();
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Ring A"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(ball).toHaveCount(1);
+});

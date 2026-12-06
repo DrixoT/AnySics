@@ -1,9 +1,10 @@
 """Sketch without the AI: what the backend reads from a freehand drawing in stub mode.
 
 The drawing arrives as its pen strokes, each a list of [x, y] points on the page (y down). Simple rules read them as
-a textbook diagram: a closed shape is a block (a round one is a pulley), a long straight line is a surface (an upright
-one is a wall, and the blocks drawn against it rest on it), a line that starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are
-ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
+a textbook diagram: a closed shape is a block (a round one is a pulley, or a ball when it rests on a line away from the
+line's ends: a cylinder when a dot or a small circle marks its axle, a ring when it is drawn as two circles), a long
+straight line is a surface (an upright one is a wall, and the blocks drawn against it rest on it), a line that starts or
+ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
 hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and are
 otherwise chosen and noted. The sketch also says where each surface, block and pulley was drawn, so the board can be
 built there (see `app.drawn`). With the AI, the drawing itself is read instead (see `app.describe`); this exists so
@@ -14,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from math import atan2, degrees, hypot, pi, radians, sin
 
-from app.reader import NUMBER, _first, _friction, _masses
+from app.reader import NUMBER, ROUND_WORDS, _first, _friction, _masses
 from app.sketch import (
     LABELS, DrawnPlace, DrawnPoint, DrawnSketch, SketchBlock, SketchNote, SketchPulley, SketchPush, SketchRope, SketchSpring,
     SketchSurface, SketchTouch,
@@ -38,6 +39,7 @@ class Shape:
     top: float
     right: float
     bottom: float
+    form: str = "block"  # a closed shape's kind: block, ball, cylinder or ring (a pulley's is block)
 
     @property
     def centre(self) -> Point:
@@ -212,10 +214,70 @@ def outline(strokes: list | None, most: int = 60, points: int = 40) -> list[list
     return out
 
 
+def _surface_line(points: list[Point]) -> Line | None:
+    """The level or slanted surface a stroke may draw: long and straight (a wall is left out)."""
+    start = points[0]
+    tip = max(points, key=lambda point: hypot(point[0] - start[0], point[1] - start[1]))
+    shaft = hypot(tip[0] - start[0], tip[1] - start[1])
+    tip_index = points.index(tip)
+    if shaft < SHORTEST_SURFACE or shaft / max(_length(points[: tip_index + 1]), 1e-9) <= 0.85:
+        return None
+    line = Line(*sorted((start, tip)))
+    return None if line.upright else line
+
+
+def _rests_on(shape: Shape, line: Line) -> bool:
+    """Whether a circle is drawn resting on a line, touching it from above away from its ends (a pulley sits at an end)."""
+    t, distance, side = line.locate(shape.centre)
+    length = hypot(line.end[0] - line.start[0], line.end[1] - line.start[1])
+    radius = shape.size / 2
+    return side < 0 and abs(distance - radius) <= NEAR and min(t, 1 - t) * length >= radius + NEAR / 2
+
+
+def _dots(strokes: list) -> list[Point]:
+    """Where the pen only touched the page: strokes no wider than 16 px, however few their points (a tap has one)."""
+    out = []
+    for stroke in strokes if isinstance(strokes, list) else []:
+        points = [(float(point[0]), float(point[1])) for point in (stroke if isinstance(stroke, list) else [])
+                  if isinstance(point, (list, tuple)) and len(point) >= 2 and all(isinstance(v, (int, float)) for v in point[:2])]
+        if points and _shape(points).size <= 16:
+            out.append(_shape(points).centre)
+    return out
+
+
+def _round_shapes(round_shapes: list[Shape], open_strokes: list[list[Point]], lines: list[Line], dots: list[Point]) -> tuple[list[Shape], list[Shape]]:
+    """Circles as rolling bodies (those resting on a line) and pulleys. A circle inside another marks the outer one: as
+    a ring when the two are close in size, else as an axle (a cylinder's, or a pulley's own); so does a dot at its middle."""
+    inside = {id(inner): outer for inner in round_shapes for outer in round_shapes
+              if outer is not inner and outer.size > inner.size and hypot(outer.centre[0] - inner.centre[0], outer.centre[1] - inner.centre[1]) < 0.25 * outer.size}
+    marks: dict[int, str] = {}
+    for inner in round_shapes:
+        outer = inside.get(id(inner))
+        if outer is not None:
+            marks[id(outer)] = "ring" if inner.size >= 0.55 * outer.size else marks.get(id(outer), "cylinder")
+    middle = lambda shape, point: hypot(shape.centre[0] - point[0], shape.centre[1] - point[1]) < 0.25 * shape.size  # noqa: E731
+    for dot in dots:
+        owner = next((shape for shape in round_shapes if id(shape) not in inside and middle(shape, dot)), None)
+        if owner is not None:
+            marks.setdefault(id(owner), "cylinder")
+    # A dot drawn as a short stroke is no push or rope.
+    open_strokes[:] = [points for points in open_strokes if not (_shape(points).size <= 16 and any(middle(shape, _shape(points).centre) for shape in round_shapes))]
+    rolling, pulleys = [], []
+    for shape in round_shapes:
+        if id(shape) in inside:
+            continue
+        if any(_rests_on(shape, line) for line in lines):
+            shape.form = marks.get(id(shape), "ball")
+            rolling.append(shape)
+        else:
+            pulleys.append(shape)
+    return rolling, pulleys
+
+
 def classify(strokes: list) -> Reading:
     """The strokes as shapes: blocks and pulleys first (closed strokes), then the open strokes by what they touch."""
     reading = Reading()
-    open_strokes = []
+    open_strokes, round_shapes = [], []
     for points in _clean(strokes):
         length, gap = _length(points), hypot(points[-1][0] - points[0][0], points[-1][1] - points[0][1])
         shape = _shape(points)
@@ -223,7 +285,10 @@ def classify(strokes: list) -> Reading:
         if not closed:
             open_strokes.append(points)
             continue
-        (reading.pulleys if roundness(points) >= ROUND else reading.blocks).append(shape)
+        (round_shapes if roundness(points) >= ROUND else reading.blocks).append(shape)
+    lines = [line for points in open_strokes if (line := _surface_line(points))]
+    rolling, reading.pulleys = _round_shapes(round_shapes, open_strokes, lines, _dots(strokes))
+    reading.blocks += rolling
 
     def block_at(point: Point) -> Shape | None:
         return next((block for block in reading.blocks if block.near(point)), None)
@@ -580,8 +645,16 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
         if label not in tied and not any(spring.block == label for spring in springs):
             notes.append(SketchNote(kind="assumed", about=label, text=f"Nothing holds {label}, so it falls freely."))
 
+    # A circle drawn with no mark is a ball, unless the caption names one other round thing (a wheel, a hoop).
+    named = [kind for kind, pattern in ROUND_WORDS.items() if re.search(pattern, words)]
+    form = {label: shape_of[label].form for label in labels}
+    for label in labels:
+        if form[label] == "ball" and len(named) == 1:
+            form[label] = named[0]
+        elif form[label] == "ball" and not named:
+            notes.append(SketchNote(kind="assumed", about=label, text=f"The circle {label} on the line is read as a ball."))
     blocks = [SketchBlock(label=label, massKg=mass[label], on=on.get(label), onBlock=on_block.get(label),
-                          muS=(mu_s or 0.0) if label in on_block else None, muK=(mu_k or 0.0) if label in on_block else None)
+                          muS=(mu_s or 0.0) if label in on_block else None, muK=(mu_k or 0.0) if label in on_block else None, shape=form[label])
               for label in labels]
     sketch_surfaces = [SketchSurface(id=s["id"], angleDeg=s["angleDeg"], risesTo=s["risesTo"], muS=friction.get(s["id"], mu_s or 0.0), muK=friction.get(s["id"], mu_k or 0.0),
                                      blocks=s["order"], joinsPrevious=s["joins"]) for s in surfaces if s["order"] or any(p.surface == s["id"] for p in pulleys)]

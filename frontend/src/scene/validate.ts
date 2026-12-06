@@ -1,4 +1,4 @@
-import type { Body, Scene, ValidationIssue } from "./types";
+import type { Body, Scene, Shape, ValidationIssue } from "./types";
 
 const messages = {
   too_many_bodies: "Use at most four blocks.",
@@ -21,11 +21,13 @@ const messages = {
   stack_base: "Stack a block only on a block that rests on a surface.",
   stack_one: "Put one block on another at most.",
   stack_rope: "A block on another block cannot hold a rope yet.",
+  stack_round: "Stack only blocks: a ball, cylinder or ring cannot sit on a block or carry one.",
   force_unknown_body: "Attach the force to a block.",
   too_many_springs: "Use one spring at most.",
   spring_unknown_ref: "Attach the spring to a block on a surface, or hang a block from it.",
   spring_hook: "Hang the spring from a hook above its block.",
   spring_k: "Give the spring a stiffness above zero.",
+  spring_round: "Attach the spring to a block, not to a ball, cylinder or ring.",
 } as const;
 
 export const MAX_BODIES = 4, MAX_ROPES = 3, MAX_PULLEYS = 3;
@@ -40,6 +42,10 @@ export function issue(code: IssueCode, elementId?: string): ValidationIssue {
     ? { code, message: messages[code] }
     : { code, message: messages[code], elementId };
 }
+
+export const SHAPES: readonly Shape[] = ["block", "ball", "cylinder", "ring"];
+/** A ball, cylinder or ring: drawn as a circle as wide as a block, it rolls on its surface instead of sliding. */
+export const isRound = (body: Body) => !!body.shape && body.shape !== "block";
 
 /** In the air: not on a surface and not on a block (hanging from a rope or a hook spring, or free to fall). */
 export const airborne = (body: Body) => body.surfaceId === null && !body.onBodyId;
@@ -67,6 +73,7 @@ export function validate(scene: Scene): ValidationIssue[] {
       const base = bodies.get(body.onBodyId);
       if (!base || base.id === body.id || body.surfaceId !== null) issues.push(issue("stack_unknown", body.id));
       else if (base.surfaceId === null || !surfaces.has(base.surfaceId) || base.onBodyId) issues.push(issue("stack_base", body.id));
+      else if (isRound(body) || isRound(base)) issues.push(issue("stack_round", body.id));
       else if (scene.bodies.filter((other) => other.onBodyId === base.id).length > 1) issues.push(issue("stack_one", body.id));
       const muS = body.muS ?? 0, muK = body.muK ?? 0;
       if (!(0 <= muK && muK <= muS && muS <= 1.5)) issues.push(issue("friction_order", body.id));
@@ -116,6 +123,7 @@ export function validate(scene: Scene): ValidationIssue[] {
   for (const spring of scene.springs) {
     const body = bodies.get(spring.bodyId);
     if (!body) issues.push(issue("spring_unknown_ref", spring.id));
+    else if (isRound(body)) issues.push(issue("spring_round", spring.id));
     else if (spring.end === "hook") {
       if (!airborne(body)) issues.push(issue("spring_unknown_ref", spring.id));
       else if (spring.hookY == null || spring.hookY >= body.y - BLOCK / 2) issues.push(issue("spring_hook", spring.id));
@@ -146,7 +154,8 @@ export function validScene(value: unknown): value is Scene {
     return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs].every(Array.isArray)
       && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0)
       && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string")
-        && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value)))
+        && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value))
+        && (item.shape === undefined || SHAPES.includes(item.shape)))
       && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]))
       && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId"]) && (item.pulleyId === null || typeof item.pulleyId === "string"))
       && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]))

@@ -1,4 +1,5 @@
 import type { SVGProps } from "react";
+import type { Shape } from "../scene/types";
 
 type GlyphProps = SVGProps<SVGSVGElement>;
 const base = { viewBox: "0 0 28 28", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
@@ -21,4 +22,21 @@ export function AppliedGlyph(props: GlyphProps) {
 /** The textbook spring: a wall post, a short lead, the zigzag, a short lead (the canvas draws the same shape). */
 export function SpringGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M4 7v14M4 14h3l2-5 3 10 3-10 3 10 3-10 2 5h3" /></svg>;
+}
+/** A ball: its outline and its shine at the upper left, as the canvas draws it. */
+export function BallGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><circle cx="14" cy="14" r="9" /><path d="M8.4 12a6 6 0 0 1 3.6-3.6" strokeWidth="1.5" opacity=".6" /></svg>;
+}
+/** A cylinder seen end on: its outline and the rim of its end face. */
+export function CylinderGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><circle cx="14" cy="14" r="9" /><circle cx="14" cy="14" r="6.5" strokeWidth="1.25" opacity=".6" /></svg>;
+}
+/** A ring: a thick rim around a hollow centre. */
+export function RingGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><circle cx="14" cy="14" r="7.25" strokeWidth="3.5" opacity=".3" /><circle cx="14" cy="14" r="9" /><circle cx="14" cy="14" r="5.5" /></svg>;
+}
+/** A body's glyph by its shape. */
+export function ShapeGlyph({ shape, ...props }: GlyphProps & { shape: Shape }) {
+  const Glyph = { block: BlockGlyph, ball: BallGlyph, cylinder: CylinderGlyph, ring: RingGlyph }[shape];
+  return <Glyph {...props} />;
 }

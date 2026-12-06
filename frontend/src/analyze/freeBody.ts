@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import { forceSymbol } from "../canvas/forces";
-import { supportSurface } from "../scene/geometry";
-import type { Body, Scene } from "../scene/types";
+import { ROLL_FACTOR, ROLL_TEXT, bodyNoun, supportSurface } from "../scene/geometry";
+import type { Body, Scene, Shape } from "../scene/types";
 import type { Analysis, Force } from "./api";
 
 /**
  * The free-body view of one block in Analyze: its forces taken apart along the axis it moves on (∥) and across it (⊥),
- * and Newton's second law written out with the answer's own numbers, so the student sees whether they add up.
+ * and Newton's second law written out with the answer's own numbers, so the student sees whether they add up. A ball, a
+ * cylinder or a ring that rolls adds its turning law, which sets the friction it needs.
  */
 export type FreeBodyForce = Force & {
   symbol: string;
@@ -32,9 +33,22 @@ export type FreeBodyRow = {
   balanced: boolean;
 };
 
+/** For a round body that rolls: friction's torque gives it the turn rolling takes, f·r = I·α with α = a/r. */
+export type FreeBodyRoll = {
+  /** f·r = I·α, α = a/r, so f = 2/5·m·a */
+  law: string;
+  /** 2/5 × 2.0 × 3.50 = 2.80 N */
+  product: string;
+  /** The answer's friction: f = 2.80 N */
+  friction: string;
+  balanced: boolean;
+};
+
 export type FreeBody = {
   bodyId: string;
   label: string;
+  /** What the body is: a block, a ball, a cylinder or a ring. */
+  shape: Shape;
   mass: number;
   /** Direction of ∥ in degrees, counter-clockwise from +x with y up: the way the block moves, else up the surface. */
   axisDeg: number;
@@ -47,6 +61,7 @@ export type FreeBody = {
   /** Acceleration along ∥ in m/s² (the answer's, signed by whether the block moves along ∥ or against it). */
   accel: number;
   rows: FreeBodyRow[];
+  roll?: FreeBodyRoll;
 };
 
 const rad = (deg: number) => deg * Math.PI / 180;
@@ -106,7 +121,21 @@ export function freeBodyOf(scene: Scene, answer: Analysis, bodyId: string): Free
   const hanging = !surface;
   const rows = [row(hanging ? "" : "∥", forces, (force) => ({ value: force.along, term: force.alongTerm }), body.mass, accel)];
   if (!hanging) rows.push(row("⊥", forces, (force) => ({ value: force.across, term: force.acrossTerm }), body.mass, 0));
-  return { bodyId, label: body.label, mass: body.mass, axisDeg, acrossDeg, slopeDeg, hanging, forces, accel, rows };
+  const roll = rollOf(body, forces, accel);
+  return { bodyId, label: body.label, shape: bodyNoun(body), mass: body.mass, axisDeg, acrossDeg, slopeDeg, hanging, forces, accel, rows, ...(roll ? { roll } : {}) };
+}
+
+/** The rolling line, for a round body on a surface that moves with static friction (it rolls without slipping). */
+function rollOf(body: Body, forces: FreeBodyForce[], accel: number): FreeBodyRoll | undefined {
+  const friction = forces.find((force) => force.type === "friction");
+  if (!body.surfaceId || !body.shape || body.shape === "block" || !friction || friction.regime !== "static" || Math.abs(accel) < 0.005) return undefined;
+  const k = ROLL_FACTOR[body.shape], text = ROLL_TEXT[body.shape], need = k * body.mass * Math.abs(accel);
+  return {
+    law: `f·r = I·α, α = a/r, so f = ${k === 1 ? "" : `${text}·`}m·a`,
+    product: `${k === 1 ? "" : `${text} × `}${fmt(body.mass, 1)} × ${fmt(Math.abs(accel))} = ${fmt(need)} N`,
+    friction: `f = ${fmt(friction.magnitude)} N`,
+    balanced: Math.abs(friction.magnitude - need) <= Math.max(0.06, 0.02 * Math.max(friction.magnitude, need)),
+  };
 }
 
 type FreeBodyState = { bodyId: string | null; open: (bodyId: string) => void; close: () => void };

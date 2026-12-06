@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { presets } from "../scene/presets";
 import { BODY_SIZE, bodyPose, pointOnSurface, snapTarget, springGeometry, surfaceEnd } from "../scene/geometry";
 import type { Body } from "../scene/types";
-import { airAngle, canSpring, createPlacement, createSpring, nextLabel, toolIssue } from "./placement";
+import { airAngle, canSpring, createPlacement, createSpring, nextLabel, shapeable, toolIssue } from "./placement";
 
 it("uses the preview snap for block placement and the endpoint snap for pulleys", () => {
   const scene = presets[1], surface = scene.surfaces[0], point = { x: surface.x + 100, y: surface.y - 60 };
@@ -99,4 +99,17 @@ it("reports when the spring tool is ready, blocked, or has no surface block", ()
   const free = { ...scene, bodies: scene.bodies.map((item) => ({ ...item, surfaceId: null, x: 300, y: 300 })) }, hook = createSpring(free, free.bodies[0])!;
   expect(hook).toMatchObject({ end: "hook", k: 20, rest: 1.5 });
   expect(springGeometry({ ...free, springs: [hook] }, hook)?.x).toBeCloseTo(0);
+});
+
+it("keeps springs and stacks to blocks: a ball takes no spring, and only a body that stands alone changes shape", () => {
+  const scene = structuredClone(presets[0]), block = { ...scene.bodies[0], s: .3 }, ball: Body = { ...block, shape: "ball" };
+  const lone = { ...scene, bodies: [block], appliedForces: [], springs: [] };
+  expect(canSpring(lone, block)).toBe(true);
+  expect(canSpring({ ...lone, bodies: [ball] }, ball)).toBe(false);
+  expect(shapeable(lone, block)).toBe(true);
+  const top: Body = { id: "top", label: "B", mass: 1, surfaceId: null, s: 0, x: 0, y: 0, onBodyId: block.id, muS: .3, muK: .2 }, stacked = { ...lone, bodies: [block, top] };
+  expect(shapeable(stacked, block)).toBe(false);
+  expect(shapeable(stacked, top)).toBe(false);
+  const spring = createSpring(lone, block)!;
+  expect(shapeable({ ...lone, springs: [spring] }, block)).toBe(false);
 });

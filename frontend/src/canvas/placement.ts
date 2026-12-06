@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, inAir, snapTarget, stackTarget, surfaceEnd, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, SPRING_MIN, inAir, isRound, snapTarget, stackTarget, surfaceEnd, touchSnap } from "../scene/geometry";
 import type { Body, Label, Scene, Spring, Surface, ValidationIssue } from "../scene/types";
 import type { Tool } from "../scene/store";
 import { MAX_BODIES, MAX_PULLEYS, MAX_ROPES, issue } from "../scene/validate";
@@ -8,8 +8,13 @@ import { newId } from "../scene/id";
 /** Every block can take one push; on a block in the air it points straight up or down. */
 export const canPush = (scene: Scene, body: Body) => !scene.appliedForces.some((force) => force.bodyId === body.id);
 const roped = (scene: Scene, body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
-/** The scene's one spring: from a post along a block's surface, or from a hook above a block in the air with no rope. */
-export const canSpring = (scene: Scene, body: Body) => scene.springs.length === 0 && (body.surfaceId !== null || (inAir(body) && !roped(scene, body)));
+/**
+ * The scene's one spring: from a post along a block's surface, or from a hook above a block in the air with no rope.
+ * Never on a ball, a cylinder or a ring.
+ */
+export const canSpring = (scene: Scene, body: Body) => scene.springs.length === 0 && !isRound(body) && (body.surfaceId !== null || (inAir(body) && !roped(scene, body)));
+/** Whether a body may become a ball, a cylinder or a ring: one never sits on a block, carries one or holds a spring. */
+export const shapeable = (scene: Scene, body: Body) => !body.onBodyId && !scene.bodies.some((other) => other.onBodyId === body.id) && !scene.springs.some((spring) => spring.bodyId === body.id);
 /** The first letter no block uses yet. */
 export const nextLabel = (scene: Scene): Label => (["A", "B", "C", "D"] as const).find((label) => !scene.bodies.some((item) => item.label === label)) ?? "D";
 /** A pushed block in the air: straight up unless the drag points down. */

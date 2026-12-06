@@ -246,6 +246,15 @@ def test_stub_mode_reads_a_block_held_against_a_wall(client):
     assert solve(scene).regime == "static"
 
 
+def test_stub_mode_reads_a_ball_rolling_down_a_ramp(client):
+    body = client.post("/api/describe", json={"text": "A 1.5 kg solid ball rolls down a 25° ramp with a coefficient of friction of 0.4."}).json()
+    scene = Scene.model_validate(body["scene"])
+    assert body["drawable"] and validate_scene(scene) == []
+    assert scene.bodies[0].shape == "ball"
+    assert "The ball is A." in [note["text"] for note in body["notes"]]
+    assert solve(scene).hint.startswith("Friction gives the ball")
+
+
 def test_stub_mode_says_plainly_what_it_cannot_read(client):
     body = client.post("/api/describe", json={"text": "Explain Newton's third law."}).json()
     assert body == {"drawable": False, "reason": body["reason"], "scene": None, "notes": [], "startsFrom": "nothing"}

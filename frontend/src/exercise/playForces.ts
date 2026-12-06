@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Analysis, StudentForce } from "../analyze/api";
-import { PX_PER_METRE, baseOf, isWall, supportSurface } from "../scene/geometry";
+import { PX_PER_METRE, baseOf, bodyNoun, isWall, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
 /** A vector in the physical frame: x to the right, y up (the frame of every force angle). */
@@ -35,6 +35,8 @@ export function playedSize(force: StudentForce, body: Body, reference: Analysis,
 export type PlayedBody = {
   bodyId: string;
   label: string;
+  /** What the sentences call it: block (when unset), ball, cylinder or ring. */
+  noun?: string;
   /** The acceleration the student's forces give the block, taken literally (no surface or rope holds it). */
   mine: Vec;
   /** The block's real acceleration, from the solver. */
@@ -60,7 +62,7 @@ export function planPlay(scene: Scene, forces: StudentForce[], reference: Analys
     // A block on another rests on that block's top face, which runs along the surface under it.
     const rest = supportSurface(scene, body), base = baseOf(scene, body);
     const surface = rest && { normal: polar(1, rest.angleDeg + 90), word: base ? `block ${base.label}` : isWall(rest) ? "the wall" : rest.angleDeg !== 0 ? "the slope" : "the floor" };
-    return { bodyId: body.id, label: body.label, mine, real, net, ...(surface ? { surface } : {}) };
+    return { bodyId: body.id, label: body.label, noun: bodyNoun(body), mine, real, net, ...(surface ? { surface } : {}) };
   });
   const fastest = Math.max(0, ...bodies.flatMap(({ mine, real }) => [length(mine), length(real)]));
   // s = ½at² reaches PLAY_REACH_METRES at the end of the play, within the time bounds.
@@ -75,17 +77,19 @@ export function agrees(mine: Vec, real: Vec) {
 }
 
 function judge(bodies: PlayedBody[]): { verdict: string; matches: boolean } {
-  const many = bodies.length > 1;
+  const many = bodies.length > 1, noun = (body: PlayedBody) => body.noun ?? "block";
+  // "the blocks" when every body is a block, else "the bodies"; one body by what it is.
+  const all = many ? bodies.every((body) => noun(body) === "block") ? "the blocks" : "the bodies" : bodies.length ? `the ${noun(bodies[0])}` : "the block";
   const off = bodies.filter(({ mine, real }) => !agrees(mine, real));
   if (!off.length) {
     const still = bodies.every(({ real }) => length(real) < STILL);
     return { matches: true, verdict: still
-      ? `Your forces balance, and so do the real ones: ${many ? "the blocks stay" : "the block stays"} at rest.`
-      : `Your forces move ${many ? "the blocks" : "the block"} just as the real ones do.` };
+      ? `Your forces balance, and so do the real ones: ${all} ${many ? "stay" : "stays"} at rest.`
+      : `Your forces move ${all} just as the real ones do.` };
   }
   // The block whose played motion is furthest from the real one says what to look at.
   const worst = off.reduce((a, b) => length({ x: b.mine.x - b.real.x, y: b.mine.y - b.real.y }) > length({ x: a.mine.x - a.real.x, y: a.mine.y - a.real.y }) ? b : a);
-  const name = many ? `block ${worst.label}` : "the block";
+  const name = many ? `${noun(worst)} ${worst.label}` : `the ${noun(worst)}`;
   const mine = length(worst.mine), real = length(worst.real);
   if (real < STILL) return { matches: false, verdict: `Your forces would move ${name}, but the real forces hold it still.` };
   if (mine < STILL) return { matches: false, verdict: `Your forces cancel out on ${name}, but the real one speeds up.` };

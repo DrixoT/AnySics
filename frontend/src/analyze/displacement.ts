@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, baseOf, bodyPose, pulleyRadius, slopeUnit, supportSurface } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, baseOf, bodyPose, isRound, pulleyRadius, slopeUnit, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import type { Analysis } from "./api";
 
@@ -55,8 +55,12 @@ export function displacementAt(scene: Scene, body: Body, directionDeg: number, a
   return displacement(scene, body, directionDeg, acceleration, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, TRAVEL_CAP, arrowBelow);
 }
 
-/** A body the answer sets moving: the way it goes and its own acceleration in m/s². */
-export type Move = { body: Body; directionDeg: number; acceleration: number };
+/**
+ * A body the answer sets moving: the way it goes and its own acceleration in m/s². A round body on a surface also turns:
+ * `spin` "roll" when it rolls without slipping (it turns by its travel over its radius), or the angular acceleration in
+ * degrees/s², clockwise on screen, that kinetic friction gives it as it slips. Without friction it slides unturned.
+ */
+export type Move = { body: Body; directionDeg: number; acceleration: number; spin?: "roll" | number };
 
 /** Each moving body's acceleration: its own when the answer gives one, else the answer's single `a`. */
 export function accelerationOf(answer: Analysis, bodyId?: string) {
@@ -64,12 +68,31 @@ export function accelerationOf(answer: Analysis, bodyId?: string) {
   return motion ? motion.acceleration ?? answer.acceleration : 0;
 }
 
-/** The answer's moving bodies, each with its own acceleration. */
+/** A round body's radius in metres: it is as wide as a block. */
+export const ROUND_RADIUS_M = BODY_SIZE / 2 / PX_PER_METRE;
+
+/**
+ * How the answer's friction turns a moving round body on a surface (see `Move`). Friction f along the surface's unit u
+ * acts at the contact point, so it spins the body at -f/(k·m·r) rad/s², clockwise on screen.
+ */
+function spinOf(scene: Scene, answer: Analysis, body: Body): Move["spin"] {
+  const surface = isRound(body) ? scene.surfaces.find(({ id }) => id === body.surfaceId) : undefined;
+  const friction = surface && answer.forces.find((force) => force.bodyId === body.id && force.type === "friction" && force.magnitude > 1e-9);
+  if (!surface || !friction || !body.shape || body.shape === "block") return undefined;
+  if (friction.regime !== "kinetic") return "roll";
+  const unit = slopeUnit(surface), angle = friction.angleDeg * Math.PI / 180;
+  const along = friction.magnitude * (Math.cos(angle) * unit.x - Math.sin(angle) * unit.y);
+  return -along / (ROLL_FACTOR[body.shape] * body.mass * ROUND_RADIUS_M) * 180 / Math.PI;
+}
+
+/** The answer's moving bodies, each with its own acceleration (and a round one with how it turns). */
 export function movesOf(scene: Scene, answer: Analysis): Move[] {
   if (!answer.supported || answer.regime === "static") return [];
   return answer.motion.flatMap((motion) => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId), acceleration = motion.acceleration ?? answer.acceleration;
-    return body && acceleration > 0 ? [{ body, directionDeg: motion.directionDeg, acceleration }] : [];
+    if (!body || acceleration <= 0) return [];
+    const spin = spinOf(scene, answer, body);
+    return [spin === undefined ? { body, directionDeg: motion.directionDeg, acceleration } : { body, directionDeg: motion.directionDeg, acceleration, spin }];
   });
 }
 
@@ -118,6 +141,7 @@ export function runEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, n
 /**
  * The scene `t` seconds into a uniform run (t past `runEnd` holds the end frame). A block on another moves with its base
  * plus its own slip along the base's top face; one the answer leaves at rest keeps its ground place while its base slides.
+ * A round body that turns carries `turnDeg`, how far it has turned, for the drawing only.
  */
 export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number): Scene {
   if (!moves.length) return scene;
@@ -129,11 +153,15 @@ export function runSceneAt(scene: Scene, moves: Move[], t: number, end: number):
       const own = shift(body), under = shift(base), unit = slopeUnit(surface);
       return { ...body, s: body.s + (own.x - under.x) * unit.x + (own.y - under.y) * unit.y };
     }
-    if (!moves.some((move) => move.body.id === body.id)) return body;
+    const move = moves.find((item) => item.body.id === body.id);
+    if (!move) return body;
     const own = shift(body);
     if (surface) {
-      const unit = slopeUnit(surface);
-      return { ...body, s: Math.max(0, Math.min(1, body.s + (own.x * unit.x + own.y * unit.y) / surface.length)) };
+      const unit = slopeUnit(surface), s = Math.max(0, Math.min(1, body.s + (own.x * unit.x + own.y * unit.y) / surface.length));
+      // Rolling turns it by the arc it rolled (its travel along the surface over its radius); slipping, by ½·α·t².
+      if (move.spin === undefined) return { ...body, s };
+      const turnDeg = move.spin === "roll" ? (s - body.s) * surface.length / (BODY_SIZE / 2) * 180 / Math.PI : 0.5 * move.spin * time * time;
+      return { ...body, s, turnDeg };
     }
     return { ...body, x: body.x + own.x, y: body.y + own.y };
   });

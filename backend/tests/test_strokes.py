@@ -226,3 +226,32 @@ def test_boxes_against_a_wall_one_above_the_other_touch_and_one_beside_another_s
     sketch, scene = scene_of(strokes, "1 kg, 2 kg, 80 N, mu = 0.6")
     assert [(b.label, b.on, b.onBlock) for b in sketch.blocks] == [("A", None, "B"), ("B", "s1", None)]
     assert solve(scene).regime == "static"
+
+
+def test_a_circle_resting_on_a_line_is_a_ball_and_one_at_its_end_a_pulley():
+    low, high = incline(30)
+    centre = on_line(low, high, 0.5, lift=28)
+    strokes = [line(low, high), wobbly_circle(*centre, 28), circle(high[0] + 10, high[1] - 10), line(centre, high),
+               box(high[0] + 24, high[1] + 160)]
+    sketch, scene = scene_of(strokes, "A is 2 kg and B is 3 kg, mu = 0.5")
+    assert [(block.label, block.shape) for block in sketch.blocks] == [("A", "ball"), ("B", "block")]
+    assert [(p.surface, p.end) for p in sketch.pulleys] == [("s1", "top")]
+    assert "The circle A on the line is read as a ball." in [note.text for note in sketch.notes]
+    assert "rolls without slipping" in solve(scene).hint
+
+
+@pytest.mark.parametrize(("marks", "caption", "shape"), [
+    ([], "a wheel", "cylinder"),
+    ([[[0, 0], [2, 1], [1, 2]]], "", "cylinder"),  # a dot at its middle marks a cylinder's axle
+    ([[[1, 1]]], "", "cylinder"),  # even a tap of the pen
+    ([circle(0, 0, 9)], "", "cylinder"),  # so does a small circle
+    ([wobbly_circle(0, 0, 21)], "", "ring"),  # two circles close in size are a ring
+    ([], "a hoop rolls down", "ring"),
+])
+def test_marks_and_words_tell_a_cylinder_or_a_ring_from_a_ball(marks, caption, shape):
+    low, high = incline(20)
+    cx, cy = on_line(low, high, 0.5, lift=30)
+    strokes = [line(low, high), wobbly_circle(cx, cy, 30)] + [[[cx + x, cy + y] for x, y in mark] for mark in marks]
+    sketch, scene = scene_of(strokes, caption)
+    assert [(block.label, block.shape) for block in sketch.blocks] == [("A", shape)]
+    assert scene.bodies[0].shape == shape

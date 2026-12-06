@@ -191,3 +191,8 @@ def test_findings_are_still_decided_by_the_solver_not_the_model(monkeypatch, cap
     assert len(hints) == len(findings)
     assert hints[0]["question"] == "Is anything else pushing or pulling on this block?"
     assert "fell back to templates" in caplog.text  # a silent fallback hid the forced tool use failure
+
+
+def test_the_analysis_prompt_says_how_a_round_body_rolls():
+    assert "shape ball, cylinder or ring" in llm.ANALYSIS_SYSTEM and "k m a" in llm.ANALYSIS_SYSTEM
+    assert "(a round body that rolls is moving)" in llm.ANALYSIS_SYSTEM

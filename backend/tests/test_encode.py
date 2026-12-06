@@ -183,3 +183,12 @@ def test_a_wall_says_which_side_it_stands_on_and_what_presses_on_it():
     assert described["relations"] == ["s1 is an upright wall to the right of a: it can only push a to the left, and only a "
                                       "push toward the wall presses a against it; a can slide up or down along it."]
     assert "to the left of a" in physical_scene(against_wall((50, 180), angle=-90))["relations"][0]
+
+
+def test_a_round_body_says_what_it_is_and_that_it_rolls():
+    from tests.test_system import rolling
+    described = physical_scene(rolling("cylinder"))
+    assert described["bodies"][0] == {"id": "a", "label": "A", "massKg": 2.0, "shape": "cylinder", "on": "s1"}
+    assert described["relations"] == ["a is a solid cylinder (I = 1/2 m r^2 about its centre) that can roll along s1: friction "
+                                      "at its contact point turns it as well as pushing it, and a rope or push on it acts at its centre."]
+    assert "shape" not in physical_scene(rolling("block"))["bodies"][0]

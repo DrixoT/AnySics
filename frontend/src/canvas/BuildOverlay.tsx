@@ -2,7 +2,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, elementBounds, signed, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { SPRING_WIDTH, bodyName, elementBounds, signed, springDimension, pulleyRadius, ropePath, springGeometry, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,8 @@ import { forceNames } from "../glyphs/forces";
 import { Feedback } from "./Feedback";
 import { Scrubber, type Kind } from "./Scrubber";
 import { RegimeStrip } from "./RegimeStrip";
+import { ShapePicker } from "./ShapePicker";
+import { shapeable } from "./placement";
 import { stripRange } from "./regimeSweep";
 import type { StageTransform } from "./camera";
 import type { BuildState } from "./useBuildState";
@@ -75,7 +77,9 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   const stripKind = chips.find((chip) => stripFor?.id === selectionId && chip.kind === stripFor.kind && stripRange(chip.kind, chip.value))?.kind ?? chips.find((chip) => stripRange(chip.kind, chip.value))?.kind;
   const bounds = selectionId && elementBounds(scene, selectionId);
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
-  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1 + (stripKind ? 2 : 0), selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
+  // A body that may roll gets its shape picker under its values.
+  const selectedBody = scene.bodies.find(({ id }) => id === selectionId), shaped = selectedBody && shapeable(scene, selectedBody) ? selectedBody : undefined;
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0), selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
@@ -84,6 +88,7 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
       </div>)}
       {/* One strip under the values, describing the one last hovered or focused, so no chip moves under the pointer. */}
       {(() => { const chip = chips.find((item) => item.kind === stripKind); return chip && selectionId && <RegimeStrip key={`${selectionId}-${chip.kind}`} scene={scene} elementId={selectionId} kind={chip.kind} value={chip.value} />; })()}
+      {shaped && <ShapePicker body={shaped} />}
       <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Delete" className="build-delete shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" onClick={(event) => { const canvas = event.currentTarget.closest<HTMLElement>('[aria-label="Canvas"]'); if (selectionId) useSceneStore.getState().remove(selectionId); canvas?.focus({ preventScroll: true }); }}><Trash size={20} /></Button></TooltipTrigger><TooltipContent>Delete</TooltipContent></Tooltip>
     </div>}
     {scene.pulleys.filter((item) => item.id === selectionId || item.id === hoverId).map((pulley) => {
@@ -127,7 +132,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
   const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
-    ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `Block ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
+    ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
     ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
     ...scene.pulleys.map((item) => ({ id: item.id, label: "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),

@@ -3,8 +3,9 @@ import { Circle, Group, Arrow, Line, Rect, Text } from "react-konva";
 import type Konva from "konva";
 import { create } from "zustand";
 import { ForceArrow } from "../canvas/ForceArrow";
+import { massLabel } from "../canvas/elements/massLabel";
 import { forceColor } from "../canvas/forces";
-import { bodyPose } from "../scene/geometry";
+import { bodyPose, isRound } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { Analysis } from "./api";
@@ -61,7 +62,11 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
     const body = origin.bodies.find(({ id }) => id === motion.bodyId); if (!body) return [];
     const start = bodyPose(origin, body), endBody = endScene.bodies.find(({ id }) => id === body.id)!;
     const end = bodyPose(endScene, endBody), shift = { x: end.x - start.x, y: end.y - start.y };
-    return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={.45} strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} cornerRadius={4} /></Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} opacity={.4} listening={false}><Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} cornerRadius={4} /></Group>, <Arrow key={`displacement-${body.id}`} opacity={.4} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
+    // A ghost has its body's outline: a square, or a circle for a ball, a cylinder or a ring.
+    const outline = (strokeWidth: number, dash: number[], opacity?: number) => isRound(body)
+      ? <Circle radius={28} stroke={tokens.muted} opacity={opacity} strokeWidth={strokeWidth} dash={dash} />
+      : <Rect x={-28} y={-28} width={56} height={56} stroke={tokens.muted} opacity={opacity} strokeWidth={strokeWidth} dash={dash} cornerRadius={4} />;
+    return [<Group key={`start-ghost-${body.id}`} x={start.x} y={start.y} rotation={start.rotationDeg} listening={false}>{outline(1 / scale, [5 / scale, 4 / scale], .45)}</Group>, ...(reduced ? [<Group key={`ghost-${body.id}`} x={end.x} y={end.y} rotation={end.rotationDeg} opacity={.4} listening={false}>{outline(2 / scale, [6 / scale, 4 / scale])}</Group>, <Arrow key={`displacement-${body.id}`} opacity={.4} points={[start.x, start.y, start.x + shift.x, start.y + shift.y]} stroke={tokens.muted} fill={tokens.muted} strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} pointerLength={8 / scale} pointerWidth={8 / scale} listening={false} />] : [])];
   }) : [];
   const color = (key: string) => tokens[key as keyof ThemeTokens] as string;
   const markers = labels.flatMap(({ marker: lane, bodyId }) => {
@@ -83,11 +88,12 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
     return [<Arrow key={`velocity-${bodyId}`} points={[tail.x, tail.y, head.x, head.y]} stroke={tokens.accent} fill={tokens.accent} strokeWidth={2.5 / scale} pointerLength={tip} pointerWidth={tip} lineCap="round" listening={false} />];
   }) : [];
   // Arrow heads and AI markers can cross a block's mass text; a Panel knockout keeps it readable above them.
+  // A round body's knockout stays inside its marks, as its label does.
   const masses = scene.bodies.map((body) => {
-    const pose = bodyPose(scene, body), text = `${body.mass.toFixed(1)} kg`, fontSize = Math.min(12, 84 / text.length), width = text.length * fontSize * .62 + 6;
-    return <Group key={`mass-${body.id}`} x={pose.x} y={pose.y} rotation={pose.rotationDeg} listening={false}>
-      <Rect x={-width / 2} y={-8} width={width} height={16} cornerRadius={2} fill={tokens.panel} />
-      <Text x={-28} y={-7} width={56} text={text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={fontSize} fill={tokens.ink} />
+    const pose = bodyPose(scene, body), label = massLabel(body, pose.rotationDeg), width = label.text.length * label.fontSize * .62 + (label.round ? 2 : 6);
+    return <Group key={`mass-${body.id}`} x={pose.x} y={pose.y} rotation={label.rotationDeg} listening={false}>
+      <Rect x={-width / 2} y={label.y - 1} width={width} height={label.fontSize + 4} cornerRadius={2} fill={tokens.panel} />
+      <Text x={-28} y={label.y} width={56} text={label.text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={label.fontSize} fill={tokens.ink} />
     </Group>;
   });
   // Reduced motion shows the whole equal-time record at once; while playing, dots under a moving block hide.

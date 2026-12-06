@@ -6,7 +6,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { bodyPose, forceEdgePoint, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, touchSnap } from "../scene/geometry";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
@@ -121,7 +121,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} dimension={false} />; })()}
     {tool === "rope" && ropePicks.length > 0 && <Line points={[...ropeDraftStart(scene, ropePicks), ...(preview ? [preview.x, preview.y] : [])]} stroke={tokens.accent} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {forceStart && preview && (() => {
-      const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg);
+      const angle = -Math.atan2(preview.y - forceStart.y, preview.x - forceStart.x) * 180 / Math.PI, pushed = scene.bodies.find(({ id }) => id === forceStart.bodyId), start = forceEdgePoint(forceStart, angle, forceStart.rotationDeg, BODY_SIZE, !!pushed && isRound(pushed));
       return <Line points={[start.x, start.y, preview.x, preview.y]} stroke={tokens["force-applied"]} strokeWidth={3} pointerAtBeginning={false} pointerAtEnding listening={false} />;
     })()}
     {exerciseLayer}

@@ -7,9 +7,13 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import cos, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_wall
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_round, is_wall
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
+
+
+# What a round body is, and k in its I = k·m·r² about its centre.
+ROUND_WORDS = {"ball": ("a solid ball", "2/5"), "cylinder": ("a solid cylinder", "1/2"), "ring": ("a thin ring", "1")}
 
 
 def toward_pulley(body: Body, surface: Surface, pulley: Pulley) -> int:
@@ -89,8 +93,22 @@ def _spring_relations(scene: Scene) -> list[str]:
 
 def _relations(scene: Scene) -> list[str]:
     """Plain statements of how the walls, ropes, touching or stacked blocks and any spring act on the blocks."""
-    return _wall_relations(scene) + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _contact_relations(scene) \
-        + _spring_relations(scene) + _air_relations(scene)
+    return _wall_relations(scene) + _round_relations(scene) + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] \
+        + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
+
+
+def _round_relations(scene: Scene) -> list[str]:
+    lines = []
+    for body in scene.bodies:
+        if not is_round(body):
+            continue
+        kind, k = ROUND_WORDS[body.shape]
+        if body.surfaceId is not None:
+            lines.append(f"{body.id} is {kind} (I = {k} m r^2 about its centre) that can roll along {body.surfaceId}: friction at "
+                         f"its contact point turns it as well as pushing it, and a rope or push on it acts at its centre.")
+        else:
+            lines.append(f"{body.id} is {kind} in the air: it moves like a block, without turning.")
+    return lines
 
 
 def _wall_relations(scene: Scene) -> list[str]:
@@ -190,6 +208,8 @@ def physical_scene(scene: Scene) -> dict:
     held = {r.fromBodyId for r in scene.ropes} | {r.toBodyId for r in scene.ropes} | {s.bodyId for s in scene.springs}
     for body in scene.bodies:
         entry: dict = {"id": body.id, "label": body.label, "massKg": float(body.mass)}
+        if is_round(body):
+            entry["shape"] = body.shape
         if body.onBodyId is not None:
             mu_s, mu_k = friction_pair(body)
             entry.update(onBlock=body.onBodyId, muS=mu_s, muK=mu_k)

@@ -73,3 +73,13 @@ describe("play my forces", () => {
     expect(planPlay(scene, forces, incline).verdict).toBe("Your forces lift block A off the slope, but the real one stays on it.");
   });
 });
+
+describe("play my forces on a round body", () => {
+  it("names a ball as a ball", () => {
+    const ball = { ...scene, bodies: scene.bodies.map((body) => body.id === "b1" ? { ...body, shape: "ball" as const } : body) };
+    const alone = { ...ball, bodies: ball.bodies.filter(({ id }) => id === "b1"), ropes: [], pulleys: [] };
+    const moving: Analysis = { ...incline, forces: incline.forces.filter(({ bodyId }) => bodyId === "b1"), motion: [{ bodyId: "b1", directionDeg: 30 }] };
+    expect(planPlay(alone, [], moving).verdict).toBe("Your forces cancel out on the ball, but the real one speeds up.");
+    expect(planPlay(ball, [], incline).verdict).toContain("ball A");
+  });
+});

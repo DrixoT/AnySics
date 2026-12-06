@@ -21,6 +21,10 @@ class Surface(SchemaModel):
 
 
 Label = Literal["A", "B", "C", "D"]
+# A block slides; a ball, a cylinder (a disc or a wheel) and a ring (a hoop) are round and can roll.
+Shape = Literal["block", "ball", "cylinder", "ring"]
+# k in I = k·m·r² about the centre: a solid ball, a solid cylinder and a thin ring.
+ROLL_FACTOR = {"ball": 2 / 5, "cylinder": 1 / 2, "ring": 1.0}
 
 
 class Body(SchemaModel):
@@ -35,6 +39,8 @@ class Body(SchemaModel):
     onBodyId: StrictStr | None = None
     muS: Number | None = None
     muK: Number | None = None
+    # A round body is as wide as a block, and friction at its contact point turns it as well as pushing it along.
+    shape: Shape = "block"
 
 
 class Pulley(SchemaModel):
@@ -161,11 +167,13 @@ MESSAGES = {
     "stack_base": "Stack a block only on a block that rests on a surface.",
     "stack_one": "Put one block on another at most.",
     "stack_rope": "A block on another block cannot hold a rope yet.",
+    "stack_round": "Stack only blocks: a ball, cylinder or ring cannot sit on a block or carry one.",
     "force_unknown_body": "Attach the force to a block.",
     "too_many_springs": "Use one spring at most.",
     "spring_unknown_ref": "Attach the spring to a block on a surface, or hang a block from it.",
     "spring_hook": "Hang the spring from a hook above its block.",
     "spring_k": "Give the spring a stiffness above zero.",
+    "spring_round": "Attach the spring to a block, not to a ball, cylinder or ring.",
 }
 
 
@@ -176,6 +184,11 @@ def _issue(code: str, element_id: str | None = None) -> ValidationIssue:
 def is_wall(surface: Surface) -> bool:
     """A surface stood upright: at 90° its blocks rest against its left side, at -90° against its right side."""
     return abs(float(surface.angleDeg)) == 90
+
+
+def is_round(body: Body) -> bool:
+    """A ball, cylinder or ring: it rolls on its surface instead of sliding (unless friction cannot keep up)."""
+    return body.shape != "block"
 
 
 def friction_pair(item: Surface | Body) -> tuple[float, float]:
@@ -215,6 +228,8 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
                 issues.append(_issue("stack_unknown", body.id))
             elif base.surfaceId is None or base.surfaceId not in surfaces or base.onBodyId is not None:
                 issues.append(_issue("stack_base", body.id))
+            elif is_round(body) or is_round(base):
+                issues.append(_issue("stack_round", body.id))
             elif sum(1 for other in scene.bodies if other.onBodyId == base.id) > 1:
                 issues.append(_issue("stack_one", body.id))
             mu_s, mu_k = friction_pair(body)
@@ -276,6 +291,8 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         body = bodies.get(spring.bodyId)
         if body is None:
             issues.append(_issue("spring_unknown_ref", spring.id))
+        elif is_round(body):
+            issues.append(_issue("spring_round", spring.id))
         elif spring.end == "hook":
             airborne = body.surfaceId is None and body.onBodyId is None
             if not airborne:

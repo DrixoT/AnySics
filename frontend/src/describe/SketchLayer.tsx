@@ -9,7 +9,7 @@ import { FONT_FAMILY, LABEL_FONT, paint, thin, toDrawing, useSketchPad, type Lab
 const ghost = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] text-muted transition-colors hover:bg-ink/5 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 const toolButton = "inline-flex h-9 items-center gap-1.5 rounded-[6px] px-2.5 font-sans text-[14px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 /** Sketch's one line: how a drawing is read. */
-const HOW_TO_DRAW = "Draw on the board: a line is a surface (an upright one a wall), a box a block, a circle a pulley, an arrow from a block a push, a zigzag a spring. Text writes values: 2 kg, 30°, μ = 0.2.";
+const HOW_TO_DRAW = "Draw on the board: a line is a surface (an upright one a wall), a box a block, a circle on a line a ball (a dot in it makes a cylinder, a circle in it a ring), any other circle a pulley, an arrow from a block a push, a zigzag a spring. Text writes values: 2 kg, 30°, μ = 0.2.";
 /** How long a drawing's ink stays over the board built from it, fading out (ms). */
 const INK_FADE = 900;
 

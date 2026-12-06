@@ -1,4 +1,4 @@
-from app.schemas import Analysis, Finding, Scene, is_wall
+from app.schemas import Analysis, Finding, Scene, is_round, is_wall
 
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
@@ -16,6 +16,10 @@ DIRECTIONS = {
 }
 
 
+# Rolling without slipping takes friction f = k·m·a, with k from I = k·m·r².
+ROLLING = {"ball": "2/5·m·a", "cylinder": "1/2·m·a", "ring": "m·a"}
+
+
 def _agent(value: str, scene: Scene) -> str:
     if value == "earth":
         return "Earth"
@@ -29,36 +33,43 @@ def _agent(value: str, scene: Scene) -> str:
         return "spring"
     block = next((body for body in scene.bodies if body.id == value), None)
     if block is not None:
-        return f"block {block.label}"
+        return f"{block.shape} {block.label}"
     return value
 
 
 def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict[str, str]:
     name, sym = FORCES.get(finding.forceType, (finding.forceType, finding.forceType))
+    body = next((body for body in scene.bodies if body.id == finding.bodyId), None)
+    thing = body.shape if body is not None else "block"
+    rolls = body is not None and is_round(body) and body.surfaceId is not None
     if finding.kind == "missing":
-        return {"question": "Is anything else pushing or pulling on this block?", "explanation": f"The {name} ({sym}) acts here and is missing."}
+        return {"question": f"Is anything else pushing or pulling on this {thing}?", "explanation": f"The {name} ({sym}) acts here and is missing."}
     if finding.kind == "extra":
         if finding.forceType == "motion":
-            explanation = "Motion is not a force, so no object pushes the block along its path."
+            explanation = f"Motion is not a force, so no object pushes the {thing} along its path."
         elif finding.forceType == "air":
             explanation = "Air resistance is ignored in this problem."
         else:
-            explanation = f"No {name} acts on this block here."
+            explanation = f"No {name} acts on this {thing} here."
         return {"question": "What object is exerting this force?", "explanation": explanation}
     if finding.kind == "misdirected":
-        return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points {DIRECTIONS.get(finding.forceType, 'another way')}."}
+        direction = "along the surface, against the way its contact point would slide" if rolls and finding.forceType == "friction" \
+            else DIRECTIONS.get(finding.forceType, "another way")
+        return {"question": f"Which way does the {name} ({sym}) point?", "explanation": f"The {name} points {direction}."}
     if finding.kind == "wrong_agent":
         same = [f for f in reference.forces if f.bodyId == finding.bodyId and f.type == finding.forceType]
         force = next((f for f in same if finding.expectedAngleDeg is not None and abs((f.angleDeg - finding.expectedAngleDeg + 180) % 360 - 180) < 1e-6), same[0] if same else None)
         agent = _agent(force.exertedBy, scene) if force else "the object"
         return {"question": f"Which object exerts the {name} ({sym})?", "explanation": f"The {name} is exerted by the {agent}."}
     value = finding.expectedMagnitude or 0
-    body = next((body for body in scene.bodies if body.id == finding.bodyId), None)
     surface = next((surface for surface in scene.surfaces if body is not None and surface.id == body.surfaceId), None)
+    friction = next((f for f in reference.forces if f.bodyId == finding.bodyId and f.type == "friction"), None)
     if finding.forceType == "spring":
         explanation = f"Fs = k|x|, so Fs is {value:.1f} N here."
+    elif finding.forceType == "friction" and rolls and friction is not None and friction.regime == "static":
+        explanation = f"Rolling without slipping takes f = {ROLLING[body.shape]}, so f is {value:.1f} N here."
     elif finding.forceType == "normal" and surface is not None and is_wall(surface):
-        explanation = f"Only the push presses the block against the wall, so N is {value:.1f} N here."
+        explanation = f"Only the push presses the {thing} against the wall, so N is {value:.1f} N here."
     elif finding.forceType == "normal" and surface is not None and surface.angleDeg != 0:
         explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here."
     else:

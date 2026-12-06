@@ -1,8 +1,17 @@
-import type { Body, Pulley, Rope, Scene, Spring, Surface } from "./types";
-import { CONTACT_TOLERANCE } from "./validate";
+import type { Body, Pulley, Rope, Scene, Shape, Spring, Surface } from "./types";
+import { CONTACT_TOLERANCE, isRound } from "./validate";
+export { isRound };
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
 export const BODY_SIZE = 56;
+/** k in I = k·m·r² about the centre of a round body: a solid ball, a solid cylinder and a thin ring. */
+export const ROLL_FACTOR = { ball: 2 / 5, cylinder: 1 / 2, ring: 1 } as const;
+/** k as a fraction, as a student writes it. */
+export const ROLL_TEXT = { ball: "2/5", cylinder: "1/2", ring: "1" } as const;
+/** What a body is called in a sentence: a block, a ball, a cylinder or a ring. */
+export const bodyNoun = (body: Body): Shape => body.shape ?? "block";
+/** The same, starting a label: `${bodyName(body)} A`. */
+export const bodyName = (body: Body) => { const noun = bodyNoun(body); return noun[0].toUpperCase() + noun.slice(1); };
 /** World units per metre: spring stretch is read in it, and Analyze moves bodies by it. */
 export const PX_PER_METRE = 40;
 /** The shortest a spring is drawn or squeezed to, in world units (its two leads and a tight coil). */
@@ -95,8 +104,11 @@ export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; 
 /** Where a dropped block lands on another block: the nearest free top face within reach of `point`, or null. */
 export function stackTarget(scene: Scene, point: { x: number; y: number }, movingId?: string) {
   let best: { baseId: string; distance: number } | null = null;
+  // Only blocks stack: a ball, cylinder or ring neither sits on a block nor carries one.
+  const moving = scene.bodies.find(({ id }) => id === movingId);
+  if (moving && isRound(moving)) return null;
   for (const base of scene.bodies) {
-    if (base.id === movingId || !base.surfaceId || scene.bodies.some((other) => other.onBodyId === base.id && other.id !== movingId)) continue;
+    if (base.id === movingId || !base.surfaceId || isRound(base) || scene.bodies.some((other) => other.onBodyId === base.id && other.id !== movingId)) continue;
     const surface = scene.surfaces.find(({ id }) => id === base.surfaceId);
     if (!surface) continue;
     const pose = bodyPose(scene, base), normal = surfaceNormal(surface), top = { x: pose.x + normal.x * BODY_SIZE, y: pose.y + normal.y * BODY_SIZE };
@@ -228,7 +240,7 @@ export function ropePath(scene: Scene, rope: Rope): number[] {
     return [leftPose.x, leftPose.y - BODY_SIZE / 2, leftPose.x, pulley.y, ...arc, rightPose.x, pulley.y, rightPose.x, rightPose.y - BODY_SIZE / 2];
   }
   if (!hanging(from) && !hanging(to)) {
-    return [from, to].flatMap((body) => { const pose = bodyPose(scene, body), face = forceEdgePoint(pose, Math.atan2(pose.y - pulley.y, pulley.x - pose.x) * 180 / Math.PI, pose.rotationDeg); return [face.x, face.y, pulley.x, pulley.y]; });
+    return [from, to].flatMap((body) => { const pose = bodyPose(scene, body), face = forceEdgePoint(pose, Math.atan2(pose.y - pulley.y, pulley.x - pose.x) * 180 / Math.PI, pose.rotationDeg, BODY_SIZE, isRound(body)); return [face.x, face.y, pulley.x, pulley.y]; });
   }
   const onSurface = hanging(from) ? to : from, drop = hanging(from) ? from : to;
   const pose = bodyPose(scene, onSurface), surface = scene.surfaces.find(({ id }) => id === onSurface.surfaceId);
@@ -260,7 +272,7 @@ export function ropeDrawingPath(scene: Scene, rope: Rope) {
     const candidates = [angle - offset, angle + offset];
     const tangentAngle = candidates.sort((a, b) => Math.sin(a) - Math.sin(b))[0];
     const tangent = { x: pulley.x + Math.cos(tangentAngle) * radius, y: pulley.y + Math.sin(tangentAngle) * radius };
-    return { point: forceEdgePoint(pose, Math.atan2(pose.y - tangent.y, tangent.x - pose.x) * 180 / Math.PI, pose.rotationDeg), angle: tangentAngle };
+    return { point: forceEdgePoint(pose, Math.atan2(pose.y - tangent.y, tangent.x - pose.x) * 180 / Math.PI, pose.rotationDeg, BODY_SIZE, isRound(body!)), angle: tangentAngle };
   });
   const [from, to] = ends;
   const entry = { x: pulley.x + Math.cos(from.angle) * radius, y: pulley.y + Math.sin(from.angle) * radius };
@@ -268,8 +280,10 @@ export function ropeDrawingPath(scene: Scene, rope: Rope) {
   return { start: from.point, end: to.point, entry, exit, center: pulley, radius, startAngle: from.angle, endAngle: to.angle, anticlockwise: entry.x > exit.x };
 }
 
-export function forceEdgePoint(center: { x: number; y: number }, angleDeg: number, rotationDeg = 0, size = BODY_SIZE) {
+/** Where a line from a body's centre at `angleDeg` leaves it: the edge of its square, or of its circle when `round`. */
+export function forceEdgePoint(center: { x: number; y: number }, angleDeg: number, rotationDeg = 0, size = BODY_SIZE, round = false) {
   const angle = -radians(angleDeg), dx = Math.cos(angle), dy = Math.sin(angle);
+  if (round) return { x: center.x + dx * size / 2, y: center.y + dy * size / 2 };
   const rotation = radians(rotationDeg), localX = dx * Math.cos(rotation) + dy * Math.sin(rotation), localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
   const scale = (size / 2) / Math.max(Math.abs(localX), Math.abs(localY));
   return { x: center.x + dx * scale, y: center.y + dy * scale };
@@ -280,6 +294,7 @@ function underAnotherBlock(scene: Scene, body: Body, point: { x: number; y: numb
   return scene.bodies.some((other) => {
     if (other.id === body.id) return false;
     const pose = bodyPose(scene, other), angle = radians(pose.rotationDeg), dx = point.x - pose.x, dy = point.y - pose.y;
+    if (isRound(other)) return Math.hypot(dx, dy) <= BODY_SIZE / 2 + tolerance;
     const localX = dx * Math.cos(angle) + dy * Math.sin(angle), localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
     return Math.abs(localX) <= BODY_SIZE / 2 + tolerance && Math.abs(localY) <= BODY_SIZE / 2 + tolerance;
   });
@@ -300,7 +315,7 @@ function intoWall(scene: Scene, body: Body, direction: { x: number; y: number })
  */
 export function forceAnchor(scene: Scene, body: Body, angleDeg: number, length: number) {
   const pose = bodyPose(scene, body), angle = -radians(angleDeg), direction = { x: Math.cos(angle), y: Math.sin(angle) };
-  const tail = forceEdgePoint(pose, angleDeg, pose.rotationDeg), head = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg);
+  const round = isRound(body), tail = forceEdgePoint(pose, angleDeg, pose.rotationDeg, BODY_SIZE, round), head = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg, BODY_SIZE, round);
   if ((underAnotherBlock(scene, body, tail) || intoWall(scene, body, direction)) && !underAnotherBlock(scene, body, head)) {
     return { start: { x: head.x - direction.x * length, y: head.y - direction.y * length }, end: head, direction, pushed: true };
   }

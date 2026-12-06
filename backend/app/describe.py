@@ -45,7 +45,11 @@ DESCRIBE_SYSTEM = (
     "massKg is the mass. A block rests on a surface (on: the surface id; onBlock null), sits on top of another block "
     "(onBlock: that block's label; on null; muS and muK are then the friction between the two blocks), or is in the air "
     "(on and onBlock null): hanging from a rope over a pulley, hanging from a spring on the ceiling, or falling freely. "
-    "muS and muK are null unless the block sits on another block.\n"
+    "muS and muK are null unless the block sits on another block. shape is block for a box, crate, book or cart; ball "
+    "for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop. A "
+    "ball, cylinder or ring is as wide as a block and rolls on its surface (a rope or push on it acts at its centre, like "
+    "an axle); it never sits on a block, carries one or hangs from a spring. A hollow ball is drawn as a ball, with a "
+    "simplified note.\n"
     "- surfaces: s1, s2, s3 from left to right. angleDeg is how steep it is (0 for a table, floor or ground; at most "
     "75 for an incline; 90 for an upright wall). risesTo is the side of its high end; draw an incline rising to the "
     "right unless the text says otherwise. "
@@ -83,7 +87,7 @@ DESCRIBE_SYSTEM = (
     "- g in m/s^2: 9.8 unless the text gives another value.\n\n"
     "Everything starts at rest: AnySics plays the motion from rest and stops at the first obstacle. It cannot draw "
     "initial speeds, pulleys with mass or friction, more than four blocks, three blocks stacked, a rope on a block that "
-    "sits on another block, a spring with two blocks or with a rope, a spring between two blocks, circular motion, "
+    "sits on another block, a rope wound around a cylinder (a yo-yo), a spring with two blocks or with a rope, a spring between two blocks, circular motion, "
     "projectiles, collisions, air resistance or a surface that moves. Leave such things out and say so in a note, and "
     "keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
     "forces), set drawable false and say why in reason, one short sentence for the student; otherwise drawable true and "
@@ -109,30 +113,37 @@ DESCRIBE_SYSTEM = (
     "pulley at the top and holds a 2 kg mass hanging straight down.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":30,'
     '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":4,'
-    '"on":"s1","onBlock":null,"muS":null,"muK":null},{"label":"B","massKg":2,"on":null,"onBlock":null,"muS":null,'
-    '"muK":null}],"pulleys":[{"id":"p1","surface":"s1","end":"top"}],"ropes":[{"id":"r1","blocks":["A","B"],'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":2,"on":null,"onBlock":null,"muS":null,'
+    '"muK":null,"shape":"block"}],"pulleys":[{"id":"p1","surface":"s1","end":"top"}],"ropes":[{"id":"r1","blocks":["A","B"],'
     '"pulley":"p1"}],"touching":[],"pushes":[],"springs":[],"notes":[]}\n'
     "Example. Text: \"Two crates of 3 kg and 5 kg sit side by side on a floor with a coefficient of friction of 0.2. "
     "A worker pushes the 3 kg crate from the left with 40 N.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,'
     '"risesTo":"right","muS":0.2,"muK":0.2,"blocks":["A","B"],"joinsPrevious":false}],"blocks":[{"label":"A",'
-    '"massKg":3,"on":"s1","onBlock":null,"muS":null,"muK":null},{"label":"B","massKg":5,"on":"s1","onBlock":null,'
-    '"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[{"blocks":["A","B"]}],"pushes":[{"id":"f1",'
+    '"massKg":3,"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":5,"on":"s1","onBlock":null,'
+    '"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[{"blocks":["A","B"]}],"pushes":[{"id":"f1",'
     '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"s1",'
     '"text":"One coefficient is given, so it is used for both."}]}\n'
     "Example. Text: \"A 2 kg mass hangs from a spring of stiffness 50 N/m and is released from the spring's natural "
     "length. It was thrown down at 1 m/s.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
-    '"on":null,"onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"on":null,"onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],'
     '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}\n'
     "Example. Text: \"A horizontal 40 N push holds a 2 kg book against a vertical wall. The coefficients of friction "
     "are 0.5 and 0.4.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":90,'
     '"risesTo":"right","muS":0.5,"muK":0.4,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":2,'
-    '"on":"s1","onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[{"id":"f1",'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[{"id":"f1",'
     '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"A",'
-    '"text":"The book is block A."}]}'
+    '"text":"The book is block A."}]}\n'
+    "Example. Text: \"A solid 1.5 kg ball rolls from rest down a 25 degree ramp with a coefficient of friction of 0.4.\" "
+    "Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":25,'
+    '"risesTo":"right","muS":0.4,"muK":0.4,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A",'
+    '"massKg":1.5,"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"ball"}],"pulleys":[],"ropes":[],'
+    '"touching":[],"pushes":[],"springs":[],"notes":[{"kind":"assumed","about":"A","text":"The ball is A."},'
+    '{"kind":"assumed","about":"s1","text":"One coefficient is given, so it is used for both."}]}'
     "\n\n"
     "Drawings. Sometimes the message comes with an image: the student's freehand drawing of the situation on a white "
     "page, and text (which may be empty) adds to it. The message then also holds imageSize, the image's [width, height] "
@@ -143,7 +154,9 @@ DESCRIBE_SYSTEM = (
     "page and whose risesTo is the side of its high end, and an upright one a wall, often hatched on its far side, "
     "whose risesTo is right when its blocks are drawn on its left. Two slanted lines meeting at a peak are a double "
     "incline. A box drawn against a wall rests on that wall. A "
-    "square or rectangle is a block; label the blocks A, B, C, D from left to right (higher first when one is above "
+    "square or rectangle is a block, and a circle resting on a line away from its ends is a ball (a cylinder when the "
+    "drawing or the text says so or marks its axle with a dot at its centre, a ring when it is drawn as two circles one "
+    "inside the other or called a hoop); label the blocks A, B, C, D from left to right (higher first when one is above "
     "another), unless the drawing writes its own names. A block drawn on a line rests on that surface, a block drawn on "
     "top of a block sits on it, and a block drawn below a pulley hangs from it. A small circle at the end of a line, or "
     "at the corner where two lines meet, is a pulley at that end; a circle on its own near the top is a ceiling pulley. "
@@ -167,7 +180,7 @@ DESCRIBE_SYSTEM = (
     "drawn, so that AnySics builds the board where the student drew it. One entry per element: of is its id or label "
     "(s1, A, p1), and points are in image pixels, x and y as in the strokes: a surface's two ends, left end first (a "
     "wall's foot first); the "
-    "middle of a block's box; the middle of a pulley's circle. Take them from the strokes: the first and last points "
+    "middle of a block's box, or of its circle for a ball, cylinder or ring; the middle of a pulley's circle. Take them from the strokes: the first and last points "
     "of the stroke that draws a line, the middle of the points of the stroke that draws a box or a circle. An element "
     "you added that is not drawn has no entry."
 )
