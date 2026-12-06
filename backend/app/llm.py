@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 
 MODEL = "claude-sonnet-5-5"
 # Claude Sonnet 5.5 refuses forced tool use (a tool_choice of "tool" or "any" is a 400), so each answer comes back as
-# structured output: the API holds the reply text to a JSON schema. Thinking is on by default on this model and counts
-# against max_tokens, so the limits leave room for it.
+# JSON text: a structured output holds it to a JSON schema, or for a schema too large to compile, the prompt carries
+# the schema (see `schema_text`). Thinking is on by default on this model and counts against max_tokens, so the limits
+# leave room for it.
 ANALYSIS_MAX_TOKENS = 16000
 HINT_MAX_TOKENS = 4000
 
@@ -46,6 +47,27 @@ def answer_format(schema) -> dict:
     if isinstance(schema, type):
         schema = schema.model_json_schema()
     return {"type": "json_schema", "schema": anthropic.transform_schema(_every_field_required(schema))}
+
+
+def _untitled(node):
+    """The schema without its titles, which only repeat the field names (a field called title is kept)."""
+    if isinstance(node, list):
+        return [_untitled(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    return {key: {name: _untitled(sub) for name, sub in value.items()} if key in ("properties", "$defs") and isinstance(value, dict)
+            else _untitled(value) for key, value in node.items() if key != "title"}
+
+
+def schema_text(schema) -> str:
+    """A JSON answer's schema written into the prompt, on one line, with every field required.
+
+    For an answer too complex for a structured output: the API refuses to compile the grammar of a large schema ("The
+    compiled grammar is too large"), so the prompt carries the schema and the answer is checked once it arrives.
+    """
+    if isinstance(schema, type):
+        schema = schema.model_json_schema()
+    return json.dumps(_untitled(_every_field_required(schema)), ensure_ascii=False, separators=(",", ":"))
 
 
 ANALYSIS_FORMAT = answer_format(Analysis)
@@ -126,16 +148,27 @@ def client_for_key(key: str):
     return anthropic.Anthropic(api_key=key)
 
 
+class NotJSON(ValueError):
+    """The reply holds no JSON object."""
+
+
 def _json_answer(response) -> dict:
-    """The JSON the reply's text holds. Thinking blocks come first on this model, so blocks are read by type."""
+    """The JSON object the reply's text holds. Thinking blocks come first on this model, so blocks are read by type.
+
+    With a structured output the text is the object alone. An answer whose schema is only in the prompt can come
+    wrapped in a sentence or a code fence, so the first object in the text is taken.
+    """
     text = "".join(getattr(block, "text", "") for block in response.content if getattr(block, "type", None) == "text")
     stop = getattr(response, "stop_reason", None)
     if not text.strip():
-        raise ValueError(f"the reply has no answer text (stop_reason {stop})")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"the reply text is not JSON (stop_reason {stop})") from exc
+        raise NotJSON(f"the reply has no answer text (stop_reason {stop})")
+    decoder, start = json.JSONDecoder(), text.find("{")
+    while start != -1:
+        try:
+            return decoder.raw_decode(text, start)[0]
+        except json.JSONDecodeError:
+            start = text.find("{", start + 1)
+    raise NotJSON(f"the reply text holds no JSON object (stop_reason {stop})")
 
 
 def _lowercase_labels(answer):

@@ -84,7 +84,7 @@ def _rejected_key(key: str | None) -> str:
 
 
 def _anthropic_failure(exc: anthropic.APIError, key: str) -> HTTPException:
-    """What to tell the student when Anthropic refuses a call: fix the key, add credits, or wait."""
+    """What to tell the student when a call to Anthropic fails: fix the key, add credits, wait, or read the log."""
     logger.error("Anthropic call failed: %s: %s", type(exc).__name__, exc)
     if isinstance(exc, anthropic.AuthenticationError):
         return HTTPException(status_code=401, detail=_rejected_key(key))
@@ -94,7 +94,12 @@ def _anthropic_failure(exc: anthropic.APIError, key: str) -> HTTPException:
         return HTTPException(status_code=429, detail="The AI is busy right now, so wait a moment and try again.")
     if isinstance(exc, anthropic.BadRequestError) and "credit balance" in str(exc).lower():
         return HTTPException(status_code=402, detail="Your Anthropic account is out of credits, so add some in Console under Plans & Billing.")
-    return HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    if isinstance(exc, anthropic.APIConnectionError):  # a timeout too
+        return HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:  # an outage, or overloaded (529)
+        return HTTPException(status_code=502, detail="Anthropic is having trouble right now, so wait a moment and try again.")
+    # Anthropic answered and refused the request itself, which waiting won't fix: the line logged above says why.
+    return HTTPException(status_code=502, detail="Anthropic refused the request. The backend log says why.")
 
 
 def _require_key(header: str | None) -> str:

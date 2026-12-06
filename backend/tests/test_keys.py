@@ -119,8 +119,9 @@ def test_a_rejected_server_key_names_its_variable(client, monkeypatch):
     (refusal(anthropic.BadRequestError, 400, CREDITS), 402, "Your Anthropic account is out of credits, so add some in Console under Plans & Billing."),
     (refusal(anthropic.RateLimitError, 429), 429, "The AI is busy right now, so wait a moment and try again."),
     (refusal(anthropic.PermissionDeniedError, 403), 401, "Anthropic won't let that key use the AI model, so check the key's workspace in Console or make a new one."),
-    (refusal(anthropic.BadRequestError, 400, "tools.0: bad schema"), 502, "Anthropic could not be reached. Try again in a moment."),
-    (refusal(anthropic.InternalServerError, 529, "Overloaded"), 502, "Anthropic could not be reached. Try again in a moment."),
+    (refusal(anthropic.BadRequestError, 400, "The compiled grammar is too large"), 502, "Anthropic refused the request. The backend log says why."),
+    (refusal(anthropic.InternalServerError, 529, "Overloaded"), 502, "Anthropic is having trouble right now, so wait a moment and try again."),
+    (anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com")), 502, "Anthropic could not be reached. Try again in a moment."),
 ])
 def test_analyze_tells_the_student_what_to_do_about_each_refusal(client, monkeypatch, error, status, detail):
     def refused(*args):

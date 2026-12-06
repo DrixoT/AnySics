@@ -28,8 +28,8 @@ INCLINE = {
 
 
 class Recorder:
-    """A stand-in Anthropic client answering, call after call, with the queued payloads (as Claude Sonnet 5.5 does with
-    a JSON output format: a thinking block, then the JSON as text)."""
+    """A stand-in Anthropic client answering, call after call, with the queued payloads (as Claude Sonnet 5.5 does: a
+    thinking block, then the answer as text)."""
 
     def __init__(self, *payloads):
         self.calls: list[dict] = []
@@ -58,17 +58,17 @@ def walk(node):
             yield from walk(item)
 
 
-@pytest.mark.parametrize("fmt", [describe.SKETCH_FORMAT, describe.DRAWING_FORMAT])
-def test_the_sketch_format_fits_what_structured_outputs_accept(fmt):
-    nodes = list(walk(fmt["schema"]))
+@pytest.mark.parametrize(("system", "model"), [(describe.SKETCH_SYSTEM, Sketch), (describe.DRAWING_SYSTEM, DrawnSketch)])
+def test_the_prompt_ends_with_the_schema_of_the_answer(system, model):
+    # A structured output of this schema is refused ("The compiled grammar is too large"), so the prompt carries it.
+    assert system.startswith(describe.DESCRIBE_SYSTEM)
+    schema = json.loads(system.rsplit("\n", 1)[1])
+    assert list(schema["properties"]) == list(model.model_fields)
+    nodes = list(walk(schema))
     objects = [node for node in nodes if node.get("type") == "object"]
-    assert objects and all(node.get("additionalProperties") is False for node in objects)
-    assert all(node["required"] == list(node["properties"]) for node in objects)
-    assert sum("anyOf" in node for node in nodes) <= 16
-    unsupported = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
-                   "maxItems", "uniqueItems", "oneOf", "not", "patternProperties"}
-    assert not [key for node in nodes for key in node if key in unsupported]
-    assert "default" not in json.dumps(fmt["schema"])
+    assert objects and all(node["required"] == list(node["properties"]) for node in objects)
+    assert not [node for node in nodes if isinstance(node.get("title"), str) or "default" in node]
+    assert "—" not in system and "–" not in system
 
 
 def test_the_prompt_explains_every_field_of_the_sketch():
@@ -96,8 +96,8 @@ def test_a_description_is_sketched_by_the_ai_and_laid_out_by_anysics(monkeypatch
     assert solve(result.scene).acceleration == pytest.approx(2.90, abs=0.01)
     assert [(note.kind, note.elementId) for note in result.notes] == [("assumed", "s1")]
     call = recorder.calls[0]
-    assert call["model"] == llm.MODEL and call["system"] == describe.DESCRIBE_SYSTEM
-    assert call["output_config"] == {"effort": describe.DESCRIBE_EFFORT, "format": describe.SKETCH_FORMAT}
+    assert call["model"] == llm.MODEL and call["system"] == describe.SKETCH_SYSTEM
+    assert call["output_config"] == {"effort": describe.DESCRIBE_EFFORT}
     assert call["max_tokens"] >= 8000  # thinking counts against max_tokens
     assert json.loads(call["messages"][0]["content"]) == {"text": "A 2 kg block on a 30° incline, μk 0.3, tied over a pulley at the top to a 3 kg mass.", "currentSketch": None}
     assert not {"tool_choice", "temperature", "top_p", "top_k"} & set(call)
@@ -169,6 +169,25 @@ def test_a_text_that_is_not_a_situation_is_not_drawn(monkeypatch):
     result = describe.describe("What is the capital of France?", None, "sk-ant-test")
 
     assert not result.drawable and result.scene is None and result.reason == "This is not a mechanics situation."
+
+
+def test_a_sketch_wrapped_in_words_or_a_code_fence_is_still_read(monkeypatch):
+    use(monkeypatch, Recorder("Here is the sketch {as asked}:\n```json\n" + json.dumps(INCLINE, indent=2) + "\n```\nDone."))
+
+    result = describe.describe("incline and hanging mass", None, "sk-ant-test")
+
+    assert result.drawable and result.attempts == 1 and validate_scene(result.scene) == []
+
+
+def test_a_reply_without_a_sketch_is_asked_again_once(monkeypatch):
+    recorder = Recorder("I would draw an incline with a pulley.", INCLINE)
+    use(monkeypatch, recorder)
+
+    result = describe.describe("incline and hanging mass", None, "sk-ant-test")
+
+    assert result.drawable and result.attempts == 2
+    second = json.loads(recorder.calls[1]["messages"][0]["content"])
+    assert second["problems"] == [describe.NOT_JSON] and "previousSketch" not in second
 
 
 def test_an_answer_that_is_not_a_sketch_twice_is_an_error(monkeypatch):
@@ -269,7 +288,7 @@ def test_a_drawing_goes_to_the_ai_as_an_image_with_the_caption_and_without_the_b
     # The strokes go along cut down to the points that shape them, and the image's size from its header.
     assert json.loads(text["text"]) == {"text": "A is 2 kg", "currentSketch": None, "labels": [{"text": "30°", "x": 120, "y": 300}],
                                         "imageSize": [1, 1], "strokes": [[[10, 300], [300, 300]]]}
-    assert call["output_config"] == {"effort": describe.DESCRIBE_EFFORT, "format": describe.DRAWING_FORMAT}
+    assert call["system"] == describe.DRAWING_SYSTEM and call["output_config"] == {"effort": describe.DESCRIBE_EFFORT}
     assert "Drawings." in describe.DESCRIBE_SYSTEM
 
 

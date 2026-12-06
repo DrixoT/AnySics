@@ -26,8 +26,6 @@ from app.strokes import outline
 
 logger = logging.getLogger(__name__)
 
-SKETCH_FORMAT = llm.answer_format(Sketch)
-DRAWING_FORMAT = llm.answer_format(DrawnSketch)
 # Laying a situation out takes some thought (which end is the top, which block is first), but the student is waiting.
 DESCRIBE_EFFORT = "medium"
 DESCRIBE_MAX_TOKENS = 16000
@@ -37,10 +35,11 @@ MAX_IMAGE_CHARS = 4_000_000
 
 DESCRIBE_SYSTEM = (
     "You turn a high school student's description of a mechanics situation into a sketch that AnySics, a 2D diagram "
-    "tool, draws on its board. Answer with one JSON object in the required format. AnySics works out every position "
-    "itself: you only say what rests on what, what is tied to what and which way things lean.\n\n"
+    "tool, draws on its board. Answer with one JSON object that fits the JSON schema at the end, and nothing else: no "
+    "words before or after it and no code fence. AnySics works out every position itself: you only say what rests on "
+    "what, what is tied to what and which way things lean.\n\n"
     "The user message holds text (the description), currentSketch (the scene on the board now, in the same format, or "
-    "null when the board is empty) and sometimes previousSketch and problems (see the end).\n\n"
+    "null when the board is empty) and sometimes problems and previousSketch (see below).\n\n"
     "What AnySics draws:\n"
     "- blocks: at most four, labelled A, B, C and D in the order the text introduces them (m1 or the first block is A). "
     "massKg is the mass. A block rests on a surface (on: the surface id; onBlock null), sits on top of another block "
@@ -96,8 +95,8 @@ DESCRIBE_SYSTEM = (
     "a 3 kg block from it, now push A with 10 N), start from currentSketch, change only what the text asks, keep "
     "everything else exactly as it is (same labels, ids, values and order), and set startsFrom current. When the text "
     "describes a situation of its own, ignore the board and set startsFrom nothing.\n\n"
-    "When the message holds previousSketch and problems, your previous sketch of this text could not be drawn for those "
-    "reasons: answer with a corrected sketch of the same situation.\n\n"
+    "When the message holds problems, your previous answer to this text could not be used for those reasons, and "
+    "previousSketch, when it is there, is that answer: answer again with a corrected sketch of the same situation.\n\n"
     "Example. Text: \"A 4 kg block sits on a smooth 30 degree incline. A string tied to it runs up the slope over a "
     "pulley at the top and holds a 2 kg mass hanging straight down.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":30,'
@@ -154,6 +153,12 @@ DESCRIBE_SYSTEM = (
     "of the stroke that draws a line, the middle of the points of the stroke that draws a box or a circle. An element "
     "you added that is not drawn has no entry."
 )
+# The schema goes in the prompt, not in a structured output: the API refuses to compile a sketch's schema into a
+# grammar ("The compiled grammar is too large"), so the answer is checked when it arrives and asked again if need be.
+SKETCH_SYSTEM = f"{DESCRIBE_SYSTEM}\n\nThe JSON schema of the answer:\n{llm.schema_text(Sketch)}"
+DRAWING_SYSTEM = f"{DESCRIBE_SYSTEM}\n\nThe JSON schema of the answer:\n{llm.schema_text(DrawnSketch)}"
+# What the AI is told when its reply held no JSON object.
+NOT_JSON = "The answer was not one JSON object: answer with the sketch alone, as one JSON object."
 
 
 class DescribeError(Exception):
@@ -181,7 +186,7 @@ LOWER = {"risesTo", "end", "anchor", "kind", "startsFrom"}
 
 
 def _normalize(answer):
-    """Structured outputs keep the schema's shape but not the case of enum values, so "a" is read as A and "Top" as top."""
+    """The AI's answer with labels in capitals and enum values in lower case, so "a" is read as A and "Top" as top."""
     if isinstance(answer, list):
         return [_normalize(item) for item in answer]
     if not isinstance(answer, dict):
@@ -216,9 +221,10 @@ def request_text(text: str, current: Scene | None, previous: dict | None = None,
         body["imageSize"] = [round(size[0]), round(size[1])]
     if strokes:
         body["strokes"] = strokes
+    if problems:
+        body["problems"] = problems
     if previous is not None:
         body["previousSketch"] = previous
-        body["problems"] = problems or []
     return json.dumps(body, ensure_ascii=False)
 
 
@@ -257,16 +263,16 @@ def image_size(image: tuple[str, str] | None) -> tuple[int, int] | None:
 def ask(text: str, current: Scene | None, key: str, previous: dict | None = None, problems: list[str] | None = None,
         image: tuple[str, str] | None = None, labels: list[dict] | None = None, strokes: list | None = None,
         size: tuple[float, float] | None = None) -> dict:
-    """One call to the AI; the raw sketch it answers (a dict). A drawing goes first, as the image the text is about,
-    and the answer then also says where each element is drawn."""
+    """One call to the AI; the raw sketch it answers (a dict), or `llm.NotJSON` when the reply holds none. A drawing
+    goes first, as the image the text is about, and the answer then also says where each element is drawn."""
     content: str | list = request_text(text, current, previous, problems, labels, strokes, size)
     if image is not None:
         content = [{"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}},
                    {"type": "text", "text": content}]
     response = llm.client_for_key(key).messages.create(
-        model=llm.MODEL, max_tokens=DESCRIBE_MAX_TOKENS, system=DESCRIBE_SYSTEM,
+        model=llm.MODEL, max_tokens=DESCRIBE_MAX_TOKENS, system=DRAWING_SYSTEM if image is not None else SKETCH_SYSTEM,
         messages=[{"role": "user", "content": content}],
-        output_config={"effort": DESCRIBE_EFFORT, "format": DRAWING_FORMAT if image is not None else SKETCH_FORMAT},
+        output_config={"effort": DESCRIBE_EFFORT},
     )
     return _normalize(llm._json_answer(response))
 
@@ -372,8 +378,12 @@ def describe(text: str, current: Scene | None, key: str, image: tuple[str, str] 
     drawn = image is not None
     size = ((frame.width, frame.height) if frame is not None else image_size(image)) if drawn else None
     shapes = outline(strokes) if drawn else None
-    raw = ask(text, current, key, image=image, labels=labels, strokes=shapes, size=size)
-    sketch, error = _parse(raw, drawn)
+    try:
+        raw = ask(text, current, key, image=image, labels=labels, strokes=shapes, size=size)
+        sketch, error = _parse(raw, drawn)
+    except llm.NotJSON as exc:
+        logger.info("Describe got no sketch: %s", exc)
+        raw, sketch, error = None, None, NOT_JSON
     if sketch is not None and not sketch.drawable:
         return Described(drawable=False, reason=(sketch.reason or "AnySics can't draw that situation.").strip(), startsFrom=sketch.startsFrom, sketch=sketch)
     drawing = lay_out(sketch) if sketch is not None else None
@@ -382,8 +392,11 @@ def describe(text: str, current: Scene | None, key: str, image: tuple[str, str] 
         return _finish(sketch, drawing, 1, frame)
 
     logger.info("Describe asks again: %s", "; ".join(problems))
-    raw = ask(text, current, key, previous=raw, problems=problems, image=image, labels=labels, strokes=shapes, size=size)
-    second, error = _parse(raw, drawn)
+    try:
+        raw = ask(text, current, key, previous=raw, problems=problems, image=image, labels=labels, strokes=shapes, size=size)
+        second, error = _parse(raw, drawn)
+    except llm.NotJSON as exc:
+        second, error = None, str(exc)
     if second is None:
         if sketch is None:
             raise DescribeError(error)
