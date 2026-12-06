@@ -16,7 +16,7 @@ from pydantic import Field
 
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, MAX_BODIES, MAX_PULLEYS, MAX_ROPES, AppliedForce, Body, Pulley, Rope, Scene,
-    SchemaModel, Spring, Surface, validate_scene,
+    SchemaModel, Spring, Surface, is_wall, validate_scene,
 )
 
 Label = Literal["A", "B", "C", "D"]
@@ -25,11 +25,11 @@ LABELS = ("A", "B", "C", "D")
 
 class SketchSurface(SchemaModel):
     id: str = Field(description="s1, s2, s3 in the order the surfaces sit from left to right.")
-    angleDeg: float = Field(description="How steep the surface is: 0 for a flat table or floor, up to 75 for an incline.")
-    risesTo: Literal["right", "left"] = Field(description="Which way the surface goes up: its high end. Either for a flat one.")
+    angleDeg: float = Field(description="How steep the surface is: 0 for a flat table or floor, up to 75 for an incline, 90 for an upright wall.")
+    risesTo: Literal["right", "left"] = Field(description="Which way the surface goes up: its high end. Either for a flat one. A wall: right when it stands to the right of its blocks, left when it stands to their left.")
     muS: float = Field(description="Static friction coefficient between the surface and the blocks on it.")
     muK: float = Field(description="Kinetic friction coefficient, no larger than muS.")
-    blocks: list[Label] = Field(description="Labels of the blocks resting on it, in order from its left end to its right end.")
+    blocks: list[Label] = Field(description="Labels of the blocks resting on it, in order from its left end to its right end; on a wall, from the bottom up.")
     joinsPrevious: bool = Field(description="True when it starts where the previous surface in the list ends, as two slopes meet at the top of a double incline.")
 
 
@@ -45,7 +45,7 @@ class SketchBlock(SchemaModel):
 class SketchPulley(SchemaModel):
     id: str = Field(description="p1, p2, p3.")
     surface: str | None = Field(description="Id of the surface whose end the pulley is mounted at; null for a pulley hung from the ceiling.")
-    end: Literal["left", "right", "top", "bottom"] | None = Field(description="Which end of that surface: left or right, or top or bottom of an incline; null with a ceiling pulley.")
+    end: Literal["left", "right", "top", "bottom"] | None = Field(description="Which end of that surface: left or right, or top or bottom of an incline or a wall; null with a ceiling pulley.")
 
 
 class SketchRope(SchemaModel):
@@ -102,7 +102,7 @@ class DrawnPoint(SchemaModel):
 
 class DrawnPlace(SchemaModel):
     of: str = Field(description="The id or label of the element drawn there: s1, A, p1 or k1.")
-    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first), the middle of a block's box or of a pulley's circle, a spring's two ends (its post or hook end first).")
+    points: list[DrawnPoint] = Field(description="Where it is drawn on the image: a surface's two ends (left end first; a wall's foot first), the middle of a block's box or of a pulley's circle, a spring's two ends (its post or hook end first).")
 
 
 class DrawnSketch(Sketch):
@@ -117,8 +117,10 @@ HALF = BODY_SIZE / 2
 GAP = 96  # free space between two blocks on a surface that do not touch
 ROOM = 150  # free run between the outermost block and the end of its surface
 LONE = 420  # shortest surface on its own
+WALL, WALL_ROOM = 300, 100  # a wall's shortest height, and the free run above and below its blocks
+WALL_FROM = 82.5  # a surface steeper than this stands upright, as a wall
 JOINED = 320  # shortest surface that meets another one
-RADIUS, AIR_RADIUS = 20, 32  # a pulley's wheel, and the bigger wheel of a pulley both of whose blocks hang
+RADIUS, AIR_RADIUS = 20, 32  # a pulley's wheel, and the bigger wheel of a pulley both of whose blocks hang or on top of a wall
 DROP, AIR_DROP = 160, 180  # how far below its pulley a hanging block hangs (as in the presets)
 FLOOR = 480  # where the lowest point of the surfaces sits
 LEFT = 200  # where the drawing starts
@@ -155,6 +157,11 @@ class Drawing:
 def _clamp(value: float, kind: str) -> float:
     low, high = RANGES[kind]
     return min(high, max(low, float(value)))
+
+
+def _upright(spec: SketchSurface) -> bool:
+    """Whether a sketch's surface stands up as a wall (see `schemas.is_wall`)."""
+    return abs(float(spec.angleDeg)) > WALL_FROM
 
 
 def _end_point(surface: Surface) -> tuple[float, float]:
@@ -256,6 +263,10 @@ class _Layout:
         for label, spec in self.blocks.items():
             if label not in self.base and spec.on in self.resting and label not in self.resting[spec.on]:
                 self.resting[spec.on].append(label)
+        for spec in self.surfaces:
+            if _upright(spec) and spec.risesTo == "left":
+                # A wall to the left of its blocks runs down from its top, but the sketch lists them from the foot up.
+                self.resting[spec.id].reverse()
         self.surface_of = {label: surface_id for surface_id, labels in self.resting.items() for label in labels}
 
     def in_air(self, label: str) -> bool:
@@ -325,7 +336,10 @@ class _Layout:
             self.problem("Two pulleys are mounted at the same end of one surface.")
 
     def end_index(self, surface: SketchSurface, end: str) -> int:
-        """0 for the surface's left end, 1 for its right end; top and bottom follow the way it rises."""
+        """0 for the surface's left end, 1 for its right end; top and bottom follow the way it rises. A wall has no
+        left or right end, so either one is read as its top (where a pulley or a post on a wall sits)."""
+        if _upright(surface) and end in ("left", "right"):
+            end = "top"
         if end in ("left", "right"):
             return 0 if end == "left" else 1
         top = 1 if surface.risesTo == "right" else 0
@@ -446,9 +460,15 @@ class _Layout:
     # Geometry -------------------------------------------------------------------------------------------------------
 
     def surface_angle(self, spec: SketchSurface) -> float:
-        angle = _clamp(abs(float(spec.angleDeg)), "angle")
-        if abs(angle - abs(float(spec.angleDeg))) > 1e-9:
-            self.note("simplified", f"The slope is drawn at {angle:g}°, the steepest AnySics allows.", spec.id)
+        steep = abs(float(spec.angleDeg))
+        if _upright(spec):
+            if steep != 90:
+                self.note("simplified", "The surface is so steep that it is drawn as an upright wall.", spec.id)
+            angle = 90.0
+        else:
+            angle = _clamp(steep, "angle")
+            if abs(angle - steep) > 1e-9:
+                self.note("simplified", f"The slope is drawn at {angle:g}°, the steepest AnySics allows.", spec.id)
         return angle if spec.risesTo == "right" or angle == 0 else -angle
 
     def friction(self, mu_s: float | None, mu_k: float | None, about: str) -> tuple[float, float]:
@@ -469,8 +489,10 @@ class _Layout:
             order = self.resting[spec.id]
             steps = [BODY_SIZE if frozenset(pair) in self.touching else BODY_SIZE + GAP for pair in zip(order, order[1:])]
             span = sum(steps)
-            shortest = JOINED if spec.id in joined else LONE
-            length = max(shortest, span + 2 * (HALF + ROOM))
+            if _upright(spec):
+                length = max(WALL, span + 2 * (HALF + WALL_ROOM))
+            else:
+                length = max(JOINED if spec.id in joined else LONE, span + 2 * (HALF + ROOM))
             first = None
             if spring_block in order:
                 end = self.end_index(spec, self.spring.anchor)
@@ -526,12 +548,22 @@ class _Layout:
                 rope = self.rope_over.get(pulley_id)
                 if rope is None:
                     continue
-                side = 1 if self.mount[pulley_id][1] == 1 else -1
+                surface_id, end = self.mount[pulley_id]
+                wall = next(spec for spec in run if spec.id == surface_id)
+                if _upright(wall):
+                    # Over the top of a wall: the block hangs on the far side from the wall's blocks, clear of the wall.
+                    side, radius = (1 if wall.risesTo == "right" else -1), AIR_RADIUS
+                else:
+                    side, radius = (1 if end == 1 else -1), RADIUS
                 for label in rope.blocks:
                     if self.in_air(label):
-                        hanging[label] = (px + side * (RADIUS + 1), py + DROP)
+                        hanging[label] = (px + side * (radius + 1), py + DROP)
             xs = [p for surface in placed for p in (float(surface.x), _end_point(surface)[0])]
             xs += [hx + sign * (HALF + 2) for hx, _ in hanging.values() for sign in (-1, 1)]
+            for spec, surface in zip(run, placed):
+                if _upright(spec) and self.resting[spec.id]:
+                    # Blocks against a wall stand out from it, on their side.
+                    xs.append(float(surface.x) + (-1 if spec.risesTo == "right" else 1) * (BODY_SIZE + 2))
             lowest = max(p for surface in placed for p in (float(surface.y), _end_point(surface)[1]))
             dx, dy = cursor - min(xs), FLOOR - lowest
             for surface in placed:
@@ -641,6 +673,8 @@ def read_back(scene: Scene) -> Sketch:
     for surface_id in order:
         surface = by_id[surface_id]
         resting = sorted((body for body in scene.bodies if body.surfaceId == surface_id), key=lambda body: float(body.s))
+        if is_wall(surface) and float(surface.angleDeg) < 0:
+            resting.reverse()  # a wall to the left of its blocks runs down from its top; the sketch goes from the foot up
         surfaces.append(SketchSurface(
             id=names[surface_id], angleDeg=abs(float(surface.angleDeg)), risesTo="left" if float(surface.angleDeg) < 0 else "right",
             muS=float(surface.muS), muK=float(surface.muK), blocks=[body.label for body in resting],
@@ -660,6 +694,9 @@ def read_back(scene: Scene) -> Sketch:
         spot = (float(pulley.x), float(pulley.y))
         mount = next(((surface_id, "left") for surface_id in order if near(starts[surface_id], spot)), None)
         mount = next(((surface_id, "right") for surface_id in order if near(ends[surface_id], spot)), mount)
+        if mount is not None and is_wall(by_id[mount[0]]):
+            # A wall's start is its foot at 90° and its top at -90°.
+            mount = (mount[0], "bottom" if (mount[1] == "left") == (float(by_id[mount[0]].angleDeg) > 0) else "top")
         pulleys.append(SketchPulley(id=pulley_names[pulley.id], surface=names[mount[0]] if mount else None, end=mount[1] if mount else None))
     ropes = [SketchRope(id=f"r{index + 1}", blocks=[labels.get(rope.fromBodyId, "A"), labels.get(rope.toBodyId, "A")], pulley=pulley_names.get(rope.pulleyId) if rope.pulleyId else None)
              for index, rope in enumerate(scene.ropes)]
@@ -687,6 +724,8 @@ def read_back(scene: Scene) -> Sketch:
                 continue
             stretch = (abs(float(holder.s) - spring.end) * float(surface.length) - HALF) / UNITS_PER_METRE - float(spring.rest)
             anchor = "right" if spring.end == 1 else "left"
+            if is_wall(surface):
+                anchor = "bottom" if (spring.end == 0) == (float(surface.angleDeg) > 0) else "top"
         springs.append(SketchSpring(id="k1", block=holder.label, kNPerM=float(spring.k), anchor=anchor, restM=float(spring.rest), stretchM=round(stretch, 4)))
     return Sketch(startsFrom="nothing", drawable=True, reason=None, g=float(scene.g), surfaces=surfaces, blocks=blocks, pulleys=pulleys,
                   ropes=ropes, touching=touching, pushes=pushes, springs=springs, notes=[])

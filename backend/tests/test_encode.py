@@ -174,3 +174,12 @@ def test_free_block_and_hook_spring():
     described = physical_scene(hook(0.5))
     assert described["springs"][0]["stretchM"] == 0.5
     assert "Spring k1 is stretched by 0.500 m, so it pulls a up." in described["relations"]
+
+
+def test_a_wall_says_which_side_it_stands_on_and_what_presses_on_it():
+    from tests.test_system import against_wall
+    described = physical_scene(against_wall((50, 0)))
+    assert described["surfaces"][0]["angleDeg"] == 90
+    assert described["relations"] == ["s1 is an upright wall to the right of a: it can only push a to the left, and only a "
+                                      "push toward the wall presses a against it; a can slide up or down along it."]
+    assert "to the left of a" in physical_scene(against_wall((50, 180), angle=-90))["relations"][0]

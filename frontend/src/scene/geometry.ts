@@ -14,6 +14,8 @@ export const surfaceEnd = (surface: Surface) => ({
 export function pointOnSurface(surface: Surface, s: number) {
   return { x: surface.x + surface.length * s * Math.cos(radians(surface.angleDeg)), y: surface.y - surface.length * s * Math.sin(radians(surface.angleDeg)) };
 }
+/** A surface stood upright: at 90° its blocks rest against its left side, at -90° against its right side. */
+export const isWall = (surface: Surface) => Math.abs(surface.angleDeg) === 90;
 export function slopeUnit(surface: Surface) { return { x: Math.cos(radians(surface.angleDeg)), y: -Math.sin(radians(surface.angleDeg)) }; }
 export function surfaceNormal(surface: Surface) { const slope = slopeUnit(surface); return { x: slope.y, y: -slope.x }; }
 /** In the air: on no surface and on no block (hanging from a rope or a hook spring, or falling free). */
@@ -55,7 +57,8 @@ export function bodyPose(scene: Scene, body: Body): { x: number; y: number; rota
     return { x: pulley.x + direction * radius, y: body.y, rotationDeg: 0 };
   }
   const point = pointOnSurface(surface, body.s), normal = surfaceNormal(surface);
-  return { x: point.x + normal.x * BODY_SIZE / 2, y: point.y + normal.y * BODY_SIZE / 2, rotationDeg: -surface.angleDeg };
+  // A block against a wall is drawn upright, so its mass reads level (a square turned a quarter turn is the same square).
+  return { x: point.x + normal.x * BODY_SIZE / 2, y: point.y + normal.y * BODY_SIZE / 2, rotationDeg: isWall(surface) ? 0 : -surface.angleDeg };
 }
 export function nearestSurface(scene: Scene, point: { x: number; y: number }) {
   let nearest: { surfaceId: string; s: number; distance: number } | null = null;
@@ -197,7 +200,10 @@ export function signed(value: number, digits = 2) {
 
 export function pulleyRadius(scene: Scene, pulley: Pulley) {
   const rope = scene.ropes.find((item) => item.pulleyId === pulley.id);
-  return rope && [rope.fromBodyId, rope.toBodyId].every((id) => { const body = scene.bodies.find((item) => item.id === id); return !!body && inAir(body); }) ? 32 : 20;
+  const bothHang = !!rope && [rope.fromBodyId, rope.toBodyId].every((id) => { const body = scene.bodies.find((item) => item.id === id); return !!body && inAir(body); });
+  // A wheel at the end of a wall is as big, so that the block hanging from it clears the wall.
+  const onWall = scene.surfaces.some((surface) => isWall(surface) && [{ x: surface.x, y: surface.y }, surfaceEnd(surface)].some((end) => Math.hypot(end.x - pulley.x, end.y - pulley.y) <= 2));
+  return bothHang || onWall ? 32 : 20;
 }
 export function ropePath(scene: Scene, rope: Rope): number[] {
   const pulley = scene.pulleys.find(({ id }) => id === rope.pulleyId);
@@ -279,15 +285,23 @@ function underAnotherBlock(scene: Scene, body: Body, point: { x: number; y: numb
   });
 }
 
+/** Whether a force on a block against a wall points into the wall, so its arrow would cross it. */
+function intoWall(scene: Scene, body: Body, direction: { x: number; y: number }) {
+  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
+  if (!surface || !isWall(surface)) return false;
+  const normal = surfaceNormal(surface);
+  return direction.x * normal.x + direction.y * normal.y < -1e-9;
+}
+
 /**
  * Where a force arrow `length` long sits on a block: its tail on the face it points out of, or, when a touching or
- * stacked block covers that face, its head on the opposite face, so the force is drawn as a push and keeps off the
- * other block. `pushed` says which.
+ * stacked block covers that face or it points into the wall the block rests against, its head on the opposite face,
+ * so the force is drawn as a push and keeps off the other block or the wall. `pushed` says which.
  */
 export function forceAnchor(scene: Scene, body: Body, angleDeg: number, length: number) {
   const pose = bodyPose(scene, body), angle = -radians(angleDeg), direction = { x: Math.cos(angle), y: Math.sin(angle) };
   const tail = forceEdgePoint(pose, angleDeg, pose.rotationDeg), head = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg);
-  if (underAnotherBlock(scene, body, tail) && !underAnotherBlock(scene, body, head)) {
+  if ((underAnotherBlock(scene, body, tail) || intoWall(scene, body, direction)) && !underAnotherBlock(scene, body, head)) {
     return { start: { x: head.x - direction.x * length, y: head.y - direction.y * length }, end: head, direction, pushed: true };
   }
   return { start: tail, end: { x: tail.x + direction.x * length, y: tail.y + direction.y * length }, direction, pushed: false };
@@ -328,7 +342,7 @@ export function elementBounds(scene: Scene, id: string) {
     return { minX: pose.x - extent, maxX: pose.x + extent, minY: pose.y - extent, maxY: pose.y + extent };
   }
   const surface = scene.surfaces.find((surface) => surface.id === id);
-  if (surface) { const end = surfaceEnd(surface); return { minX: surface.x, maxX: end.x, minY: end.y, maxY: surface.y + 12 }; }
+  if (surface) { const end = surfaceEnd(surface); return { minX: Math.min(surface.x, end.x), maxX: Math.max(surface.x, end.x), minY: Math.min(surface.y, end.y), maxY: Math.max(surface.y, end.y) + 12 }; }
   const pulley = scene.pulleys.find((pulley) => pulley.id === id);
   if (pulley) { const radius = pulleyRadius(scene, pulley); return { minX: pulley.x - radius, maxX: pulley.x + radius, minY: pulley.y - radius - 16, maxY: pulley.y + radius }; }
   const rope = scene.ropes.find((rope) => rope.id === id);

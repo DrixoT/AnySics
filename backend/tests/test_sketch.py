@@ -242,3 +242,55 @@ def test_notes_are_one_short_line_without_dashes():
     first, second = drawing.notes
     assert first.text == "No mass given, so A is 2 kg; check it." and first.elementId == "b1"
     assert len(second.text) <= 160
+
+
+def test_a_wall_stands_upright_with_its_blocks_against_it_from_the_foot_up():
+    drawing = lay_out(sketch(
+        surfaces=[surface(angle=90, rises="left", blocks=["A", "B"], mu=(0.6, 0.4))],
+        blocks=[block("A", 2, on="s1"), block("B", 1, on="s1")],
+        touching=[{"blocks": ["A", "B"]}],
+        pushes=[{"id": "f1", "block": "A", "magnitudeN": 60, "angleDeg": 180}],
+    ))
+    assert drawing.problems == []
+    wall = drawing.scene.surfaces[0]
+    assert wall.angleDeg == -90  # standing to the left of its blocks, it runs down from its top
+    a, b = drawing.scene.bodies
+    assert wall.y + a.s * wall.length > wall.y + b.s * wall.length  # A at the foot, B above it
+    assert (a.s - b.s) * wall.length == pytest.approx(BODY_SIZE)
+    assert solve(drawing.scene).regime == "static"
+    back = read_back(drawing.scene)
+    assert [(item.angleDeg, item.risesTo, item.blocks) for item in back.surfaces] == [(90, "left", ["A", "B"])]
+
+
+def test_a_surface_too_steep_for_a_slope_is_drawn_as_a_wall_and_noted():
+    drawing = lay_out(sketch(surfaces=[surface(angle=85, blocks=["A"])], blocks=[block("A", on="s1")]))
+    assert drawing.scene.surfaces[0].angleDeg == 90
+    assert any("upright wall" in note.text for note in drawing.notes)
+
+
+def test_a_pulley_on_top_of_a_wall_hangs_its_block_clear_of_the_wall():
+    drawing = lay_out(sketch(
+        surfaces=[surface(angle=90, blocks=["A"], mu=(0.5, 0.4))],
+        blocks=[block("A", 2, on="s1"), block("B", 3)],
+        pulleys=[{"id": "p1", "surface": "s1", "end": "top"}],
+        ropes=[{"id": "r1", "blocks": ["A", "B"], "pulley": "p1"}],
+        pushes=[{"id": "f1", "block": "A", "magnitudeN": 50, "angleDeg": 0}],
+    ))
+    assert drawing.problems == []
+    wall, pulley = drawing.scene.surfaces[0], drawing.scene.pulleys[0]
+    hanging = next(body for body in drawing.scene.bodies if body.label == "B")
+    assert (pulley.x, pulley.y) == (wall.x, wall.y - wall.length)  # at the top of the wall
+    assert hanging.x - BODY_SIZE / 2 > wall.x  # on the far side, clear of the wall
+    assert solve(drawing.scene).regime == "static"
+    assert [(p.surface, p.end) for p in read_back(drawing.scene).pulleys] == [("s1", "top")]
+
+
+def test_a_block_pressed_against_a_wall_block_sits_on_it():
+    drawing = lay_out(sketch(
+        surfaces=[surface(angle=90, blocks=["A"], mu=(0.6, 0.4))],
+        blocks=[block("A", 2, on="s1"), block("B", 1, on_block="A", mu=(0.5, 0.3))],
+        pushes=[{"id": "f1", "block": "B", "magnitudeN": 80, "angleDeg": 0}],
+    ))
+    assert drawing.problems == []
+    assert solve(drawing.scene).regime == "static"
+    assert any("on the side away from the wall" in line for line in physical_scene(drawing.scene)["relations"])

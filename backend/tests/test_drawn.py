@@ -218,3 +218,17 @@ def test_hand_drawings_of_a_block_tied_over_a_pulley_are_read_and_built_where_dr
     assert abs((cx - dx) * ux + (cy - dy) * uy) < 25
     assert next(body for body in scene.bodies if body.label == "B").y == pytest.approx(places["B"][0][1])
     assert solve(scene).supported
+
+
+@pytest.mark.parametrize("rises", ["right", "left"])
+def test_a_wall_is_built_on_the_line_drawn_for_it_whichever_end_was_drawn_first(rises):
+    drawn = sketch(surfaces=[surface(angle=90, rises=rises, blocks=["A"], mu=0.5)], blocks=[block("A", 2, "s1")],
+                   pushes=[{"id": "f1", "block": "A", "magnitudeN": 50, "angleDeg": 0 if rises == "right" else 180}])
+    side = -1 if rises == "right" else 1  # the block's side of the wall
+    for line in [((400, 150), (400, 500)), ((400, 500), (400, 150))]:
+        scene = placed(drawn, [place("s1", *line), place("A", (400 + side * HALF, 260))])
+        wall = scene.surfaces[0]
+        assert sorted([ends(wall)[0][1], ends(wall)[1][1]]) == pytest.approx([150, 500], abs=1)
+        assert ends(wall)[0][0] == pytest.approx(400, abs=1)
+        assert near(centre(scene, "A"), (400 + side * HALF, 260))
+        assert solve(scene).regime == "static"

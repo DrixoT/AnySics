@@ -104,7 +104,8 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       return mode === "build" && !tool && <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active && !covered ? .8 : 0} listening={!covered} hitStrokeWidth={44 / transform.scale} draggable={mode === "build" && !tool && !covered} onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
         const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y;
-        const angle = Math.min(75, Math.max(-75, Math.round(Math.atan2(dy, dx) * 180 / Math.PI)));
+        // Near upright it stands up as a wall: dragged up from its foot, or down from its top.
+        const raw = Math.atan2(dy, dx) * 180 / Math.PI, angle = Math.abs(Math.abs(raw) - 90) <= 7 ? Math.sign(raw) * 90 : Math.min(75, Math.max(-75, Math.round(raw)));
         useSceneStore.getState().update(surface.id, { angleDeg: angle, length: Math.max(100, Math.hypot(dx, dy)) });
         event.target.position(surfaceEnd(useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!));
       }} onDragEnd={(event) => { endGesture(); event.target.getStage()!.container().style.cursor = "grab"; }} />;

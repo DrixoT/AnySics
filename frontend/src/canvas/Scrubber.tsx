@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { useSceneStore } from "../scene/store";
 import { beginGesture, cancelGesture, endGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
+import { isWall } from "../scene/geometry";
 export type Kind = "mass" | "angle" | "muS" | "muK" | "force" | "k" | "g";
 export const spec: Record<Kind, { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number }> = {
   mass: { symbol: "m", unit: "kg", label: "Mass in kilograms", tip: "Mass", step: .1, min: .1, max: 1000, digits: 1 }, angle: { symbol: "θ", unit: "°", label: "Angle in degrees", tip: "Angle", step: 1, min: -75, max: 75, digits: 0 },
@@ -50,7 +51,8 @@ export function scrubberSpecs(scene: Scene, id: string | null) {
   // A block on another block also carries the friction between the two.
   if (body?.onBodyId) return [{ kind: "mass" as const, id, value: body.mass }, { kind: "muS" as const, id, value: body.muS ?? 0 }, { kind: "muK" as const, id, value: body.muK ?? 0 }];
   if (body) return [{ kind: "mass" as const, id, value: body.mass }];
-  if (surface) return [{ kind: "angle" as const, id, value: surface.angleDeg }, { kind: "muS" as const, id, value: surface.muS }, { kind: "muK" as const, id, value: surface.muK }];
+  // A wall has no angle to scrub: its end handle stands it up or tilts it back into a slope.
+  if (surface) return [...(isWall(surface) ? [] : [{ kind: "angle" as const, id, value: surface.angleDeg }]), { kind: "muS" as const, id, value: surface.muS }, { kind: "muK" as const, id, value: surface.muK }];
   if (force) return [{ kind: "force" as const, id, value: force.magnitude }];
   if (spring) return [{ kind: "k" as const, id, value: spring.k }];
   return [];

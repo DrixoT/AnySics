@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, replace
 from math import cos, hypot, isfinite, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Scene, Surface, validate_scene
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Scene, Surface, is_wall, validate_scene
 from app.sketch import AIR_RADIUS, RADIUS, DrawnPlace, Drawing
 
 logger = logging.getLogger(__name__)
@@ -209,13 +209,18 @@ class _Placer:
     # Surfaces -------------------------------------------------------------------------------------------------------
 
     def ends(self, surface_id: str) -> tuple[Point, Point] | None:
-        """A surface's two drawn ends, left end first."""
+        """A surface's two drawn ends, in the order it runs: its left end first, or for a wall its foot first at 90°
+        and its top first at -90°."""
         points = self.drawn.get(surface_id, [])
         if len(points) < 2:
             return None
         first, second = points[0], points[-1]
         if hypot(second[0] - first[0], second[1] - first[1]) < 1:
             return None
+        surface = next((item for item in self.old.surfaces if item.id == surface_id), None)
+        if surface is not None and is_wall(surface):
+            # On the page y grows downward, so the foot is the lower end.
+            return (first, second) if (first[1] >= second[1]) == (float(surface.angleDeg) > 0) else (second, first)
         return (first, second) if first[0] <= second[0] else (second, first)
 
     def resting(self, scene: Scene, surface_id: str) -> list[Body]:
@@ -357,7 +362,9 @@ class _Placer:
                 pulley, before = pulleys[rope.pulleyId], old_pulleys[rope.pulleyId]
                 other = old_bodies.get(rope.toBodyId if rope.fromBodyId == body.id else rope.fromBodyId)
                 both = other is not None and other.surfaceId is None and other.onBodyId is None
-                radius = AIR_RADIUS if both else RADIUS
+                mount = self.mounts.get(pulley.id)
+                on_wall = mount is not None and any(item.id == mount[0] and is_wall(item) for item in self.old.surfaces)
+                radius = AIR_RADIUS if both or on_wall else RADIUS
                 body.x = float(pulley.x) + float(old.x) - float(before.x)
                 y = drawn[0][1] if drawn else float(pulley.y) + float(old.y) - float(before.y)
                 body.y = max(y, float(pulley.y) + radius + HANG_CLEAR + HALF)

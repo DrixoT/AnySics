@@ -1,8 +1,8 @@
 """Sketch without the AI: what the backend reads from a freehand drawing in stub mode.
 
 The drawing arrives as its pen strokes, each a list of [x, y] points on the page (y down). Simple rules read them as
-a textbook diagram: a closed shape is a block (a round one is a pulley), a long straight line is a surface, a line that
-starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are
+a textbook diagram: a closed shape is a block (a round one is a pulley), a long straight line is a surface (an upright
+one is a wall, and the blocks drawn against it rest on it), a line that starts or ends at a block is a push, a zigzag next to a block is a spring, and the lines that run to a pulley are
 ropes. Ropes are then tied the way a textbook draws them: the block on a surface nearest the pulley to the block
 hanging beside it. Values come from the caption when it gives them (in the order the blocks are labelled), and are
 otherwise chosen and noted. The sketch also says where each surface, block and pulley was drawn, so the board can be
@@ -27,6 +27,7 @@ NEAR = 28  # how far (page px) a stroke's end may stop short of what it touches
 # square. Hand-drawn circles come out above 0.9, and hand-drawn boxes below 0.86 even with their corners a little round.
 ROUND = 0.87
 SHORTEST_SURFACE = 110
+UPRIGHT = 80  # a line steeper than this (degrees) is a wall
 NO_BLOCK = "AnySics couldn't find a block in the drawing, so draw each block as a closed box."
 
 
@@ -50,16 +51,25 @@ class Shape:
         x, y = point
         return self.left - margin <= x <= self.right + margin and self.top - margin <= y <= self.bottom + margin
 
+    def distance(self, point: Point) -> float:
+        """How far the point is from the shape's box: 0 inside it."""
+        x, y = point
+        return hypot(max(self.left - x, 0.0, x - self.right), max(self.top - y, 0.0, y - self.bottom))
+
 
 @dataclass
 class Line:
-    start: Point  # the left end
-    end: Point  # the right end
+    start: Point  # the left end; a wall's foot
+    end: Point  # the right end; a wall's top
 
     @property
     def angle(self) -> float:
         """How steep, in degrees, 0 to 90."""
         return degrees(atan2(abs(self.end[1] - self.start[1]), abs(self.end[0] - self.start[0])))
+
+    @property
+    def upright(self) -> bool:
+        return self.angle > UPRIGHT
 
     @property
     def rises_to(self) -> str:
@@ -72,8 +82,9 @@ class Line:
         return self.start[0] + t * (self.end[0] - self.start[0]), self.start[1] + t * (self.end[1] - self.start[1])
 
     def locate(self, point: Point) -> tuple[float, float, float]:
-        """Where `point` falls along the line (0 at the left end, 1 at the right), how far from it, and on which side
-        (negative above the line on the page, as a block resting on it)."""
+        """Where `point` falls along the line (0 at the left end, 1 at the right; 0 at a wall's foot, 1 at its top),
+        how far from it, and on which side (negative above the line on the page, as a block resting on it; for a wall,
+        negative on its left)."""
         dx, dy = self.end[0] - self.start[0], self.end[1] - self.start[1]
         length2 = dx * dx + dy * dy or 1.0
         t = ((point[0] - self.start[0]) * dx + (point[1] - self.start[1]) * dy) / length2
@@ -251,7 +262,10 @@ def classify(strokes: list) -> Reading:
             reading.arrows.append((start, tip))
         elif straight and shaft >= SHORTEST_SURFACE and not (block_at(start) and block_at(tip)):
             left, right = sorted((start, tip))
-            if Line(left, right).angle <= 80:
+            if Line(left, right).upright:
+                foot, top = sorted((start, tip), key=lambda point: -point[1])
+                reading.lines.append(Line(foot, top))
+            else:
                 reading.lines.append(Line(left, right))
         # Anything else (an arrowhead on its own, a rope between two blocks, writing) is left to the caption.
     return reading
@@ -318,16 +332,19 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     if not reading.blocks:
         return DrawnSketch(drawable=False, reason=NO_BLOCK, **empty)
 
-    # Surfaces, left to right; one that starts where the last one ends joins it.
+    # Surfaces, left to right; one that starts where the last one ends joins it (decided once the walls' sides are).
     lines = sorted(reading.lines, key=lambda line: line.start[0])
     surfaces: list[dict] = []
     for index, line in enumerate(lines):
-        angle = _snap(line.angle)
-        angle = 0.0 if angle < 5 else min(angle, 75.0)
-        joins = index > 0 and hypot(line.start[0] - lines[index - 1].end[0], line.start[1] - lines[index - 1].end[1]) < 2 * NEAR
-        surfaces.append(dict(id=f"s{index + 1}", line=line, angleDeg=angle, risesTo=line.rises_to if angle else "right", joins=joins, blocks=[]))
+        if line.upright:
+            angle = 90.0
+        else:
+            angle = _snap(line.angle)
+            angle = 0.0 if angle < 5 else min(angle, 75.0)
+        surfaces.append(dict(id=f"s{index + 1}", line=line, angleDeg=angle, risesTo=line.rises_to if angle else "right",
+                             wall=line.upright, side=None, blocks=[]))
     caption_angle = _first(NUMBER + r"\s*(?:degrees?|deg)\b", words)
-    slopes = [surface for surface in surfaces if surface["angleDeg"]]
+    slopes = [surface for surface in surfaces if surface["angleDeg"] and not surface["wall"]]
     middle = {surface["id"]: surface["line"].at(0.5) for surface in slopes}
     given = {}
     for where, kind, value in values:
@@ -349,21 +366,67 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     label_of = {id(shape): LABELS[i] for i, shape in enumerate(shapes)}
     on: dict[str, str] = {}
     on_block: dict[str, str] = {}
-    for shape in shapes:
-        label = label_of[id(shape)]
-        below = next((other for other in shapes if other is not shape and abs(shape.bottom - other.top) < NEAR
-                      and shape.left < other.right and other.left < shape.right and shape.centre[1] < other.centre[1]), None)
-        if below is not None:
-            on_block[label] = label_of[id(below)]
-            continue
-        best = None
+
+    def reach(shape: Shape) -> list[tuple[tuple[bool, float], dict, float, str | None]]:
+        """The surfaces a block is drawn on, nearest first, a level or slanted one before a wall: (key, surface, where
+        along it, and for a wall the side it stands on, right when the block is on its left)."""
+        out = []
         for surface in surfaces:
             t, distance, side = surface["line"].locate(shape.centre)
-            if -0.05 <= t <= 1.05 and side < 0 and distance <= 0.5 * shape.size + NEAR and (best is None or distance < best[0]):
-                best = (distance, surface, t)
-        if best is not None:
-            on[label] = best[1]["id"]
-            best[1]["blocks"].append((best[2], label))
+            if not (-0.05 <= t <= 1.05 and distance <= 0.5 * shape.size + NEAR):
+                continue
+            if surface["wall"]:
+                out.append(((True, distance), surface, t, "right" if side < 0 else "left"))
+            elif side < 0:
+                out.append(((False, distance), surface, t, None))
+        return sorted(out, key=lambda item: item[0])
+
+    def under(shape: Shape) -> Shape | None:
+        return next((other for other in shapes if other is not shape and abs(shape.bottom - other.top) < NEAR
+                     and shape.left < other.right and other.left < shape.right and shape.centre[1] < other.centre[1]), None)
+
+    def wall_of(shape: Shape) -> tuple[dict, str] | None:
+        return next(((surface, way) for _, surface, _, way in reach(shape) if surface["wall"]), None)
+
+    for shape in shapes:
+        label = label_of[id(shape)]
+        below = under(shape)
+        if below is not None:
+            # A box drawn on a box that rests against a wall, and against that wall too, rests on the wall above it.
+            mine, theirs = wall_of(shape), wall_of(below)
+            against = theirs is not None and reach(below)[0][1] is theirs[0]
+            if not (against and mine is not None and mine[0] is theirs[0] and mine[1] == theirs[1]):
+                on_block[label] = label_of[id(below)]
+                continue
+        for _, surface, t, way in reach(shape):
+            if surface["wall"]:
+                if surface["side"] not in (None, way):
+                    continue  # the wall's blocks are on its other side
+                surface["side"] = surface["risesTo"] = way
+            on[label] = surface["id"]
+            surface["blocks"].append((t, label))
+            break
+    for shape in shapes:
+        label = label_of[id(shape)]
+        if label in on or label in on_block:
+            continue
+        # A box pressed against a box that rests against a wall, on the side away from the wall, sits on it.
+        for other in shapes:
+            base = label_of[id(other)]
+            wall = next((s for s in surfaces if s["wall"] and s["id"] == on.get(base)), None)
+            if wall is None or base in on_block or not (shape.top < other.bottom and other.top < shape.bottom):
+                continue
+            gap = other.left - shape.right if wall["side"] == "right" else shape.left - other.right
+            if abs(gap) < NEAR:
+                on_block[label] = base
+                break
+    def run_ends(surface: dict) -> tuple[Point, Point]:
+        line = surface["line"]
+        return (line.end, line.start) if surface["wall"] and surface["risesTo"] == "left" else (line.start, line.end)
+
+    for index, surface in enumerate(surfaces):
+        start, previous = run_ends(surface)[0], run_ends(surfaces[index - 1])[1] if index else None
+        surface["joins"] = previous is not None and hypot(start[0] - previous[0], start[1] - previous[1]) < 2 * NEAR
     for base in set(on_block.values()):
         if base in on_block:  # three blocks stacked: the top one comes off
             top = next(label for label, under in on_block.items() if under == base)
@@ -455,8 +518,13 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     for where, kind, value in values:
         if kind == "force" and reading.arrows:
             arrow_force[_nearest(where, {i: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for i, (a, b) in enumerate(reading.arrows)})] = value
+    def owner_at(point: Point) -> str | None:
+        """The block nearest the point, of those it is near (two blocks drawn close together are both near it)."""
+        close = [(shape_of[label].distance(point), label) for label in labels if shape_of[label].near(point)]
+        return min(close)[1] if close else None
+
     for number, (tail, tip) in enumerate(reading.arrows):
-        owner = next((label for label in labels if shape_of[label].near(tail)), None) or next((label for label in labels if shape_of[label].near(tip)), None)
+        owner = owner_at(tail) or owner_at(tip)
         if owner is None:
             continue
         angle = _snap(degrees(atan2(-(tip[1] - tail[1]), tip[0] - tail[0])) % 360) % 360
@@ -487,8 +555,11 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
             surface = next(s for s in surfaces if s["id"] == on[owner])
             t, _, _ = surface["line"].locate(other)
             left_end = t < surface["line"].locate(shape_of[owner].centre)[0]
-            anchor = ("left" if left_end else "right") if not surface["angleDeg"] else (
-                "top" if (surface["risesTo"] == "left") == left_end else "bottom")
+            if surface["wall"]:
+                anchor = "bottom" if left_end else "top"  # a wall's line runs from its foot up
+            else:
+                anchor = ("left" if left_end else "right") if not surface["angleDeg"] else (
+                    "top" if (surface["risesTo"] == "left") == left_end else "bottom")
         else:
             anchor = "ceiling"
         springs.append(SketchSpring(id="k1", block=owner, kNPerM=k, anchor=anchor, restM=None, stretchM=0.0))
@@ -502,7 +573,8 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
         surface["order"] = order
         for first, second in zip(order, order[1:]):
             a, b = shape_of[first], shape_of[second]
-            if b.left - a.right < NEAR and not any(set(rope.blocks) == {first, second} for rope in ropes):
+            gap = a.top - b.bottom if surface["wall"] else b.left - a.right  # on a wall, from the foot up
+            if gap < NEAR and not any(set(rope.blocks) == {first, second} for rope in ropes):
                 touching.append(SketchTouch(blocks=[first, second]))
     for label in in_air:
         if label not in tied and not any(spring.block == label for spring in springs):

@@ -313,7 +313,7 @@ test("sketch a situation freehand on the board, label its values, and get the bo
 
   await page.getByRole("button", { name: "Sketch", exact: true }).click();
   const bar = page.getByRole("dialog", { name: "Sketch" });
-  await expect(bar.getByRole("status")).toContainText("a line is a surface, a box a block");
+  await expect(bar.getByRole("status")).toContainText("a line is a surface (an upright one a wall), a box a block");
   // The board itself is the page.
   const area = await page.getByRole("img", { name: "Drawing area" }).boundingBox();
   if (!area) throw new Error("no drawing area");

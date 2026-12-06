@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Analysis, StudentForce } from "../analyze/api";
-import { PX_PER_METRE, baseOf, supportSurface } from "../scene/geometry";
+import { PX_PER_METRE, baseOf, isWall, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
 /** A vector in the physical frame: x to the right, y up (the frame of every force angle). */
@@ -59,7 +59,7 @@ export function planPlay(scene: Scene, forces: StudentForce[], reference: Analys
     const mine = body.mass > 0 ? { x: net.x / body.mass, y: net.y / body.mass } : { x: 0, y: 0 };
     // A block on another rests on that block's top face, which runs along the surface under it.
     const rest = supportSurface(scene, body), base = baseOf(scene, body);
-    const surface = rest && { normal: polar(1, rest.angleDeg + 90), word: base ? `block ${base.label}` : rest.angleDeg !== 0 ? "the slope" : "the floor" };
+    const surface = rest && { normal: polar(1, rest.angleDeg + 90), word: base ? `block ${base.label}` : isWall(rest) ? "the wall" : rest.angleDeg !== 0 ? "the slope" : "the floor" };
     return { bodyId: body.id, label: body.label, mine, real, net, ...(surface ? { surface } : {}) };
   });
   const fastest = Math.max(0, ...bodies.flatMap(({ mine, real }) => [length(mine), length(real)]));

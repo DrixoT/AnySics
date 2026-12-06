@@ -168,3 +168,10 @@ def test_a_slope_falling_to_the_right_is_valid():
     data = clean_scene()
     data["surfaces"][0]["angleDeg"] = -40
     assert validate_scene(Scene.model_validate(data)) == []
+
+
+@pytest.mark.parametrize(("angle", "allowed"), [(75, True), (-75, True), (90, True), (-90, True), (80, False), (89.9, False), (120, False)])
+def test_a_surface_is_a_slope_up_to_75_degrees_or_an_upright_wall(angle, allowed) -> None:
+    scene = clean_scene()
+    scene["surfaces"][0]["angleDeg"] = angle
+    assert (not any(issue.code == "angle_range" for issue in validate_scene(Scene.model_validate(scene)))) == allowed

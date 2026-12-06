@@ -1,7 +1,7 @@
 """Describe without the AI: what the backend reads from a description in stub mode.
 
 It knows a handful of textbook situations by their words (an incline, a table, a pulley with a hanging mass, two
-masses over a pulley, a stack, a spring, a push, a free fall) and takes the numbers in the order they appear. Anything
+masses over a pulley, a stack, a spring, a push, a free fall, a block pushed against a wall) and takes the numbers in the order they appear. Anything
 else gets an honest answer: start the backend with the AI to describe it. It exists so that the describe box can be
 tried and tested without a key, as Analyze can in stub mode.
 """
@@ -68,8 +68,9 @@ def read(text: str, current: Scene | None = None) -> Sketch:
     tied = any(word in words for word in ("rope", "string", "cord", "tied", "connected"))
     pushed = force is not None and any(word in words for word in ("push", "pull", "force", "applied"))
     falling = any(word in words for word in ("free fall", "dropped", "falls", "falling"))
+    wall = re.search(r"\bwalls?\b", words) is not None
 
-    if not masses and not (incline or table or pulley or spring or falling):
+    if not masses and not (incline or table or pulley or spring or falling or wall):
         return Sketch(startsFrom="nothing", drawable=False, reason=UNREAD, g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[],
                       touching=[], pushes=[], springs=[], notes=[])
     if not masses:
@@ -78,6 +79,23 @@ def read(text: str, current: Scene | None = None) -> Sketch:
     masses = masses[:4]
     sketch = dict(startsFrom="nothing", drawable=True, reason=None, g=g, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[],
                   pushes=[], springs=[], notes=notes)
+
+    if wall and not (incline or pulley or spring):
+        # A block held against a wall by a push, and a second block pressed against the first one from outside.
+        friction = (mu_s or 0.0, mu_k or 0.0)
+        if mu_s is None and "frictionless" not in words and "smooth" not in words:
+            notes.append(SketchNote(kind="assumed", about="s1", text="No friction is given, so the wall is frictionless."))
+        blocks = [_block("A", masses[0], on="s1")]
+        if len(masses) > 1:
+            blocks.append(_block("B", masses[1], on_block="A", mu=(0.4, 0.3)))
+            notes.append(SketchNote(kind="assumed", about="B", text="B is pressed against A, and μs is 0.40 and μk 0.30 between them."))
+        sketch["surfaces"] = [SketchSurface(id="s1", angleDeg=90, risesTo="right", muS=max(friction), muK=friction[1], blocks=["A"], joinsPrevious=False)]
+        sketch["blocks"] = blocks
+        if force is not None:
+            tilt = angle if angle is not None and angle < 90 else 0.0
+            direction = 360 - tilt if tilt and ("below" in words or "downward" in words) else tilt
+            sketch["pushes"] = [SketchPush(id="f1", block=blocks[-1].label, magnitudeN=force, angleDeg=direction % 360)]
+        return Sketch(**sketch)
 
     if incline or table:
         slope = 0.0

@@ -203,3 +203,26 @@ def test_typed_labels_go_to_the_nearest_element_and_win_over_the_caption():
     assert [b.massKg for b in sketch.blocks] == [5, 1]
     assert (sketch.surfaces[0].angleDeg, sketch.surfaces[0].muK) == (30, 0.1)
     assert not any(note.kind == "assumed" for note in sketch.notes)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_an_upright_line_is_a_wall_and_a_box_drawn_against_it_rests_on_it(side):
+    # The wall drawn from its top down; the block against it, pushed into it from the other side.
+    strokes = [line((400, 120), (400, 480)), box(400 + side * 26, 300), arrow((400 + side * 130, 300), (400 + side * 52, 300))]
+    sketch, scene = scene_of(strokes, "2 kg, 50 N, mu = 0.5")
+    assert [(s.angleDeg, s.risesTo, s.blocks) for s in sketch.surfaces] == [(90, "right" if side < 0 else "left", ["A"])]
+    assert [(p.block, p.angleDeg) for p in sketch.pushes] == [("A", 0 if side < 0 else 180)]
+    assert solve(scene).regime == "static"
+
+
+def test_boxes_against_a_wall_one_above_the_other_touch_and_one_beside_another_sits_on_it():
+    strokes = [line((400, 500), (400, 100)), box(374, 330), box(374, 279), arrow((300, 330), (348, 330))]
+    sketch, scene = scene_of(strokes, "2 kg, 1 kg, 60 N, mu = 0.6")
+    assert sketch.surfaces[0].blocks == ["B", "A"]  # from the foot up: A is drawn higher, so it is labelled first
+    assert [t.blocks for t in sketch.touching] == [["B", "A"]]
+    assert sketch.pushes[0].block == "B"  # the arrow ends at the lower box, though it comes near the upper one
+    assert solve(scene).regime == "static"
+    strokes = [line((400, 500), (400, 100)), box(374, 300), box(323, 300), arrow((230, 300), (297, 300))]
+    sketch, scene = scene_of(strokes, "1 kg, 2 kg, 80 N, mu = 0.6")
+    assert [(b.label, b.on, b.onBlock) for b in sketch.blocks] == [("A", None, "B"), ("B", "s1", None)]
+    assert solve(scene).regime == "static"

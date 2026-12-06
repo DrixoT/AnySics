@@ -1,4 +1,4 @@
-import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal } from "../scene/geometry";
+import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, isWall, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal } from "../scene/geometry";
 import type { Body, Scene, Spring, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
@@ -93,6 +93,8 @@ export function bodyBox(scene: Scene, body: Body): LabelRect {
 /** Axis-aligned box around a surface as drawn: the slope, its base and the hatching 10 units under the base. */
 export function surfaceBox(surface: Surface): LabelRect {
   const end = surfaceEnd(surface), left = Math.min(surface.x, end.x) - 9, top = Math.min(surface.y, end.y);
+  // A wall's hatching is beside it, on either side.
+  if (isWall(surface)) return { x: surface.x - 10, y: top, width: 20, height: Math.abs(end.y - surface.y) };
   return { x: left, y: top, width: Math.max(surface.x, end.x) - left, height: Math.max(surface.y, end.y) + 10 - top };
 }
 
@@ -209,6 +211,12 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   const segments: Segment[] = [], rects: LabelRect[] = [...overlay];
   for (const surface of scene.surfaces) {
     const end = surfaceEnd(surface), base = surface.angleDeg > 0 ? { x: end.x, y: surface.y } : end;
+    if (isWall(surface)) {
+      // A wall: its line, and its hatching 10 units out on the side away from its blocks; no wedge and no θ.
+      const toward = surfaceNormal(surface);
+      segments.push(segment(surface, end), segment({ x: surface.x - toward.x * 10, y: surface.y - toward.y * 10 }, { x: end.x - toward.x * 10, y: end.y - toward.y * 10 }));
+      continue;
+    }
     segments.push(segment(surface, end), segment(surface, base), segment({ x: surface.x - 9, y: surface.y + 10 }, { x: base.x - 9, y: base.y + 10 }));
     if (surface.angleDeg > 0) { segments.push(segment(end, base)); rects.push({ x: surface.x + 36, y: surface.y - 30, width: 80, height: 30 }); }
   }
@@ -269,7 +277,9 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   };
   const placeForce = (anchor: Point, text: string, along: Point, across: Point, arrow: { length: number; body: Body }) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
-    const ring = (gaps: number[], maxDistance: number) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => gaps.map((gap) => {
+    // Nearest first: both sides of the arrow at one gap before either side further out, so a label never jumps over a
+    // neighbouring arrow (a push into a wall beside the wall's normal force) when the other side of its own arrow is free.
+    const ring = (gaps: number[], maxDistance: number) => gaps.flatMap((gap) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].map((direction) => {
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);

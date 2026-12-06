@@ -7,7 +7,7 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import cos, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, friction_pair, is_wall
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
 
@@ -31,6 +31,8 @@ def _way(surface: Surface, direction: int) -> str:
     angle = float(surface.angleDeg)
     if angle == 0:
         return "to the right" if direction > 0 else "to the left"
+    if is_wall(surface):
+        return "up the wall" if direction * angle > 0 else "down the wall"
     return "up the slope" if direction * angle > 0 else "down the slope"
 
 
@@ -86,8 +88,23 @@ def _spring_relations(scene: Scene) -> list[str]:
 
 
 def _relations(scene: Scene) -> list[str]:
-    """Plain statements of how the ropes, touching or stacked blocks and any spring act on the blocks."""
-    return [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
+    """Plain statements of how the walls, ropes, touching or stacked blocks and any spring act on the blocks."""
+    return _wall_relations(scene) + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _contact_relations(scene) \
+        + _spring_relations(scene) + _air_relations(scene)
+
+
+def _wall_relations(scene: Scene) -> list[str]:
+    lines = []
+    for surface in scene.surfaces:
+        if not is_wall(surface):
+            continue
+        # At 90 degrees the blocks rest against the wall's left side, at -90 against its right side.
+        side, away = ("right", "left") if float(surface.angleDeg) > 0 else ("left", "right")
+        for body in scene.bodies:
+            if body.surfaceId == surface.id:
+                lines.append(f"{surface.id} is an upright wall to the {side} of {body.id}: it can only push {body.id} to the {away}, "
+                             f"and only a push toward the wall presses {body.id} against it; {body.id} can slide up or down along it.")
+    return lines
 
 
 def _contact_relations(scene: Scene) -> list[str]:
@@ -102,10 +119,17 @@ def _contact_relations(scene: Scene) -> list[str]:
             if abs(abs(float(first.s) - float(second.s)) * float(surface.length) - BODY_SIZE) <= CONTACT_TOLERANCE:
                 ahead, behind = (second, first) if float(second.s) > float(first.s) else (first, second)
                 lines.append(f"{behind.id} and {ahead.id} touch on {surface.id}, {ahead.id} {_way(surface, 1)} from {behind.id}: each can push the other but not pull it.")
+    bodies = {b.id: b for b in scene.bodies}
     for body in scene.bodies:
         if body.onBodyId is not None:
             mu_s, mu_k = friction_pair(body)
-            lines.append(f"{body.id} sits on top of {body.onBodyId}; between them muS is {mu_s} and muK is {mu_k}.")
+            base = bodies.get(body.onBodyId)
+            wall = surfaces.get(base.surfaceId) if base is not None and base.surfaceId else None
+            if wall is not None and is_wall(wall):
+                lines.append(f"{body.id} rests against {body.onBodyId} on the side away from the wall {wall.id}, so only a push "
+                             f"toward the wall presses them together; between them muS is {mu_s} and muK is {mu_k}.")
+            else:
+                lines.append(f"{body.id} sits on top of {body.onBodyId}; between them muS is {mu_s} and muK is {mu_k}.")
     return lines
 
 

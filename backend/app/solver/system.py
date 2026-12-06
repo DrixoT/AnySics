@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from itertools import product
 from math import atan2, cos, degrees, hypot, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Analysis, Body, Force, Motion, Scene, Spring, Surface, friction_pair, is_wall
 
 UNITS_PER_METRE = 40
 EPSILON = 1e-9
@@ -33,6 +33,16 @@ def _round(value: float) -> float:
 def _angle(value: float) -> float:
     rounded = _round(value % 360)
     return 0.0 if rounded >= 360 else rounded
+
+
+def _axes(theta: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """A track's unit vector and its support's normal (y up) for a surface at `theta` degrees. A wall's are exact, so
+    that nothing but a push presses a block against it."""
+    if abs(theta) == 90:
+        up = 1.0 if theta > 0 else -1.0
+        return (0.0, up), (-up, 0.0)
+    rad = radians(theta)
+    return (cos(rad), sin(rad)), (-sin(rad), cos(rad))
 
 
 @dataclass
@@ -223,12 +233,12 @@ class System:
             if body.surfaceId is not None:
                 surface = surfaces[body.surfaceId]
                 theta = float(surface.angleDeg)
-                member = Member(body, "surface", (cos(radians(theta)), sin(radians(theta))), (-sin(radians(theta)), cos(radians(theta))), theta, surface=surface)
+                member = Member(body, "surface", *_axes(theta), theta, surface=surface)
             elif body.onBodyId is not None:
                 base = bodies[body.onBodyId]
                 surface = surfaces[base.surfaceId]
                 theta = float(surface.angleDeg)
-                member = Member(body, "stacked", (cos(radians(theta)), sin(radians(theta))), (-sin(radians(theta)), cos(radians(theta))), theta, surface=surface, base=base)
+                member = Member(body, "stacked", *_axes(theta), theta, surface=surface, base=base)
             else:
                 member = Member(body, "air", (0.0, 1.0), None, 90.0)
             mass = float(body.mass)
@@ -252,9 +262,16 @@ class System:
                 across += float(force.magnitude) * (cos(radians(float(force.angleDeg))) * member.n[0] + sin(radians(float(force.angleDeg))) * member.n[1])
             loaded = next((m for m in self.members.values() if m.base is not None and m.base.id == body.id), None)
             normal = -across + (loaded.normal if loaded is not None else 0.0)
-            if normal <= EPSILON:
-                self.failure = ("The push lifts the top block off the block under it, so make it smaller or aim it lower." if member.kind == "stacked"
-                                else "The push lifts the block off the surface, so make it smaller or aim it lower.")
+            wall = is_wall(member.surface)
+            if wall and abs(normal) <= EPSILON:
+                normal = 0.0  # nothing presses the block against the wall, so it slides down it with no friction
+            elif normal <= EPSILON:
+                if wall:
+                    self.failure = ("The push pulls the top block off the block under it, so aim it at the wall." if member.kind == "stacked"
+                                    else "The push pulls the block off the wall, so aim it at the wall.")
+                else:
+                    self.failure = ("The push lifts the top block off the block under it, so make it smaller or aim it lower." if member.kind == "stacked"
+                                    else "The push lifts the block off the surface, so make it smaller or aim it lower.")
                 return
             member.normal = normal
 
@@ -471,6 +488,8 @@ def _way(member: Member, sign: float) -> str:
     if abs(member.theta) < 1e-9:
         return "to the right" if sign > 0 else "to the left"
     rising = member.e[1] * sign > 0
+    if abs(member.theta) == 90:
+        return "up the wall" if rising else "down the wall"
     return "up the slope" if rising else "down the slope"
 
 
@@ -594,6 +613,9 @@ def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dic
     if len(members) == 1:
         member = next(iter(members.values()))
         weight = float(member.body.mass) * system.g
+        if member.kind == "surface" and is_wall(member.surface) and member.normal == 0 and member.spring is None and moving:
+            a = moving[member.body.id]
+            return f"Nothing presses the block against the wall, so there is no friction and it moves {_way(member, a)} at {abs(a):.2f} m/s²."
         if member.kind == "air":
             if member.spring is not None:
                 pull = member.spring_force

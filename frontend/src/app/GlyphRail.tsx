@@ -8,7 +8,7 @@ import { beginGesture, useHistory } from "../scene/history";
 /** Each tool's name, shown under its glyph, and how to use it, shown on hover and focus. */
 export const tools = [
   { value: "block", label: "Block", how: "Drag onto a surface, or into the air to hang it from a rope", Glyph: BlockGlyph },
-  { value: "surface", label: "Surface", how: "Drag onto the canvas, then drag its end to tilt it", Glyph: SurfaceGlyph },
+  { value: "surface", label: "Surface", how: "Drag onto the canvas, then drag its end to tilt it, or straight up to make a wall", Glyph: SurfaceGlyph },
   { value: "pulley", label: "Pulley", how: "Drag to the end of a surface", Glyph: PulleyGlyph },
   { value: "rope", label: "Rope", how: "Click a block, the pulley, then the other block", Glyph: RopeGlyph },
   { value: "spring", label: "Spring", how: "Click a block that rests on a surface", Glyph: SpringGlyph },

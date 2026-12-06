@@ -152,7 +152,7 @@ MESSAGES = {
     "pulley_one_rope": "A pulley carries one rope only.",
     "rope_needs_pulley": "Run a rope between blocks on different surfaces over a pulley.",
     "rope_same_surface": "Tie two blocks on one surface straight to each other, without a pulley.",
-    "angle_range": "Keep the slope between -75° and 75°.",
+    "angle_range": "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
     "mass_positive": "Give every block a mass above zero.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",
@@ -171,6 +171,11 @@ MESSAGES = {
 
 def _issue(code: str, element_id: str | None = None) -> ValidationIssue:
     return ValidationIssue(code=code, message=MESSAGES[code], elementId=element_id)
+
+
+def is_wall(surface: Surface) -> bool:
+    """A surface stood upright: at 90° its blocks rest against its left side, at -90° against its right side."""
+    return abs(float(surface.angleDeg)) == 90
 
 
 def friction_pair(item: Surface | Body) -> tuple[float, float]:
@@ -194,7 +199,7 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
     pulleys = {pulley.id: pulley for pulley in scene.pulleys}
 
     for surface in scene.surfaces:
-        if not -75 <= surface.angleDeg <= 75:
+        if not -75 <= surface.angleDeg <= 75 and not is_wall(surface):
             issues.append(_issue("angle_range", surface.id))
         if not 0 <= surface.muK <= surface.muS <= 1.5:
             issues.append(_issue("friction_order", surface.id))

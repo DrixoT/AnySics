@@ -47,12 +47,18 @@ DESCRIBE_SYSTEM = (
     "(on and onBlock null): hanging from a rope over a pulley, hanging from a spring on the ceiling, or falling freely. "
     "muS and muK are null unless the block sits on another block.\n"
     "- surfaces: s1, s2, s3 from left to right. angleDeg is how steep it is (0 for a table, floor or ground; at most "
-    "75). risesTo is the side of its high end; draw an incline rising to the right unless the text says otherwise. "
+    "75 for an incline; 90 for an upright wall). risesTo is the side of its high end; draw an incline rising to the "
+    "right unless the text says otherwise. "
     "muS and muK are the static and kinetic friction coefficients with the blocks on it. blocks lists the labels of the "
     "blocks resting on it from its left end to its right end. joinsPrevious true makes it start where the previous "
     "surface ends: the two slopes of a double incline meeting at the top, or a table whose edge leads down a slope.\n"
+    "- A wall (angleDeg 90) is a vertical surface that blocks are pressed against: risesTo right when the wall stands "
+    "to the right of its blocks, left when it stands to their left (to the right unless the text says otherwise), and "
+    "blocks lists its blocks from the bottom up. Only a push toward the wall presses a block against it, so a block "
+    "with no such push slides down the wall without friction. A block pressed against a block that is pressed against "
+    "the wall sits on it (onBlock), on the side away from the wall.\n"
     "- pulleys: at most three, massless and frictionless. One mounted at an end of a surface has surface (its id) and "
-    "end: left, right, top or bottom (top and bottom are the high and low ends of an incline). A pulley whose two "
+    "end: left, right, top or bottom (top and bottom are the high and low ends of an incline or a wall). A pulley whose two "
     "blocks both hang from it hangs from the ceiling: surface and end null.\n"
     "- ropes: at most three, massless and never stretching. blocks names the two blocks it joins; pulley is the pulley "
     "it runs over, or null for a rope tied straight between two blocks on the same surface. Each pulley carries one "
@@ -65,7 +71,9 @@ DESCRIBE_SYSTEM = (
     "- pushes: at most one per block, ids f1, f2. magnitudeN in N, and angleDeg its direction in degrees "
     "counter-clockwise from the right: 0 is right, 90 up, 180 left, 270 down. On an incline of angle a rising to the "
     "right, up the slope is a and down the slope is 180 plus a; on one rising to the left, up the slope is 180 minus a "
-    "and down the slope is 360 minus a. A push on a block in the air is straight up or down.\n"
+    "and down the slope is 360 minus a. A push that presses a block against a wall points at the wall: 0 for a wall on "
+    "the block's right, 180 for one on its left, or tilted up or down from that. A push on a block in the air is "
+    "straight up or down.\n"
     "- springs: at most one, id k1, only with a single block and no rope. A block on a surface tied to a post at an end "
     "of that surface (anchor left, right, top or bottom), or a block in the air hanging from a hook on the ceiling "
     "(anchor ceiling). kNPerM is the stiffness, restM the natural length in m (null when the text does not give it), "
@@ -117,7 +125,14 @@ DESCRIBE_SYSTEM = (
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
     '"on":null,"onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],'
-    '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}'
+    '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}\n'
+    "Example. Text: \"A horizontal 40 N push holds a 2 kg book against a vertical wall. The coefficients of friction "
+    "are 0.5 and 0.4.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":90,'
+    '"risesTo":"right","muS":0.5,"muK":0.4,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":2,'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null}],"pulleys":[],"ropes":[],"touching":[],"pushes":[{"id":"f1",'
+    '"block":"A","magnitudeN":40,"angleDeg":0}],"springs":[],"notes":[{"kind":"assumed","about":"A",'
+    '"text":"The book is block A."}]}'
     "\n\n"
     "Drawings. Sometimes the message comes with an image: the student's freehand drawing of the situation on a white "
     "page, and text (which may be empty) adds to it. The message then also holds imageSize, the image's [width, height] "
@@ -125,7 +140,9 @@ DESCRIBE_SYSTEM = (
     "the image in pixels (x to the right and y down from the top left corner), cut down to the points that shape it. "
     "Read the drawing as a textbook diagram. A long straight line is a "
     "surface: a level one is a table or floor, a slanted one an incline, whose angle is how steep the line is on the "
-    "page and whose risesTo is the side of its high end. Two slanted lines meeting at a peak are a double incline. A "
+    "page and whose risesTo is the side of its high end, and an upright one a wall, often hatched on its far side, "
+    "whose risesTo is right when its blocks are drawn on its left. Two slanted lines meeting at a peak are a double "
+    "incline. A box drawn against a wall rests on that wall. A "
     "square or rectangle is a block; label the blocks A, B, C, D from left to right (higher first when one is above "
     "another), unless the drawing writes its own names. A block drawn on a line rests on that surface, a block drawn on "
     "top of a block sits on it, and a block drawn below a pulley hangs from it. A small circle at the end of a line, or "
@@ -148,7 +165,8 @@ DESCRIBE_SYSTEM = (
     "block in the drawing, so draw one as a box.\"\n\n"
     "With a drawing, the answer also holds drawn: where on the image each surface, block and pulley of your sketch is "
     "drawn, so that AnySics builds the board where the student drew it. One entry per element: of is its id or label "
-    "(s1, A, p1), and points are in image pixels, x and y as in the strokes: a surface's two ends, left end first; the "
+    "(s1, A, p1), and points are in image pixels, x and y as in the strokes: a surface's two ends, left end first (a "
+    "wall's foot first); the "
     "middle of a block's box; the middle of a pulley's circle. Take them from the strokes: the first and last points "
     "of the stroke that draws a line, the middle of the points of the stroke that draws a box or a circle. An element "
     "you added that is not drawn has no entry."

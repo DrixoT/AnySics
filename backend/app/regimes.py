@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, StrictStr
 
-from app.schemas import Body, Number, Scene, validate_scene
+from app.schemas import Body, Number, Scene, is_wall, validate_scene
 from app.solver import is_classic, solve
 
 RegimeField = Literal["mass", "angleDeg", "muS", "magnitude", "k"]
@@ -77,6 +77,8 @@ def _way(scene: Scene, body: Body, direction_deg: float, slope: bool) -> str:
     # Up the slope is the way that climbs, whichever way the surface leans.
     along = cos(radians(direction_deg - float(surface.angleDeg)))
     rises = along * (1 if float(surface.angleDeg) >= 0 else -1) > 0
+    if is_wall(surface):
+        return "up the wall" if rises else "down the wall"
     return "up the slope" if rises else "down the slope"
 
 

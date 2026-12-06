@@ -12,7 +12,7 @@ const messages = {
   pulley_one_rope: "A pulley carries one rope only.",
   rope_needs_pulley: "Run a rope between blocks on different surfaces over a pulley.",
   rope_same_surface: "Tie two blocks on one surface straight to each other, without a pulley.",
-  angle_range: "Keep the slope between -75° and 75°.",
+  angle_range: "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
   mass_positive: "Give every block a mass above zero.",
   friction_order: "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
   unknown_surface: "Place the block on a surface.",
@@ -56,7 +56,7 @@ export function validate(scene: Scene): ValidationIssue[] {
   const pulleys = new Map(scene.pulleys.map((pulley) => [pulley.id, pulley]));
 
   for (const surface of scene.surfaces) {
-    if (surface.angleDeg < -75 || surface.angleDeg > 75) issues.push(issue("angle_range", surface.id));
+    if ((surface.angleDeg < -75 || surface.angleDeg > 75) && Math.abs(surface.angleDeg) !== 90) issues.push(issue("angle_range", surface.id));
     if (!(0 <= surface.muK && surface.muK <= surface.muS && surface.muS <= 1.5)) issues.push(issue("friction_order", surface.id));
   }
 

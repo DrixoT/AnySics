@@ -238,6 +238,14 @@ def test_stub_mode_reads_a_simple_description_and_logs_it(client):
     assert event.kind == "describe" and event.payload["text"].startswith("A 5 kg block") and event.payload["drawable"]
 
 
+def test_stub_mode_reads_a_block_held_against_a_wall(client):
+    body = client.post("/api/describe", json={"text": "A 2 kg book is pressed against a wall by a horizontal 40 N force, with μs = 0.6 and μk = 0.4."}).json()
+    scene = Scene.model_validate(body["scene"])
+    assert body["drawable"] and validate_scene(scene) == []
+    assert scene.surfaces[0].angleDeg == 90 and scene.appliedForces[0].angleDeg == 0
+    assert solve(scene).regime == "static"
+
+
 def test_stub_mode_says_plainly_what_it_cannot_read(client):
     body = client.post("/api/describe", json={"text": "Explain Newton's third law."}).json()
     assert body == {"drawable": False, "reason": body["reason"], "scene": None, "notes": [], "startsFrom": "nothing"}

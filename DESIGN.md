@@ -113,7 +113,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Tool rail:** 72px wide, Panel fill, flush to the left edge, six 56px
   by 60px buttons stacked, each a glyph over its name in Geist 11px; the
   tooltip says how to use the tool: block (filled square), surface (horizontal bar
-  with hatching; dragging its end handle tilts it into an incline), pulley
+  with hatching; dragging its end handle tilts it into an incline, or near
+  straight up or down stands it up as a wall), pulley
   (wheel with axle), rope (curve with two end dots), applied force (arrow
   with a small hand at its tail). The glyphs are the same vector shapes the
   canvas draws. The rail exists only in Build: in Exercise and Analyze it
@@ -164,8 +165,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   760px wide, 16px from the top, 8px radius): a Pen / Text tool toggle
   (Cobalt when on), undo and clear glyphs, an optional one-line caption on
   Paper, a 44px Cobalt send button (arrow) and a close glyph; under them
-  one Muted line saying how a drawing is read (a line is a surface, a box
-  a block, a circle a pulley, an arrow from a block a push, a zigzag a
+  one Muted line saying how a drawing is read (a line is a surface, an
+  upright one a wall, a box a block, a circle a pulley, an arrow from a block a push, a zigzag a
   spring, Text writes values). Text puts a small field where the board is
   clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
   last stroke or value (not the board's last edit), Escape closes; the
@@ -257,7 +258,12 @@ AI glow. Shadows are tinted from Ink at low alpha.
   light Panel fill. The mass value sits inside in mono: `2.0 kg`.
 - Surfaces: 3px Ink line with short 45° hatching underneath, the
   textbook ground symbol. Inclines are a filled right triangle with the
-  same hatching on the base and a θ arc at the base corner.
+  same hatching on the base and a θ arc at the base corner. A wall (a
+  surface stood upright at 90° or -90°) is the same line standing, hatched
+  on the side away from its blocks, with no wedge, θ arc or θ chip; the
+  blocks against it are drawn upright, a push into it is drawn as a push
+  onto the block, and a pulley on top of it has the larger wheel so the
+  block hanging from it clears the wall.
 - Pulley: circle with axle dot and a short bracket to its mount.
 - Rope: 2px Muted Ink line, straight segments over the pulley.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol

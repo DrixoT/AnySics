@@ -53,6 +53,12 @@ const cases: [string, Scene, (scene: Scene) => void][] = [
 ];
 
 describe("scene validation", () => {
+  it("takes a surface up to 75° either way, or stood upright as a wall at 90° either way", () => {
+    for (const [angleDeg, ok] of [[75, true], [-75, true], [90, true], [-90, true], [80, false], [-89, false], [120, false]] as const) {
+      const scene = structuredClone(presets[0]); scene.surfaces[0].angleDeg = angleDeg;
+      expect(validate(scene).some((item) => item.code === "angle_range")).toBe(!ok);
+    }
+  });
   it("loads every preset and validates each", () => {
     expect(presets.length).toBeGreaterThanOrEqual(16);
     for (const scene of presets) expect(validate(scene)).toEqual([]);

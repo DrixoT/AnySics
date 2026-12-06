@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "./presets";
-import { constrainBodyDrag, snapTarget, ropeDrawingPath, bodyPose, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceNormal, BODY_SIZE } from "./geometry";
-import type { Surface } from "./types";
+import { constrainBodyDrag, snapTarget, ropeDrawingPath, bodyPose, elementBounds, forceAnchor, isWall, nearestSurface, pointOnSurface, pulleyRadius, ropePath, sceneBounds, surfaceNormal, BODY_SIZE } from "./geometry";
+import type { Scene, Surface } from "./types";
 
 describe("scene geometry", () => {
   it("projects positions at both ends and the midpoint of a flat surface", () => {
@@ -100,5 +100,40 @@ describe("build drag geometry", () => {
       }
       expect(ropePath(scene, rope)).toEqual(shared);
     }
+  });
+});
+
+describe("walls", () => {
+  const wall = (angleDeg: number, pushDeg: number): Scene => ({
+    version: 2, g: 9.8, pulleys: [], ropes: [], springs: [],
+    surfaces: [{ id: "s1", x: 400, y: angleDeg > 0 ? 480 : 160, length: 320, angleDeg, muS: .5, muK: .4 }],
+    bodies: [{ id: "b1", label: "A", mass: 2, surfaceId: "s1", s: .5, x: 0, y: 0 }],
+    appliedForces: [{ id: "f1", bodyId: "b1", magnitude: 45, angleDeg: pushDeg }],
+  });
+  it("stands a block upright against the side of the wall its angle gives", () => {
+    for (const [angle, side] of [[90, -1], [-90, 1]] as const) {
+      const scene = wall(angle, angle > 0 ? 0 : 180), pose = bodyPose(scene, scene.bodies[0]);
+      expect(isWall(scene.surfaces[0])).toBe(true);
+      expect(pose.rotationDeg).toBe(0);
+      expect(pose.x - 400).toBeCloseTo(side * BODY_SIZE / 2);
+      expect(pose.y).toBeCloseTo(320);
+    }
+  });
+  it("draws a push into the wall as a push onto the block, clear of the wall", () => {
+    for (const angle of [90, -90]) {
+      const scene = wall(angle, angle > 0 ? 0 : 180), { start, end, pushed } = forceAnchor(scene, scene.bodies[0], scene.appliedForces[0].angleDeg, 60);
+      expect(pushed).toBe(true);
+      const side = angle > 0 ? -1 : 1;  // every point of the arrow stays on the block's side of the wall
+      expect(Math.sign(start.x - 400)).toBe(side); expect(Math.sign(end.x - 400)).toBe(side);
+    }
+    const away = wall(90, 180);
+    expect(forceAnchor(away, away.bodies[0], 180, 60).pushed).toBe(false);
+  });
+  it("gives a pulley on top of a wall the big wheel and bounds the wall whichever way it runs", () => {
+    const scene = { ...wall(90, 0), pulleys: [{ id: "p1", x: 400, y: 160 }] };
+    expect(pulleyRadius(scene, scene.pulleys[0])).toBe(32);
+    const bounds = elementBounds(wall(-90, 180), "s1")!;
+    expect(bounds.minY).toBeLessThan(bounds.maxY);
+    expect([bounds.minY, bounds.maxY - 12]).toEqual([160, 480]);
   });
 });

@@ -1,4 +1,4 @@
-from app.schemas import Analysis, Finding, Scene
+from app.schemas import Analysis, Finding, Scene, is_wall
 
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
@@ -53,15 +53,16 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         agent = _agent(force.exertedBy, scene) if force else "the object"
         return {"question": f"Which object exerts the {name} ({sym})?", "explanation": f"The {name} is exerted by the {agent}."}
     value = finding.expectedMagnitude or 0
-    inclined = finding.forceType == "normal" and any(
-        body.id == finding.bodyId and body.surfaceId is not None and
-        next((surface.angleDeg != 0 for surface in scene.surfaces if surface.id == body.surfaceId), False)
-        for body in scene.bodies
-    )
+    body = next((body for body in scene.bodies if body.id == finding.bodyId), None)
+    surface = next((surface for surface in scene.surfaces if body is not None and surface.id == body.surfaceId), None)
     if finding.forceType == "spring":
         explanation = f"Fs = k|x|, so Fs is {value:.1f} N here."
+    elif finding.forceType == "normal" and surface is not None and is_wall(surface):
+        explanation = f"Only the push presses the block against the wall, so N is {value:.1f} N here."
+    elif finding.forceType == "normal" and surface is not None and surface.angleDeg != 0:
+        explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here."
     else:
-        explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here." if inclined else f"{sym} is {value:.1f} N here."
+        explanation = f"{sym} is {value:.1f} N here."
     return {"question": f"Is {sym} really that size here?", "explanation": explanation}
 
 

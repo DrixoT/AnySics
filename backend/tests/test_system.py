@@ -330,3 +330,76 @@ def test_open_forces_are_never_missing():
     required = [f for f in reference.forces if not f.optional]
     student = [StudentForce(id=f"s{i}", bodyId=f.bodyId, type=f.type, exertedBy=f.exertedBy, angleDeg=f.angleDeg) for i, f in enumerate(required)]
     assert compare(reference, student) == []
+
+
+# -- walls --------------------------------------------------------------------------------------------------------------
+def against_wall(push=None, angle=90, mu_s=0.5, mu_k=0.4, mass=2):
+    """A block resting against a wall: at 90° the wall stands to its right, at -90° to its left."""
+    return scene(
+        surfaces=[flat(x=400, y=500 if angle > 0 else 200, length=300, angle=angle, mu_s=mu_s, mu_k=mu_k)],
+        bodies=[block("a", "A", mass)],
+        appliedForces=[{"id": "f1", "bodyId": "a", "magnitude": push[0], "angleDeg": push[1]}] if push else [],
+    )
+
+
+def test_a_push_holds_a_block_against_a_wall_when_friction_suffices():
+    result = solve(against_wall((50, 0)))
+    assert result.supported and result.regime == "static"
+    assert not is_classic(against_wall((50, 0)))
+    normal, friction = force_of(result, "a", "normal", "s1"), force_of(result, "a", "friction", "s1")
+    close(normal.magnitude, 50)
+    assert normal.angleDeg == 180  # the wall on the right pushes the block left
+    close(friction.magnitude, 2 * G)  # friction carries the whole weight, straight up
+    assert (friction.angleDeg, friction.regime) == (90, "static")
+    close(result.maxStaticFriction, 0.5 * 50)
+
+
+def test_a_weaker_push_lets_the_block_slide_down_the_wall():
+    result = solve(against_wall((30, 0)))
+    assert result.regime == "moving"
+    close(result.acceleration, (2 * G - 0.4 * 30) / 2)  # 3.8 m/s²
+    assert result.motion[0].directionDeg == 270
+    assert force_of(result, "a", "friction").regime == "kinetic"
+
+
+def test_with_nothing_pressing_it_a_block_falls_down_the_wall_without_friction():
+    result = solve(against_wall())
+    close(result.acceleration, G)
+    assert not [f for f in result.forces if f.type == "friction"]
+    assert "Nothing presses the block against the wall" in result.hint
+
+
+def test_a_push_away_from_the_wall_is_refused():
+    result = solve(against_wall((30, 180)))
+    assert not result.supported
+    assert result.reason == "The push pulls the block off the wall, so aim it at the wall."
+
+
+def test_a_wall_on_the_left_mirrors_one_on_the_right():
+    right, left = solve(against_wall((30, 0))), solve(against_wall((30, 180), angle=-90))
+    close(left.acceleration, right.acceleration)
+    assert force_of(left, "a", "normal").angleDeg == 0
+    assert left.motion[0].directionDeg == 270
+
+
+def test_a_push_tilted_up_presses_and_lifts():
+    # 40 N at 30° above the horizontal: 34.6 N into the wall, 20 N up against a 19.6 N weight.
+    result = solve(against_wall((40, 30)))
+    assert result.regime == "static"
+    friction = force_of(result, "a", "friction")
+    close(friction.magnitude, 40 * sin(radians(30)) - 2 * G)
+    assert friction.angleDeg == 270  # it holds the block from rising
+    close(force_of(result, "a", "normal").magnitude, 40 * cos(radians(30)))
+
+
+def test_two_blocks_pressed_against_a_wall_share_its_friction():
+    pressed = scene(
+        surfaces=[flat(x=400, y=500, length=300, angle=90, mu_s=0.6, mu_k=0.4)],
+        bodies=[block("a", "A", 2), block("b", "B", 1, None, onBodyId="a", muS=0.5, muK=0.3)],
+        appliedForces=[{"id": "f1", "bodyId": "b", "magnitude": 80, "angleDeg": 0}],
+    )
+    result = solve(pressed)
+    assert result.regime == "static"
+    close(force_of(result, "a", "friction", "s1").magnitude, 3 * G)  # the wall holds both
+    close(force_of(result, "b", "friction", "a").magnitude, 1 * G)  # A holds B
+    close(force_of(result, "a", "normal", "s1").magnitude, 80)
