@@ -5,9 +5,12 @@ to hand to a model: it has to guess the frame, and most of the numbers do not ma
 module turns a scene into what does: masses, friction, angles in a y-up frame, and which way the rope pulls.
 """
 
-from math import cos, radians, sin
+from math import atan2, cos, degrees, hypot, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, Tether, friction_pair, is_heavy, is_round, is_wall
+from app.schemas import (
+    BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, Tether, friction_pair, is_car, is_heavy, is_moving, is_round, is_seesaw,
+    is_wall, swing_of,
+)
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
 
@@ -93,8 +96,56 @@ def _spring_relations(scene: Scene) -> list[str]:
 
 def _relations(scene: Scene) -> list[str]:
     """Plain statements of how the walls, ropes, touching or stacked blocks and any spring act on the blocks."""
-    return _wall_relations(scene) + _round_relations(scene) + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] \
-        + _tether_relations(scene) + _contact_relations(scene) + _spring_relations(scene) + _air_relations(scene)
+    return _wall_relations(scene) + _seesaw_relations(scene) + _round_relations(scene) + _car_relations(scene) \
+        + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _tether_relations(scene) + _contact_relations(scene) \
+        + _spring_relations(scene) + _air_relations(scene) + _moving_relations(scene) + _pieces_relations(scene)
+
+
+def _seesaw_relations(scene: Scene) -> list[str]:
+    lines = []
+    for surface in scene.surfaces:
+        if not is_seesaw(surface):
+            continue
+        length = float(surface.length) / UNITS_PER_METRE
+        pivot = float(surface.pivot) * length
+        middle = (0.5 - float(surface.pivot)) * length
+        side = "at the pivot" if abs(middle) < 1e-9 else f"{abs(middle):.2f} m to the {'right' if middle > 0 else 'left'} of the pivot"
+        lines.append(f"{surface.id} is a seesaw: a level plank {length:.2f} m long that turns freely about a fixed fulcrum "
+                     f"{pivot:.2f} m from its left end, with a mass of {float(surface.mass)} kg spread evenly along it (its middle "
+                     f"is {side}). It is let go level, from rest.")
+        for body in scene.bodies:
+            if body.surfaceId != surface.id:
+                continue
+            arm = (float(body.s) - float(surface.pivot)) * length
+            where = "right above the pivot" if abs(arm) < 1e-9 else f"{abs(arm):.2f} m to the {'right' if arm > 0 else 'left'} of the pivot"
+            lines.append(f"{body.id} rests on the seesaw {surface.id} {where}; treat it as a point on the plank.")
+    return lines
+
+
+def _car_relations(scene: Scene) -> list[str]:
+    return [f"{body.id} is a car on light wheels that turn freely: {body.surfaceId} pushes on it but gives it no friction along it, "
+            f"whatever muS and muK say." for body in scene.bodies if is_car(body) and body.surfaceId is not None]
+
+
+def _moving_relations(scene: Scene) -> list[str]:
+    lines = []
+    for body in scene.bodies:
+        if not is_moving(body):
+            continue
+        speed = hypot(float(body.vx), float(body.vy))
+        heading = degrees(atan2(float(body.vy), float(body.vx))) % 360
+        lines.append(f"{body.id} already moves at {speed:.2f} m/s, heading {heading:.1f} degrees, as the scene is let go. That speed "
+                     f"does not change the forces on it at this instant; motion gives the direction of its acceleration.")
+    return lines
+
+
+def _pieces_relations(scene: Scene) -> list[str]:
+    lines = []
+    for pieces in scene.pieces:
+        what = f"a row of {pieces.count} dominoes" if pieces.kind == "dominoes" else f"a wall of bricks, {pieces.count} long and {pieces.rows} high"
+        lines.append(f"{pieces.id} is {what} ({float(pieces.mass)} kg each) standing on {pieces.surfaceId}, clear of every body: "
+                     f"they stand still until something hits them, and they are not bodies to report.")
+    return lines
 
 
 def _tether_post(scene: Scene, tether: Tether) -> str | None:
@@ -103,7 +154,10 @@ def _tether_post(scene: Scene, tether: Tether) -> str | None:
     if body is None:
         return None
     if tether.end == "hook":
-        return "up"
+        swing = swing_of(scene, tether)
+        if swing is None:
+            return "up"
+        return "up and to the left" if swing > 0 else "up and to the right"
     surface = next((s for s in scene.surfaces if s.id == body.surfaceId), None)
     return None if surface is None else _way(surface, 1 if tether.end == 1 else -1)
 
@@ -113,6 +167,12 @@ def _tether_relations(scene: Scene) -> list[str]:
     for tether in scene.tethers:
         post, block = _tether_post(scene, tether), tether.bodyId
         if post is None:
+            continue
+        swing = swing_of(scene, tether)
+        if swing is not None:
+            stand = " on the arm of a stand" if tether.stand else ""
+            lines.append(f"Rope {tether.id} ties {block} to a fixed hook{stand} {post} of it, {abs(swing):.1f} degrees from straight "
+                         f"down: {block} is a pendulum, let go from rest there. The rope pulls {block} toward the hook, never pushes.")
             continue
         if tether.end == "hook":
             lines.append(f"Rope {tether.id} ties {block} to a fixed hook straight above it: it can pull {block} up, never push, "
@@ -127,8 +187,9 @@ def _tether_relations(scene: Scene) -> list[str]:
 
 def _round_relations(scene: Scene) -> list[str]:
     lines = []
+    seesaws = {surface.id for surface in scene.surfaces if is_seesaw(surface)}
     for body in scene.bodies:
-        if not is_round(body):
+        if not is_round(body) or body.surfaceId in seesaws:
             continue
         kind, k = ROUND_WORDS[body.shape]
         if body.surfaceId is not None:
@@ -245,8 +306,10 @@ def physical_scene(scene: Scene) -> dict:
     held = _held(scene)
     for body in scene.bodies:
         entry: dict = {"id": body.id, "label": body.label, "massKg": float(body.mass)}
-        if is_round(body):
+        if is_round(body) or is_car(body):
             entry["shape"] = body.shape
+        if is_moving(body):
+            entry["velocityMps"] = {"x": round(float(body.vx), 4), "y": round(float(body.vy), 4)}
         if body.onBodyId is not None:
             mu_s, mu_k = friction_pair(body)
             entry.update(onBlock=body.onBodyId, muS=mu_s, muK=mu_k)
@@ -260,7 +323,7 @@ def physical_scene(scene: Scene) -> dict:
     return {
         "g": float(scene.g),
         "surfaces": [
-            {"id": s.id, "angleDeg": float(s.angleDeg), "muS": float(s.muS), "muK": float(s.muK)}
+            {"id": s.id, "angleDeg": float(s.angleDeg), "muS": float(s.muS), "muK": float(s.muK), **_seesaw(s)}
             for s in scene.surfaces
         ],
         "bodies": bodies,
@@ -271,10 +334,30 @@ def physical_scene(scene: Scene) -> dict:
             for f in scene.appliedForces
         ],
         "springs": _springs(scene),
-        "tethers": [{"id": t.id, "onBody": t.bodyId, "post": "a hook straight above the block" if t.end == "hook" else f"{_tether_post(scene, t)} from the block"}
-                    for t in scene.tethers if _tether_post(scene, t) is not None],
+        "tethers": [_tether(scene, t) for t in scene.tethers if _tether_post(scene, t) is not None],
+        **({"pieces": [{"id": p.id, "kind": p.kind, "on": p.surfaceId, "count": p.count, "rows": p.rows, "massKgEach": float(p.mass)}
+                       for p in scene.pieces]} if scene.pieces else {}),
         "relations": _relations(scene),
     }
+
+
+def _seesaw(surface: Surface) -> dict:
+    if not is_seesaw(surface):
+        return {}
+    return {"seesaw": {"pivotAt": float(surface.pivot), "plankLengthM": round(float(surface.length) / UNITS_PER_METRE, 4),
+                       "plankMassKg": float(surface.mass)}}
+
+
+def _tether(scene: Scene, tether: Tether) -> dict:
+    entry: dict = {"id": tether.id, "onBody": tether.bodyId}
+    swing = swing_of(scene, tether)
+    if swing is not None:
+        entry.update(post=f"a hook {_tether_post(scene, tether)} of the block", swingDeg=round(abs(swing), 2))
+    elif tether.end == "hook":
+        entry["post"] = "a hook straight above the block"
+    else:
+        entry["post"] = f"{_tether_post(scene, tether)} from the block"
+    return entry
 
 
 def _held(scene: Scene) -> set[str]:

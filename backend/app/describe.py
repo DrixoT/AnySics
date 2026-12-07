@@ -22,6 +22,7 @@ from app.drawn import Frame, place_as_drawn
 from app.schemas import Scene, validate_scene
 from app.sketch import Drawing, DrawnSketch, Note, Sketch, lay_out, read_back
 from app.solver import solve
+from app.solver.extras import has_extras as moves_on_its_own
 from app.strokes import outline
 
 logger = logging.getLogger(__name__)
@@ -44,19 +45,36 @@ DESCRIBE_SYSTEM = (
     "- blocks: at most four, labelled A, B, C and D in the order the text introduces them (m1 or the first block is A). "
     "massKg is the mass. A block rests on a surface (on: the surface id; onBlock null), sits on top of another block "
     "(onBlock: that block's label; on null; muS and muK are then the friction between the two blocks), or is in the air "
-    "(on and onBlock null): hanging from a rope over a pulley, from a rope tied to the ceiling or from a spring on the "
-    "ceiling, or falling freely. "
+    "(on and onBlock null): hanging from a rope over a pulley, from a rope tied to the ceiling or a stand or from a spring "
+    "on the ceiling, or falling freely. A body dropped or thrown over a surface it falls or lands on has above (that "
+    "surface's id) and heightM (how high its bottom starts above it, 5 when the text gives none). "
     "muS and muK are null unless the block sits on another block. shape is block for a box, crate, book or cart; ball "
-    "for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop. A "
+    "for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop; car for "
+    "a car, truck or toy car. A "
     "ball, cylinder or ring is as wide as a block and rolls on its surface (a rope or push on it acts at its centre, like "
     "an axle); it never sits on a block, carries one or hangs from a spring. A hollow ball is drawn as a ball, with a "
-    "simplified note.\n"
+    "simplified note. A car runs on wheels that turn freely, so its surface gives it no friction along it; it never sits "
+    "on a block, carries one or holds a spring. A ball, cylinder or ring that the text says rolls needs friction to "
+    "roll: when the text gives none, give its surface muS and muK 0.4 with an assumed note.\n"
+    "- A body already moving when the situation starts (rolling, sliding, driving, thrown or launched) has speedMps, its "
+    "speed in m/s, and headingDeg, the way it moves in degrees counter-clockwise from the right (0 right, 90 up, 180 "
+    "left, 270 down); on a surface only the way along it counts. Only a body that no rope, tether or spring holds, that "
+    "sits on no block and carries none, can start moving; every other body starts at rest. A car that must jump a gap "
+    "needs speed: 12 to 20 m/s when the text gives none.\n"
     "- surfaces: s1, s2, s3 from left to right. angleDeg is how steep it is (0 for a table, floor or ground; at most "
     "75 for an incline; 90 for an upright wall). risesTo is the side of its high end; draw an incline rising to the "
     "right unless the text says otherwise. "
     "muS and muK are the static and kinetic friction coefficients with the blocks on it. blocks lists the labels of the "
     "blocks resting on it from its left end to its right end. joinsPrevious true makes it start where the previous "
-    "surface ends: the two slopes of a double incline meeting at the top, or a table whose edge leads down a slope.\n"
+    "surface ends: the two slopes of a double incline meeting at the top, a table whose edge leads down a slope, or the "
+    "floor at the foot of a ramp, which a body rolling down the ramp runs onto.\n"
+    "- A seesaw or lever is a plank on a fulcrum that tips: seesaw true, angleDeg 0 (it starts level), pivotAt where its "
+    "fulcrum is along it (0.5 for the middle), massKg the plank's own mass (0 when it is light or not given), blocks its "
+    "blocks from left to right; AnySics draws them at its ends. It stands on its own: joinsPrevious and afterGap false.\n"
+    "- A platform reached by a jump across an empty gap from the end of the previous surface (the ramp a car, ball or "
+    "block leaves) has afterGap true and joinsPrevious false, gapM the gap's width in m (null to let AnySics choose one "
+    "the jump clears) and heightM how much higher the platform starts than the ramp ends (0 for the same height, "
+    "negative when lower).\n"
     "- A wall (angleDeg 90) is a vertical surface that blocks are pressed against: risesTo right when the wall stands "
     "to the right of its blocks, left when it stands to their left (to the right unless the text says otherwise), and "
     "blocks lists its blocks from the bottom up. Only a push toward the wall presses a block against it, so a block "
@@ -77,10 +95,19 @@ DESCRIBE_SYSTEM = (
     "- tethers: ropes tied from a block to something fixed, ids t1, t2. A block on a surface tied by a rope, string or "
     "cord to a post, peg, nail or wall at an end of that surface has anchor left, right, top or bottom (that end); a "
     "block held still on an incline by a rope tied at the top is tied at the top. A block in the air hanging from a rope "
-    "tied to the ceiling has anchor ceiling. A block has at most one tether, and it counts as one of the block's ropes, "
+    "tied to the ceiling has anchor ceiling, and one hanging from a rope tied to the arm of a stand, post or frame on the "
+    "ground beside it has anchor stand. A block has at most one tether, and it counts as one of the block's ropes, "
     "so a hanging block tied to the ceiling hangs from nothing else. Each end of a surface takes one tether, from the "
     "block nearest it (list that block first or last on that side), and no pulley sits at that end. A rope between two "
-    "blocks is a rope, not a tether.\n"
+    "blocks is a rope, not a tether. A pendulum is a hanging block or ball (its bob) tied to the ceiling or a stand: "
+    "swingDeg is how far from straight down its rope is pulled before it is let go, positive with the bob out to the "
+    "right (30 when the text gives no angle, 0 for a block that hangs still), and lengthM the rope's length from the hook "
+    "to the bob's middle in m (null when not given).\n"
+    "- pieces: at most three rows of dominoes standing on end (kind dominoes, ids d1, d2, count up to 12) or walls of "
+    "bricks (kind bricks, ids w1, w2, count bricks in each course up to 6, rows courses up to 8), standing on a surface "
+    "that is not a wall or a seesaw and no steeper than 30 degrees. massKg is each piece's mass (null when not given), "
+    "and at is where on its surface they stand: left, middle or right, in the path of the body that hits them. A body "
+    "that moves into them knocks them over. They are not blocks: they take no label and no rope, push or spring.\n"
     "- touching: pairs of blocks side by side on one surface, next to each other in its list, that press on each other "
     "(a push on one moves both).\n"
     "- pushes: at most one per block, ids f1, f2. magnitudeN in N, and angleDeg its direction in degrees "
@@ -96,11 +123,14 @@ DESCRIBE_SYSTEM = (
     "0 at its natural length. A block hanging at rest from a spring is stretched by m g / k; one released from the "
     "unstretched spring has stretchM 0.\n"
     "- g in m/s^2: 9.8 unless the text gives another value.\n\n"
-    "Everything starts at rest: AnySics plays the motion from rest and stops at the first obstacle. It cannot draw "
-    "initial speeds, pulleys with friction, more than four blocks, three blocks stacked, a rope on a block that "
-    "sits on another block, a rope wound around a cylinder (a yo-yo), a spring with two blocks or with a rope, a spring between two blocks, circular motion, "
-    "projectiles, collisions, air resistance or a surface that moves. Leave such things out and say so in a note, and "
-    "keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
+    "Analyze plays the motion out. Bodies that start at rest, tied by ropes and pulleys or pushed, move with one "
+    "acceleration and stop at the first obstacle. A scene with a body that already moves, a pendulum, a seesaw, a car or "
+    "dominoes and bricks plays out in full instead: bodies run from one surface onto the next, fly off the end of a ramp "
+    "and land, fall onto the ground, swing, tip and knock things over. AnySics cannot draw pulleys with friction, more "
+    "than four blocks, three blocks stacked, a rope on a block that sits on another block, a rope wound around a "
+    "cylinder (a yo-yo), a spring with two blocks or with a rope, a spring between two blocks, a speed on a body that a "
+    "rope or spring holds or that is stacked, loops or curved tracks, air resistance or a surface that moves other than "
+    "a seesaw. Leave such things out and say so in a note, and keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
     "forces), set drawable false and say why in reason, one short sentence for the student; otherwise drawable true and "
     "reason null.\n\n"
     "Values the text does not give: choose a sensible one (a block of 2 kg, an incline of 30 degrees) and say so in a "
@@ -109,7 +139,7 @@ DESCRIBE_SYSTEM = (
     "one of them, use it for both. muK is never larger than muS.\n\n"
     "notes: one per thing the student should check, kind assumed (a value or arrangement you chose because the text "
     "does not say), left out (something in the text AnySics cannot draw) or simplified (drawn simpler than the text "
-    "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1, t1) or null. Each text is one short "
+    "says). about is the label or id of the element it is about (A, s1, p1, r1, f1, k1, t1, d1) or null. Each text is one short "
     "sentence of at most twelve words that a high school student follows, with no dashes, such as \"No mass is given, "
     "so B is 2 kg.\" or \"The pulley's friction is ignored.\" When the text calls the blocks something else (m1, the cart), "
     "add an assumed note such as \"The cart is block A.\" Write no note for what the text states plainly. A question "
@@ -140,7 +170,7 @@ DESCRIBE_SYSTEM = (
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
     '"on":null,"onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],"tethers":[],'
-    '"notes":[{"kind":"left out","about":"A","text":"AnySics starts from rest, so the 1 m/s is left out."}]}\n'
+    '"notes":[{"kind":"left out","about":"A","text":"A block on a spring starts at rest, so the 1 m/s is left out."}]}\n'
     "Example. Text: \"A horizontal 40 N push holds a 2 kg book against a vertical wall. The coefficients of friction "
     "are 0.5 and 0.4.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":90,'
@@ -161,7 +191,45 @@ DESCRIBE_SYSTEM = (
     '"risesTo":"right","muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":5,'
     '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[],"tethers":[{"id":"t1","block":"A","anchor":"top"}],"notes":[{"kind":"assumed","about":"A",'
-    '"text":"The crate is block A."}]}'
+    '"text":"The crate is block A."}]}\n'
+    "Example. Text: \"A ball rolls down a ramp and knocks over a row of dominoes.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":30,"risesTo":"left",'
+    '"muS":0.4,"muK":0.4,"blocks":["A"],"joinsPrevious":false},{"id":"s2","angleDeg":0,"risesTo":"right","muS":0.4,'
+    '"muK":0.4,"blocks":[],"joinsPrevious":true}],"blocks":[{"label":"A","massKg":1,"on":"s1","onBlock":null,"muS":null,'
+    '"muK":null,"shape":"ball"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],"springs":[],"tethers":[],'
+    '"pieces":[{"id":"d1","kind":"dominoes","on":"s2","count":8,"rows":1,"massKg":0.1,"at":"middle"}],"notes":['
+    '{"kind":"assumed","about":"A","text":"The ball is A, 1 kg."},{"kind":"assumed","about":"s1","text":"The ramp is '
+    '30 degrees, with friction 0.4 so the ball rolls."},{"kind":"assumed","about":"d1","text":"The row has 8 dominoes '
+    'of 0.1 kg."}]}\n'
+    "Example. Text: \"A pendulum hangs from a rope tied to a post and swings back and forth.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":1,'
+    '"on":null,"onBlock":null,"muS":null,"muK":null,"shape":"ball"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"springs":[],"tethers":[{"id":"t1","block":"A","anchor":"stand","swingDeg":30,"lengthM":null}],"pieces":[],'
+    '"notes":[{"kind":"assumed","about":"A","text":"The bob is a 1 kg ball, A."},{"kind":"assumed","about":"t1",'
+    '"text":"It is let go 30 degrees from straight down."}]}\n'
+    "Example. Text: \"Two boxes of different weights are dropped from the same height onto the ground.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,"risesTo":"right",'
+    '"muS":0,"muK":0,"blocks":[],"joinsPrevious":false}],"blocks":[{"label":"A","massKg":1,"on":null,"onBlock":null,'
+    '"muS":null,"muK":null,"shape":"block","above":"s1","heightM":5},{"label":"B","massKg":5,"on":null,"onBlock":null,'
+    '"muS":null,"muK":null,"shape":"block","above":"s1","heightM":5}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"springs":[],"tethers":[],"pieces":[],"notes":[{"kind":"assumed","about":"A","text":"The boxes are A, 1 kg, and '
+    'B, 5 kg."},{"kind":"assumed","about":null,"text":"Both start 5 m above the ground."}]}\n'
+    "Example. Text: \"A seesaw with a heavy block on one side and a light ball on the other.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,"risesTo":"right",'
+    '"muS":0.5,"muK":0.5,"blocks":["A","B"],"joinsPrevious":false,"seesaw":true,"pivotAt":0.5,"massKg":0}],"blocks":['
+    '{"label":"A","massKg":10,"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"block"},{"label":"B","massKg":2,'
+    '"on":"s1","onBlock":null,"muS":null,"muK":null,"shape":"ball"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
+    '"springs":[],"tethers":[],"pieces":[],"notes":[{"kind":"assumed","about":"A","text":"The block is A, 10 kg, and '
+    'the ball is B, 2 kg."},{"kind":"assumed","about":"s1","text":"The plank is light and tips about its middle."}]}\n'
+    "Example. Text: \"A car drives off a ramp, jumps over a gap and lands on a platform.\" Sketch: "
+    '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":0,"risesTo":"right",'
+    '"muS":0,"muK":0,"blocks":["A"],"joinsPrevious":false},{"id":"s2","angleDeg":20,"risesTo":"right","muS":0,"muK":0,'
+    '"blocks":[],"joinsPrevious":true},{"id":"s3","angleDeg":0,"risesTo":"right","muS":0,"muK":0,"blocks":[],'
+    '"joinsPrevious":false,"afterGap":true,"gapM":null,"heightM":0}],"blocks":[{"label":"A","massKg":1000,"on":"s1",'
+    '"onBlock":null,"muS":null,"muK":null,"shape":"car","speedMps":15,"headingDeg":0}],"pulleys":[],"ropes":[],'
+    '"touching":[],"pushes":[],"springs":[],"tethers":[],"pieces":[],"notes":[{"kind":"assumed","about":"A","text":'
+    '"The car is A, 1000 kg, driving at 15 m/s."},{"kind":"assumed","about":"s2","text":"The ramp rises at 20 '
+    'degrees."}]}'
     "\n\n"
     "Drawings. Sometimes the message comes with an image: the student's freehand drawing of the situation on a white "
     "page, and text (which may be empty) adds to it. The message then also holds imageSize, the image's [width, height] "
@@ -235,7 +303,7 @@ class Described:
 
 
 UPPER = {"label", "block", "onBlock"}
-LOWER = {"risesTo", "end", "anchor", "kind", "startsFrom"}
+LOWER = {"risesTo", "end", "anchor", "kind", "startsFrom", "at"}
 
 
 def _normalize(answer):
@@ -362,18 +430,25 @@ def _leave_out(drawing: Drawing) -> Drawing:
             scene.springs = [spring for spring in scene.springs if spring.bodyId != target]
             scene.tethers = [tether for tether in scene.tethers if tether.bodyId != target]
         else:
-            # A rope, pulley, push, spring, tether or surface: remove it and whatever hangs on it.
+            # A rope, pulley, push, spring, tether, row of pieces or surface: remove it and whatever hangs on it.
             scene.ropes = [rope for rope in scene.ropes if target not in (rope.id, rope.pulleyId)]
             scene.pulleys = [pulley for pulley in scene.pulleys if pulley.id != target]
             scene.appliedForces = [force for force in scene.appliedForces if force.id != target]
             scene.springs = [spring for spring in scene.springs if spring.id != target]
             scene.tethers = [tether for tether in scene.tethers if tether.id != target]
+            scene.pieces = [pieces for pieces in scene.pieces if pieces.id != target]
             if any(surface.id == target for surface in scene.surfaces):
-                scene.surfaces = [surface for surface in scene.surfaces if surface.id != target]
+                scene.surfaces = [surface.model_copy(update={"gapFrom": None}) if surface.gapFrom == target else surface
+                                  for surface in scene.surfaces if surface.id != target]
                 scene.bodies = [body for body in scene.bodies if body.surfaceId != target]
+                scene.pieces = [pieces for pieces in scene.pieces if pieces.surfaceId != target]
                 kept = {body.id for body in scene.bodies}
                 scene.tethers = [tether for tether in scene.tethers if tether.bodyId in kept]
-    known = {element.id for group in (scene.bodies, scene.surfaces, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers) for element in group}
+                scene.ropes = [rope for rope in scene.ropes if rope.fromBodyId in kept and rope.toBodyId in kept]
+                scene.appliedForces = [force for force in scene.appliedForces if force.bodyId in kept]
+                scene.springs = [spring for spring in scene.springs if spring.bodyId in kept]
+    known = {element.id for group in (scene.bodies, scene.surfaces, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers, scene.pieces)
+             for element in group}
     for note in drawing.notes:
         if note.elementId not in known:
             note.elementId = None
@@ -392,7 +467,11 @@ def _finish(sketch: Sketch, drawing: Drawing, attempts: int, frame: Frame | None
         drawing = place_as_drawn(drawing, sketch.drawn, frame)
     answer = solve(drawing.scene)
     if not answer.supported and answer.reason:
-        drawing.notes.append(Note("left out", f"Analyze can't solve this yet: {answer.reason}", None))
+        if moves_on_its_own(drawing.scene):
+            # Analyze still plays such a scene out; only Claude's forces at the start are missing.
+            drawing.notes.append(Note("simplified", f"Analyze plays this out, but {answer.reason[0].lower()}{answer.reason[1:]}", None))
+        else:
+            drawing.notes.append(Note("left out", f"Analyze can't solve this yet: {answer.reason}", None))
     return Described(drawable=True, scene=drawing.scene, notes=drawing.notes, startsFrom=sketch.startsFrom, sketch=sketch,
                      attempts=attempts, problems=drawing.problems)
 

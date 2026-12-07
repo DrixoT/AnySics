@@ -9,14 +9,15 @@ the scene already on the board can be handed to the AI as a sketch to change.
 """
 
 from dataclasses import dataclass, field
-from math import cos, hypot, radians, sin
+from math import atan2, cos, degrees, hypot, radians, sin
 from typing import Literal
 
 from pydantic import Field
 
 from app.schemas import (
-    BODY_SIZE, CONTACT_TOLERANCE, MAX_BODIES, MAX_PULLEYS, MAX_ROPES, AppliedForce, Body, Pulley, Rope, Scene,
-    SchemaModel, Spring, Surface, Tether, is_wall, validate_scene,
+    BODY_SIZE, CONTACT_TOLERANCE, FULCRUM, MAX_BODIES, MAX_PIECES, MAX_PULLEYS, MAX_ROPES, PIECE_LIMITS, PIECE_SLOPE, ROLL_FACTOR,
+    STAND_CLEAR, STAND_ROOM, TOP_SPEED, WIDEST_SWING, AppliedForce, Body, Pieces, Pulley, Rope, Scene, SchemaModel, Spring, Surface,
+    Tether, is_seesaw, is_wall, pieces_span, swing_of, validate_scene,
 )
 
 Label = Literal["A", "B", "C", "D"]
@@ -31,6 +32,12 @@ class SketchSurface(SchemaModel):
     muK: float = Field(description="Kinetic friction coefficient, no larger than muS.")
     blocks: list[Label] = Field(description="Labels of the blocks resting on it, in order from its left end to its right end; on a wall, from the bottom up.")
     joinsPrevious: bool = Field(description="True when it starts where the previous surface in the list ends, as two slopes meet at the top of a double incline.")
+    seesaw: bool = Field(default=False, description="True for a plank resting on a fulcrum that tips: a seesaw or a lever. It is drawn level (angleDeg 0), on its own.")
+    pivotAt: float = Field(default=0.5, description="With seesaw: where its fulcrum is along it, from 0 at its left end to 1 at its right end; 0.5 for the middle.")
+    massKg: float = Field(default=0, description="With seesaw: the plank's own mass in kg; 0 for a light plank.")
+    afterGap: bool = Field(default=False, description="True when it starts across an empty gap from the previous surface's end, as the platform a jump lands on; joinsPrevious is then false.")
+    gapM: float | None = Field(default=None, description="With afterGap: the gap's width in m, or null to let AnySics choose one the jump clears.")
+    heightM: float = Field(default=0, description="With afterGap: how much higher it starts than the previous surface ends, in m; negative when lower.")
 
 
 class SketchBlock(SchemaModel):
@@ -40,7 +47,11 @@ class SketchBlock(SchemaModel):
     onBlock: Label | None = Field(description="Label of the block it sits on top of, or null.")
     muS: float | None = Field(description="With onBlock: static friction between the two blocks; else null.")
     muK: float | None = Field(description="With onBlock: kinetic friction between the two blocks; else null.")
-    shape: Literal["block", "ball", "cylinder", "ring"] = Field(default="block", description="block for a box, crate or cart; ball for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop. A ball, cylinder or ring rolls.")
+    shape: Literal["block", "ball", "cylinder", "ring", "car"] = Field(default="block", description="block for a box, crate or cart; ball for a solid ball or sphere; cylinder for a solid cylinder, disc, wheel or can; ring for a thin ring or hoop; car for a car, truck or toy car on wheels that turn freely. A ball, cylinder or ring rolls.")
+    speedMps: float = Field(default=0, description="Its speed in m/s when the situation starts, for a body already moving (rolling, sliding, driving or thrown); 0 at rest.")
+    headingDeg: float = Field(default=0, description="With speedMps: the way it moves at the start, in degrees counter-clockwise from the right (0 right, 90 up, 180 left, 270 down); on a surface only the way along it counts.")
+    above: str | None = Field(default=None, description="For a body in the air (on and onBlock null) held over a surface it falls or lands on: that surface's id; else null.")
+    heightM: float | None = Field(default=None, description="With above: how high the bottom of the body is above that surface, in m.")
 
 
 class SketchPulley(SchemaModel):
@@ -79,7 +90,19 @@ class SketchSpring(SchemaModel):
 class SketchTether(SchemaModel):
     id: str = Field(description="t1, t2, ...")
     block: Label
-    anchor: Literal["left", "right", "top", "bottom", "ceiling"] = Field(description="A post at that end of the block's surface, or a hook on the ceiling straight above a hanging block.")
+    anchor: Literal["left", "right", "top", "bottom", "ceiling", "stand"] = Field(description="A post at that end of the block's surface, a hook on the ceiling above a hanging block, or a hook on the arm of a stand on the ground beside a hanging block.")
+    swingDeg: float = Field(default=0, description="For a hanging block (ceiling or stand): how far from straight down its rope is pulled before it is let go, in degrees, positive with the block out to the right and negative to the left; 0 hangs straight down. A pendulum that swings has one.")
+    lengthM: float | None = Field(default=None, description="For a hanging block: the rope's length from the hook to the middle of the block, in m, or null.")
+
+
+class SketchPieces(SchemaModel):
+    id: str = Field(description="d1, d2 for rows of dominoes; w1, w2 for walls of bricks.")
+    kind: Literal["dominoes", "bricks"]
+    on: str = Field(description="Id of the surface they stand on: not a wall or a seesaw, and no steeper than 30 degrees.")
+    count: int = Field(description="Dominoes in the row (at most 12), or bricks in each course of the wall (at most 6).")
+    rows: int = Field(default=1, description="Courses of bricks one above the other (at most 8); 1 for dominoes.")
+    massKg: float | None = Field(default=None, description="Each domino's or brick's mass in kg, or null.")
+    at: Literal["left", "middle", "right"] = Field(default="middle", description="Where on its surface they stand: near its left end, in its middle or near its right end, as a picture of the situation shows them, clear of the blocks there.")
 
 
 class SketchNote(SchemaModel):
@@ -100,7 +123,8 @@ class Sketch(SchemaModel):
     touching: list[SketchTouch]
     pushes: list[SketchPush]
     springs: list[SketchSpring]
-    tethers: list[SketchTether] = Field(default_factory=list, description="Ropes tied from a block to something fixed: a post at an end of its surface, or the ceiling above it.")
+    tethers: list[SketchTether] = Field(default_factory=list, description="Ropes tied from a block to something fixed: a post at an end of its surface, the ceiling above it, or a stand beside it.")
+    pieces: list[SketchPieces] = Field(default_factory=list, description="Rows of dominoes and walls of bricks that a moving body can knock over, at most three.")
     notes: list[SketchNote]
 
 
@@ -138,7 +162,18 @@ DEFAULT_REST = 3.0  # a post spring's natural length when the text gives none (m
 HOOK_REST = 1.5  # a ceiling spring's natural length when the text gives none (m)
 SHORTEST_SPRING = 0.6  # the canvas draws a spring at least 24 units (0.6 m) long
 HOOK_ROPE = 100  # how far above its block the hook of a rope tied to the ceiling is
-RANGES = {"mass": (0.1, 1000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0)}
+RANGES = {"mass": (0.1, 1000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0),
+          "speed": (0.0, TOP_SPEED), "rope": (1.2, 6.0), "height": (0.5, 10.0), "gap": (0.5, 20.0), "rise": (-6.0, 6.0),
+          "piece": (0.01, 100.0), "pivot": (0.05, 0.95), "plank": (0.0, 1000.0)}
+PIECE_GAP = 2 * GAP  # free run between a body and a row of dominoes or a wall of bricks on one surface
+NEAR_END = 20  # between a lone ball, car or moving body and the end of its surface it starts from
+SEESAW_END = 20  # between a seesaw's end and the block nearest it
+HOOK_Y = 232  # where a hook on the ceiling hangs (as a rope tied to the ceiling has it in the presets)
+PENDULUM = 4.0  # a pendulum's rope, hook to the block's middle, when the text gives none (m)
+STAND_BASE = 24  # half the width of a stand's foot
+DROP_HEIGHT = 5.0  # how high above its surface a dropped body starts when the text gives none (m)
+SHORT_GAP = 2.0  # a jump's gap when AnySics cannot tell how far the jump goes (m)
+PIECE_MASS = {"dominoes": 0.1, "bricks": 0.5}  # each piece's mass when the text gives none (kg)
 
 
 @dataclass
@@ -278,9 +313,28 @@ class _Layout:
                 # A wall to the left of its blocks runs down from its top, but the sketch lists them from the foot up.
                 self.resting[spec.id].reverse()
         self.surface_of = {label: surface_id for surface_id, labels in self.resting.items() for label in labels}
+        for index, spec in enumerate(self.surfaces):
+            if spec.seesaw and (float(spec.angleDeg) != 0 or (index > 0 and (spec.joinsPrevious or spec.afterGap))):
+                self.note("simplified", "A seesaw is drawn level, on its own.", spec.id)
+            elif spec.afterGap and index > 0 and not self.gapped(index):
+                self.note("simplified", "A wall or seesaw has no gap before it.", spec.id)
 
     def in_air(self, label: str) -> bool:
         return label not in self.surface_of and label not in self.base
+
+    def joins(self, index: int) -> bool:
+        """Whether the surface at `index` starts where the previous one ends (a seesaw stands on its own)."""
+        if index == 0:
+            return False
+        spec, before = self.surfaces[index], self.surfaces[index - 1]
+        return spec.joinsPrevious and not spec.afterGap and not spec.seesaw and not before.seesaw
+
+    def gapped(self, index: int) -> bool:
+        """Whether the surface at `index` starts across an empty gap from the previous one's end: a jump's landing."""
+        if index == 0:
+            return False
+        spec, before = self.surfaces[index], self.surfaces[index - 1]
+        return spec.afterGap and not spec.seesaw and not before.seesaw and not _upright(spec) and not _upright(before)
 
     # Ropes and pulleys ----------------------------------------------------------------------------------------------
 
@@ -373,9 +427,9 @@ class _Layout:
             return []
         ends = [mount]
         index = next(i for i, spec in enumerate(self.surfaces) if spec.id == mount[0])
-        if mount[1] == 1 and index + 1 < len(self.surfaces) and self.surfaces[index + 1].joinsPrevious:
+        if mount[1] == 1 and index + 1 < len(self.surfaces) and self.joins(index + 1):
             ends.append((self.surfaces[index + 1].id, 0))
-        if mount[1] == 0 and index > 0 and self.surfaces[index].joinsPrevious:
+        if mount[1] == 0 and self.joins(index):
             ends.append((self.surfaces[index - 1].id, 1))
         return ends
 
@@ -407,10 +461,11 @@ class _Layout:
             if self.sketch.springs:
                 self.note("left out", "A spring works with its block alone, so the rope to the post is left out.", spec.block)
                 continue
-            if spec.anchor == "ceiling" and not self.in_air(spec.block):
-                self.problem(f"Tether {spec.id} is tied to the ceiling, so block {spec.block} hangs in the air (on and onBlock null).")
+            if spec.anchor in ("ceiling", "stand") and not self.in_air(spec.block):
+                where = "the ceiling" if spec.anchor == "ceiling" else "a stand"
+                self.problem(f"Tether {spec.id} is tied to {where}, so block {spec.block} hangs in the air (on and onBlock null).")
                 continue
-            if spec.anchor != "ceiling" and spec.block not in self.surface_of:
+            if spec.anchor not in ("ceiling", "stand") and spec.block not in self.surface_of:
                 self.problem(f"Tether {spec.id} is tied to a post at an end of a surface, so block {spec.block} rests on that surface.")
                 continue
             if spec.block in tied:
@@ -419,13 +474,33 @@ class _Layout:
             tied.add(spec.block)
             self.ids[spec.id] = f"t{len(self.tethers) + 1}"
             self.tethers.append(spec)
+        # How far each hanging block's rope is pulled from straight down (a pendulum), and how long it is (world units).
+        self.swing: dict[str, float] = {}
+        self.rope_length: dict[str, float] = {}
+        for spec in self.tethers:
+            if spec.anchor not in ("ceiling", "stand"):
+                continue
+            swing = float(spec.swingDeg or 0)
+            if abs(swing) > WIDEST_SWING:
+                swing = WIDEST_SWING if swing > 0 else -WIDEST_SWING
+                self.note("simplified", f"The pendulum is pulled out {WIDEST_SWING:g}°, the widest AnySics draws.", spec.id)
+            self.swing[spec.id] = round(swing, 4) if abs(swing) >= 1 else 0.0
+            if spec.lengthM is not None and spec.lengthM > 0:
+                length = _clamp(spec.lengthM, "rope")
+                if abs(length - spec.lengthM) > 1e-9:
+                    self.note("simplified", f"The rope is drawn {length:g} m long, the closest AnySics allows.", spec.id)
+                self.rope_length[spec.id] = length * UNITS_PER_METRE
+            elif self.swing[spec.id] or spec.anchor == "stand":
+                self.rope_length[spec.id] = PENDULUM * UNITS_PER_METRE
+            else:
+                self.rope_length[spec.id] = HOOK_ROPE + HALF
 
     def order_for_tethers(self) -> None:
         """A block tied to a post is the last block on the post's side of its surface, so its rope runs clear of the
         other blocks; the post's end of the surface has no pulley."""
         claimed: dict[tuple[str, int], str] = {}
         for spec in self.tethers:
-            if spec.anchor == "ceiling":
+            if spec.anchor in ("ceiling", "stand"):
                 continue
             surface_id = self.surface_of[spec.block]
             end = self.end_index(next(s for s in self.surfaces if s.id == surface_id), spec.anchor)
@@ -539,10 +614,102 @@ class _Layout:
                 shape = "block"
             self.shape[label] = shape
 
+    def tied(self) -> set[str]:
+        """Blocks a rope, a tether or the spring holds."""
+        held = {label for rope in self.ropes for label in rope.blocks} | {spec.block for spec in self.tethers}
+        return held | ({self.spring.block} if self.spring is not None else set())
+
+    def read_air(self) -> None:
+        """Bodies in the air held over a surface (dropped or thrown onto it) and how high, and the speed and heading of
+        every body that already moves. Only a body that nothing ties, carries or rests on moves at the start."""
+        tied, carried = self.tied(), set(self.base.values())
+        surfaces = {spec.id: spec for spec in self.surfaces}
+        self.above: dict[str, str] = {}
+        self.height: dict[str, float] = {}
+        for label, spec in self.blocks.items():
+            if spec.above is None or not self.in_air(label) or label in tied:
+                continue
+            surface = surfaces.get(spec.above)
+            if surface is None:
+                self.problem(f"Block {label} is above surface {spec.above}, which is not in the sketch.")
+                continue
+            if _upright(surface) or surface.seesaw:
+                self.note("simplified", f"{label} is drawn in the air on its own, not above a wall or a seesaw.", label)
+                continue
+            if spec.heightM is None or spec.heightM <= 0:
+                height = DROP_HEIGHT
+                self.note("assumed", f"{label} starts {DROP_HEIGHT:g} m above the surface.", label)
+            else:
+                height = _clamp(spec.heightM, "height")
+                if abs(height - spec.heightM) > 1e-9:
+                    self.note("simplified", f"{label} starts {height:g} m above the surface, the closest AnySics allows.", label)
+            self.above[label] = surface.id
+            self.height[label] = height
+        self.velocity: dict[str, tuple[float, float]] = {}
+        for label, spec in self.blocks.items():
+            speed, heading = float(spec.speedMps or 0), float(spec.headingDeg or 0)
+            if speed < 0:
+                speed, heading = -speed, heading + 180
+            if speed < 0.01:
+                continue
+            if label in tied or label in self.base or label in carried:
+                self.note("left out", f"A tied or stacked block starts at rest, so the speed of {label} is left out.", label)
+                continue
+            top = RANGES["speed"][1]
+            if speed > top:
+                self.note("simplified", f"{label} starts at {top:g} m/s, the fastest AnySics draws.", label)
+                speed = top
+            self.velocity[label] = (round(speed, 4), heading % 360)
+
+    def read_pieces(self) -> None:
+        """Rows of dominoes and walls of bricks: on a surface that holds them, within AnySics's limits."""
+        self.pieces: list[SketchPieces] = []
+        self.piece_size: dict[str, tuple[int, int, float]] = {}  # sketch id -> (count, rows, mass of each)
+        surfaces = {spec.id: spec for spec in self.surfaces}
+        counts = {"dominoes": 0, "bricks": 0}
+        spring_surface = self.surface_of.get(self.spring.block) if self.spring is not None and self.spring.anchor != "ceiling" else None
+        for spec in self.sketch.pieces:
+            surface = surfaces.get(spec.on)
+            what = "dominoes" if spec.kind == "dominoes" else "bricks"
+            if surface is None:
+                self.problem(f"The {what} {spec.id} stand on surface {spec.on}, which is not in the sketch.")
+                continue
+            if len(self.pieces) == MAX_PIECES:
+                self.note("left out", "AnySics draws three rows of dominoes or walls of bricks at most.", None)
+                continue
+            if _upright(surface) or surface.seesaw or abs(float(surface.angleDeg)) > PIECE_SLOPE:
+                self.note("left out", f"The {what} stand only on a surface no steeper than {PIECE_SLOPE:g}°, so they are left out.", None)
+                continue
+            if surface.id == spring_surface:
+                self.note("left out", f"The {what} beside the spring are left out.", None)
+                continue
+            most, courses = PIECE_LIMITS[spec.kind]
+            count = min(most, max(1, int(spec.count)))
+            rows = 1 if spec.kind == "dominoes" else min(courses, max(1, int(spec.rows)))
+            if count != spec.count or (spec.kind == "bricks" and rows != spec.rows):
+                limit = f"{most} dominoes in a row" if spec.kind == "dominoes" else f"walls {most} bricks long and {courses} high"
+                self.note("simplified", f"AnySics draws up to {limit}.", None)
+            if spec.massKg is None or spec.massKg <= 0:
+                mass = PIECE_MASS[spec.kind]
+                self.note("assumed", f"Each {'domino' if spec.kind == 'dominoes' else 'brick'} is {mass:g} kg.", None)
+            else:
+                mass = _clamp(spec.massKg, "piece")
+            counts[spec.kind] += 1
+            self.ids[spec.id] = f"{'d' if spec.kind == 'dominoes' else 'w'}{counts[spec.kind]}"
+            self.pieces.append(spec)
+            self.piece_size[spec.id] = (count, rows, round(mass, 4))
+
+    def span_of(self, pieces_id: str) -> float:
+        spec = next(item for item in self.pieces if item.id == pieces_id)
+        count, rows, mass = self.piece_size[pieces_id]
+        return pieces_span(Pieces(id="x", kind=spec.kind, surfaceId="x", s=0.5, count=count, rows=rows, mass=mass))[0]
+
     # Geometry -------------------------------------------------------------------------------------------------------
 
     def surface_angle(self, spec: SketchSurface) -> float:
         steep = abs(float(spec.angleDeg))
+        if spec.seesaw:
+            return 0.0
         if _upright(spec):
             if steep != 90:
                 self.note("simplified", "The surface is so steep that it is drawn as an upright wall.", spec.id)
@@ -560,40 +727,174 @@ class _Layout:
             s = k
         return round(s, 4), round(k, 4)
 
+    def signed_angle(self, spec: SketchSurface) -> float:
+        """The surface's angle as `surface_angle` draws it, without notes (a slope rising to the left is negative)."""
+        if spec.seesaw:
+            return 0.0
+        steep = 90.0 if _upright(spec) else min(RANGES["angle"][1], abs(float(spec.angleDeg)))
+        return steep if spec.risesTo == "right" or steep == 0 else -steep
+
+    def mover_way(self, label: str, spec: SketchSurface) -> int:
+        """Which way along its surface a lone body sets off: +1 toward its right end, -1 toward its left end, 0 when it
+        stays put or nothing says. A body that already moves goes the way of its heading; a ball, cylinder, ring or car
+        at rest on a slope rolls down it."""
+        if label in self.tied() or any(push.block == label for _, push, _, _ in self.pushes) or _upright(spec) or spec.seesaw:
+            return 0
+        theta = radians(self.signed_angle(spec))
+        if label in self.velocity:
+            return 1 if cos(radians(self.velocity[label][1]) - theta) >= 0 else -1
+        if self.shape[label] != "block" and theta != 0:
+            return -1 if theta > 0 else 1
+        return 0
+
+    def arrange(self, spec: SketchSurface, length: float | None = None, after: float = 0.0) -> None:
+        """Where the middle of each block resting on the surface or held over it sits and where each row of dominoes or
+        wall of bricks stands, measured from its left end; and the surface's length (at least `length`). With `after`,
+        everything stands at least that far from its left end (past where a jump lands on it)."""
+        order = self.resting[spec.id]
+        over = [label for label in sorted(self.above) if self.above[label] == spec.id]
+        rows = [item for item in self.pieces if item.on == spec.id]
+        alone = not order and not over
+        first_rows = [item for item in rows if item.at == "left" and not alone]
+        last_rows = [item for item in rows if item not in first_rows]
+        items = [(item.id, self.span_of(item.id), "pieces") for item in first_rows] + [(label, BODY_SIZE, "block") for label in order] \
+            + [(label, BODY_SIZE, "over") for label in over] + [(item.id, self.span_of(item.id), "pieces") for item in last_rows]
+        gaps = []
+        for (first, _, kind), (second, _, other) in zip(items, items[1:]):
+            if kind == other == "block":
+                gaps.append(0.0 if frozenset((first, second)) in self.touching else GAP)
+            else:
+                gaps.append(PIECE_GAP if "pieces" in (kind, other) else GAP)
+        total = sum(width for _, width, _ in items) + sum(gaps)
+        index = self.surfaces.index(spec)
+        joined = self.joins(index) or (index + 1 < len(self.surfaces) and self.joins(index + 1))
+        if _upright(spec):
+            size = max(WALL, total + 2 * WALL_ROOM)
+        elif spec.seesaw:
+            size = max(LONE, total + 2 * SEESAW_END)
+        else:
+            size = max(JOINED if joined else LONE, total + 2 * ROOM, after + total + ROOM)
+        size = max(size, length or 0.0)
+        start = (size - total) / 2
+        spring_block = self.spring.block if self.spring is not None and self.spring.anchor != "ceiling" else None
+        if spring_block in order:
+            # The spring's post is at an end of the surface: its block sits as far from it as the spring is long.
+            end = self.end_index(spec, self.spring.anchor)
+            reach = self.spring_length
+            size = max(size, reach + total + ROOM)
+            start = reach if end == 0 else size - reach - total
+        elif len(items) == 1 and items[0][2] == "block" and self.mover_way(order[0], spec):
+            # A lone ball, car or moving body starts near the end it comes from, so it has the whole surface to run.
+            start = NEAR_END if self.mover_way(order[0], spec) > 0 else size - NEAR_END - BODY_SIZE
+        elif alone and len(rows) == 1:
+            start = {"left": ROOM, "right": size - ROOM - total}.get(rows[0].at, start)
+        start = max(start, after)
+        self.length[spec.id] = round(size, 2)
+        positions, edge = [], start
+        for index, (name, width, kind) in enumerate(items):
+            if index:
+                edge += gaps[index - 1]
+            positions.append((name, edge + width / 2, kind))
+            edge += width
+        if spec.seesaw and len(order) >= 1 and not any(frozenset(pair) in self.touching for pair in zip(order, order[1:])):
+            # On a seesaw the blocks sit out at its ends (a single block at its right end), the others evenly between.
+            low, high = SEESAW_END + HALF, size - SEESAW_END - HALF
+            spots = [high] if len(order) == 1 else [low + (high - low) * i / (len(order) - 1) for i in range(len(order))]
+            positions = [(label, spot, "block") for label, spot in zip(order, spots)]
+        for name, centre, kind in positions:
+            if kind == "pieces":
+                self.piece_centre[name] = centre
+            else:
+                self.centre[name] = centre
+
     def place_on_surfaces(self) -> None:
-        """Each surface's length, and the centre of each block resting on it, measured from its left end."""
-        joined = {spec.id for index, spec in enumerate(self.surfaces) if spec.joinsPrevious and index > 0}
-        joined |= {self.surfaces[index - 1].id for index, spec in enumerate(self.surfaces) if spec.joinsPrevious and index > 0}
+        """Each surface's length, and where everything on it or over it sits (see `arrange`)."""
         self.length: dict[str, float] = {}
         self.centre: dict[str, float] = {}
-        spring_block = self.spring.block if self.spring is not None and self.spring.anchor != "ceiling" else None
+        self.piece_centre: dict[str, float] = {}
         for spec in self.surfaces:
-            order = self.resting[spec.id]
-            steps = [BODY_SIZE if frozenset(pair) in self.touching else BODY_SIZE + GAP for pair in zip(order, order[1:])]
-            span = sum(steps)
-            if _upright(spec):
-                length = max(WALL, span + 2 * (HALF + WALL_ROOM))
+            self.arrange(spec)
+
+    def plan_jumps(self) -> None:
+        """Each gap a body jumps: its width (the sketch's, or one the jump clears) and how high its landing is, in world
+        units; a landing long enough to hold where the jump comes down, with what stands on it beyond that."""
+        self.gap: dict[str, tuple[float, float]] = {}
+        for index, spec in enumerate(self.surfaces):
+            if not self.gapped(index):
+                continue
+            rise = _clamp(spec.heightM or 0.0, "rise")
+            jump = self.jump(index, rise)
+            reach = jump[0] if jump is not None else None
+            if spec.gapM is not None and spec.gapM > 0:
+                gap = _clamp(spec.gapM, "gap")
+            elif reach is None:
+                gap = SHORT_GAP
+                self.note("assumed", f"The gap is {gap:g} m wide.", spec.id)
             else:
-                length = max(JOINED if spec.id in joined else LONE, span + 2 * (HALF + ROOM))
-            first = None
-            if spring_block in order:
-                end = self.end_index(spec, self.spring.anchor)
-                reach = self.spring_length + HALF
-                length = max(length, reach + span + HALF + ROOM)
-                first = reach if end == 0 else length - reach - span
-            if first is None:
-                first = (length - span) / 2
-            self.length[spec.id] = round(length, 2)
-            position = first
-            for index, label in enumerate(order):
-                if index:
-                    position += steps[index - 1]
-                self.centre[label] = position
+                gap = _clamp(round(reach / 2, 1), "gap")
+                self.note("assumed", f"The gap is {gap:g} m wide, so the jump clears it.", spec.id)
+            self.gap[spec.id] = (gap * UNITS_PER_METRE, rise * UNITS_PER_METRE)
+            if jump is not None and reach > gap:
+                # Room past where it lands for a little of its run (Analyze plays half a second of it after the landing).
+                landing = (reach - gap) * UNITS_PER_METRE
+                run = max(ROOM, 0.6 * jump[1] * UNITS_PER_METRE)
+                self.arrange(spec, length=landing + BODY_SIZE + run, after=landing + BODY_SIZE + GAP)
+
+    def jump(self, index: int, rise: float) -> tuple[float, float] | None:
+        """How far past the end of the surface before `index` a body that runs off it comes down at the height `rise` (m,
+        up), and how fast it leaves, from its speed there (its start speed and how far it dropped, without friction);
+        None when nothing runs off that end or the jump cannot reach that height."""
+        run = [index - 1]
+        while self.joins(run[0]):
+            run.insert(0, run[0] - 1)
+        x = y = 0.0
+        ends: dict[str, tuple[float, float, float]] = {}
+        for at in run:
+            spec = self.surfaces[at]
+            theta = radians(self.signed_angle(spec))
+            ends[spec.id] = (x, y, theta)
+            x, y = x + self.length[spec.id] * cos(theta), y + self.length[spec.id] * sin(theta)
+        g = float(self.sketch.g) if 0 < float(self.sketch.g) <= RANGES["g"][1] else 9.8
+        for at in run:
+            spec = self.surfaces[at]
+            for label in self.resting[spec.id]:
+                if self.mover_way(label, spec) <= 0:
+                    continue
+                sx, sy, theta = ends[spec.id]
+                along = self.centre[label]
+                drop = (sy + along * sin(theta) - y) / UNITS_PER_METRE
+                speed = self.velocity.get(label, (0.0, 0.0))[0]
+                roll = ROLL_FACTOR.get(self.shape[label], 0.0) if float(spec.muS or 0) > 0 else 0.0
+                v2 = speed ** 2 + 2 * g * drop / (1 + roll)
+                if v2 < 0.25:
+                    return None
+                launch = radians(self.signed_angle(self.surfaces[index - 1]))
+                vx, vy = v2 ** 0.5 * cos(launch), v2 ** 0.5 * sin(launch)
+                disc = vy * vy - 2 * g * rise
+                if disc < 0 or vx <= 0:
+                    return None
+                return vx * (vy + disc ** 0.5) / g, v2 ** 0.5
+        return None
+
+    def velocity_of(self, label: str, angle: float | None) -> dict:
+        """vx, vy (m/s, y up) for a body that already moves: along its surface (at `angle`, signed degrees) the way its
+        heading points, or as its heading says in the air."""
+        if label not in self.velocity:
+            return {}
+        speed, heading = self.velocity[label]
+        h = radians(heading)
+        if angle is None:
+            vx, vy = speed * cos(h), speed * sin(h)
+        else:
+            theta = radians(angle)
+            sign = 1.0 if cos(h - theta) >= 0 else -1.0
+            vx, vy = sign * speed * cos(theta), sign * speed * sin(theta)
+        return {"vx": round(vx, 4) + 0.0, "vy": round(vy, 4) + 0.0}
 
     def chains(self) -> list[list[SketchSurface]]:
         runs: list[list[SketchSurface]] = []
         for index, spec in enumerate(self.surfaces):
-            if spec.joinsPrevious and index > 0:
+            if self.joins(index) or self.gapped(index):
                 runs[-1].append(spec)
             else:
                 runs.append([spec])
@@ -605,17 +906,28 @@ class _Layout:
         pulleys: dict[str, Pulley] = {}
         cursor = LEFT
 
-        def body(label: str, **where) -> Body:
-            fields = {"surfaceId": None, "s": 0.0, "x": 0.0, "y": 0.0, **where}
+        def body(label: str, angle: float | None = None, **where) -> Body:
+            fields = {"surfaceId": None, "s": 0.0, "x": 0.0, "y": 0.0, **where, **self.velocity_of(label, angle)}
             return Body(id=self.ids[label], label=label, mass=round(self.mass[label], 4), shape=self.shape[label], **fields)
 
         for run in self.chains():
-            # The run's surfaces end to end from (0, 0); then pulleys at their ends and blocks hanging from them.
+            # The run's surfaces end to end from (0, 0) (or across a gap from the previous one's end); then pulleys at
+            # their ends and blocks hanging from them.
             placed: list[Surface] = []
             x = y = 0.0
             for spec in run:
                 mu_s, mu_k = self.friction(spec.muS, spec.muK, spec.id)
-                surface = Surface(id=self.ids[spec.id], x=x, y=y, length=self.length[spec.id], angleDeg=self.surface_angle(spec), muS=mu_s, muK=mu_k)
+                extra: dict = {}
+                if spec.id in self.gap and placed:
+                    gap, rise = self.gap[spec.id]
+                    x, y = x + gap, y - rise
+                    extra["gapFrom"] = placed[-1].id
+                if spec.seesaw:
+                    extra["pivot"] = round(_clamp(spec.pivotAt, "pivot"), 4)
+                    if abs(extra["pivot"] - float(spec.pivotAt)) > 1e-9:
+                        self.note("simplified", "The seesaw's fulcrum is drawn a little in from its end.", spec.id)
+                    extra["mass"] = round(_clamp(spec.massKg, "plank"), 4)
+                surface = Surface(id=self.ids[spec.id], x=x, y=y, length=self.length[spec.id], angleDeg=self.surface_angle(spec), muS=mu_s, muK=mu_k, **extra)
                 placed.append(surface)
                 x, y = _end_point(surface)
             ids = {spec.id: surface for spec, surface in zip(run, placed)}
@@ -646,7 +958,8 @@ class _Layout:
                 if _upright(spec) and self.resting[spec.id]:
                     # Blocks against a wall stand out from it, on their side.
                     xs.append(float(surface.x) + (-1 if spec.risesTo == "right" else 1) * (BODY_SIZE + 2))
-            lowest = max(p for surface in placed for p in (float(surface.y), _end_point(surface)[1]))
+            # A seesaw's fulcrum stands on a ground of its own, FULCRUM below the plank.
+            lowest = max(p + (FULCRUM if is_seesaw(surface) else 0.0) for surface in placed for p in (float(surface.y), _end_point(surface)[1]))
             dx, dy = cursor - min(xs), FLOOR - lowest
             for surface in placed:
                 surface.x, surface.y = _round(float(surface.x) + dx), _round(float(surface.y) + dy)
@@ -655,9 +968,15 @@ class _Layout:
                 pulleys[pulley_id] = Pulley(id=self.ids[pulley_id], x=_round(px + dx), y=_round(py + dy), mass=self.pulley_mass(pulley_id))
             for label, (hx, hy) in hanging.items():
                 bodies[label] = body(label, x=_round(hx + dx), y=_round(hy + dy))
-            for spec in run:
+            for spec, surface in zip(run, placed):
                 for label in self.resting[spec.id]:
-                    bodies[label] = body(label, surfaceId=self.ids[spec.id], s=round(self.centre[label] / self.length[spec.id], 9))
+                    bodies[label] = body(label, float(surface.angleDeg), surfaceId=self.ids[spec.id], s=round(self.centre[label] / self.length[spec.id], 9))
+                theta = radians(float(surface.angleDeg))
+                for label in sorted(label for label, over in self.above.items() if over == spec.id):
+                    # Held over its surface: the bottom of the body is its height above the surface, straight below.
+                    along = self.centre[label]
+                    sx, sy = float(surface.x) + along * cos(theta), float(surface.y) - along * sin(theta)
+                    bodies[label] = body(label, x=_round(sx), y=_round(sy - HALF - self.height[label] * UNITS_PER_METRE))
             cursor = max(xs) + dx + APART
 
         # Pulleys on the ceiling with both their blocks hanging (an Atwood machine), then blocks alone in the air.
@@ -671,12 +990,27 @@ class _Layout:
             for sign, label in zip((-1, 1), hanging_labels):
                 bodies[label] = body(label, x=_round(px + sign * (AIR_RADIUS + 1)), y=160.0 + AIR_DROP)
             cursor = px + AIR_RADIUS + HALF + 2 + APART
+        self.hooks: dict[str, tuple[float, float]] = {}
         for label in sorted(self.blocks):
             if label in bodies or label in self.base:
                 continue
+            tether = next((spec for spec in self.tethers if spec.block == label and spec.anchor in ("ceiling", "stand")), None)
+            if tether is not None:
+                # Hung from a hook on the ceiling or on a stand's arm, pulled out by its swing: a pendulum.
+                length, swing = self.rope_length[tether.id], radians(self.swing[tether.id])
+                out, down = length * sin(swing), length * cos(swing)
+                if tether.anchor == "stand":
+                    hook_y = FLOOR - (length + HALF + STAND_CLEAR)
+                    hook_x = cursor + STAND_BASE + abs(out) + HALF + STAND_ROOM
+                else:
+                    hook_y = min(HOOK_Y, FLOOR - length - HALF - 20)
+                    hook_x = cursor + abs(out) + HALF + 2
+                self.hooks[tether.id] = (_round(hook_x), _round(hook_y))
+                bodies[label] = body(label, x=_round(hook_x + out), y=_round(hook_y + down))
+                cursor = hook_x + abs(out) + HALF + 2 + APART
+                continue
             x = cursor + HALF + 2
             hooked = self.spring is not None and self.spring.anchor == "ceiling" and self.spring.block == label
-            hooked = hooked or any(spec.anchor == "ceiling" and spec.block == label for spec in self.tethers)
             bodies[label] = body(label, x=_round(x), y=360.0 if hooked else 260.0)
             cursor = x + HALF + 2 + APART
         for label, base in self.base.items():
@@ -698,8 +1032,10 @@ class _Layout:
             holder = bodies.get(spec.block)
             if holder is None:
                 continue
-            if spec.anchor == "ceiling":
-                tethers.append(Tether(id=self.ids[spec.id], bodyId=holder.id, end="hook", hookY=_round(float(holder.y) - HALF - HOOK_ROPE)))
+            if spec.anchor in ("ceiling", "stand"):
+                hook_x, hook_y = self.hooks.get(spec.id, (float(holder.x), float(holder.y) - self.rope_length[spec.id]))
+                tethers.append(Tether(id=self.ids[spec.id], bodyId=holder.id, end="hook", hookY=_round(hook_y),
+                                      hookX=_round(hook_x) if self.swing[spec.id] else None, stand=spec.anchor == "stand"))
             else:
                 surface_spec = next(s for s in self.surfaces if s.id == self.surface_of[spec.block])
                 tethers.append(Tether(id=self.ids[spec.id], bodyId=holder.id, end=self.end_index(surface_spec, spec.anchor)))
@@ -708,8 +1044,13 @@ class _Layout:
             self.note("simplified", "Gravity is drawn at 9.8 m/s².", None)
             g = 9.8
         ordered = [bodies[label] for label in sorted(bodies)]
+        rows = []
+        for spec in self.pieces:
+            count, courses, mass = self.piece_size[spec.id]
+            rows.append(Pieces(id=self.ids[spec.id], kind=spec.kind, surfaceId=self.ids[spec.on], s=round(self.piece_centre[spec.id] / self.length[spec.on], 9),
+                               count=count, rows=courses, mass=mass))
         return Scene(version=2, g=round(g, 4), surfaces=surfaces, bodies=ordered, pulleys=[pulleys[p] for p in sorted(pulleys, key=lambda p: self.ids[p])],
-                     ropes=ropes, appliedForces=forces, springs=springs, tethers=tethers)
+                     ropes=ropes, appliedForces=forces, springs=springs, tethers=tethers, pieces=rows)
 
     def run(self) -> Drawing:
         self.read_blocks()
@@ -722,7 +1063,10 @@ class _Layout:
         self.read_pushes()
         self.read_spring()
         self.read_shapes()
+        self.read_air()
+        self.read_pieces()
         self.place_on_surfaces()
+        self.plan_jumps()
         scene = self.build()
         # The sketch's notes, kept to one short line without dashes, pointed at the scene's elements.
         notes = [Note(note.kind, _plain(note.text), note.about.upper() if note.about and len(note.about) == 1 else note.about)
@@ -750,10 +1094,12 @@ def read_back(scene: Scene) -> Sketch:
     ends = {surface.id: _end_point(surface) for surface in scene.surfaces}
     near = lambda a, b: hypot(a[0] - b[0], a[1] - b[1]) <= 2  # noqa: E731
     follows = {second.id: first.id for first in scene.surfaces for second in scene.surfaces if first.id != second.id and near(ends[first.id], starts[second.id])}
-    leads = {first: second for second, first in follows.items()}
+    # A surface across a gap from another one's end (a jump's landing) comes right after it, like one that meets it.
+    gaps = {surface.id: surface.gapFrom for surface in scene.surfaces if surface.gapFrom in starts and surface.id not in follows and surface.gapFrom != surface.id}
+    leads = {first: second for second, first in {**follows, **gaps}.items()}
     runs = []
     for surface in sorted(scene.surfaces, key=lambda item: float(item.x)):
-        if surface.id in follows and follows[surface.id] != surface.id:
+        if (surface.id in follows and follows[surface.id] != surface.id) or surface.id in gaps:
             continue
         run, current = [], surface.id
         while current is not None and current not in run:
@@ -771,18 +1117,33 @@ def read_back(scene: Scene) -> Sketch:
         resting = sorted((body for body in scene.bodies if body.surfaceId == surface_id), key=lambda body: float(body.s))
         if is_wall(surface) and float(surface.angleDeg) < 0:
             resting.reverse()  # a wall to the left of its blocks runs down from its top; the sketch goes from the foot up
+        gap = {}
+        if surface_id in gaps and order.index(gaps[surface_id]) == order.index(surface_id) - 1:
+            launch = ends[gaps[surface_id]]
+            gap = {"afterGap": True, "gapM": round((float(surface.x) - launch[0]) / UNITS_PER_METRE, 2),
+                   "heightM": round((launch[1] - float(surface.y)) / UNITS_PER_METRE, 2)}
+        seesaw = {"seesaw": True, "pivotAt": float(surface.pivot), "massKg": float(surface.mass)} if is_seesaw(surface) else {}
         surfaces.append(SketchSurface(
             id=names[surface_id], angleDeg=abs(float(surface.angleDeg)), risesTo="left" if float(surface.angleDeg) < 0 else "right",
             muS=float(surface.muS), muK=float(surface.muK), blocks=[body.label for body in resting],
-            joinsPrevious=surface_id in follows and order.index(follows[surface_id]) == order.index(surface_id) - 1,
+            joinsPrevious=surface_id in follows and order.index(follows[surface_id]) == order.index(surface_id) - 1, **gap, **seesaw,
         ))
     blocks = []
+    held = {rope.fromBodyId for rope in scene.ropes} | {rope.toBodyId for rope in scene.ropes} | {item.bodyId for item in (*scene.springs, *scene.tethers)}
     for body in sorted(scene.bodies, key=lambda item: item.label):
         stacked = body.onBodyId is not None and body.onBodyId in labels
+        extra: dict = {}
+        speed = hypot(float(body.vx), float(body.vy))
+        if speed > 1e-9:
+            extra.update(speedMps=round(speed, 4), headingDeg=round(degrees(atan2(float(body.vy), float(body.vx))) % 360, 2))
+        if body.surfaceId is None and body.onBodyId is None and body.id not in held:
+            under = _surface_under(scene, body)
+            if under is not None:
+                extra.update(above=names[under[0]], heightM=round(under[1] / UNITS_PER_METRE, 2))
         blocks.append(SketchBlock(
             label=body.label, massKg=float(body.mass), on=names.get(body.surfaceId) if body.surfaceId else None,
             onBlock=labels[body.onBodyId] if stacked else None,
-            muS=float(body.muS or 0) if stacked else None, muK=float(body.muK or 0) if stacked else None, shape=body.shape,
+            muS=float(body.muS or 0) if stacked else None, muK=float(body.muK or 0) if stacked else None, shape=body.shape, **extra,
         ))
     pulley_names = {pulley.id: f"p{index + 1}" for index, pulley in enumerate(scene.pulleys)}
     pulleys = []
@@ -830,12 +1191,44 @@ def read_back(scene: Scene) -> Sketch:
         surface = by_id.get(holder.surfaceId or "") if holder is not None else None
         if holder is None or (tether.end != "hook" and surface is None):
             continue
+        extra = {}
         if tether.end == "hook":
-            anchor = "ceiling"
+            anchor = "stand" if tether.stand else "ceiling"
+            if tether.hookY is not None:
+                hook_x = float(tether.hookX) if tether.hookX is not None else float(holder.x)
+                reach = hypot(float(holder.x) - hook_x, float(holder.y) - float(tether.hookY))
+                extra = {"swingDeg": round(swing_of(scene, tether) or 0.0, 2), "lengthM": round(reach / UNITS_PER_METRE, 2)}
         elif is_wall(surface):
             anchor = "bottom" if (tether.end == 0) == (float(surface.angleDeg) > 0) else "top"
         else:
             anchor = "right" if tether.end == 1 else "left"
-        tethers.append(SketchTether(id=f"t{len(tethers) + 1}", block=holder.label, anchor=anchor))
+        tethers.append(SketchTether(id=f"t{len(tethers) + 1}", block=holder.label, anchor=anchor, **extra))
+    pieces = []
+    for item in scene.pieces:
+        if item.surfaceId not in names:
+            continue
+        beside = [float(body.s) for body in scene.bodies if body.surfaceId == item.surfaceId]
+        if beside:
+            at = "left" if float(item.s) < min(beside) else "right"
+        else:
+            at = "left" if float(item.s) < 0.4 else "right" if float(item.s) > 0.6 else "middle"
+        pieces.append(SketchPieces(id=item.id, kind=item.kind, on=names[item.surfaceId], count=item.count, rows=item.rows, massKg=float(item.mass), at=at))
     return Sketch(startsFrom="nothing", drawable=True, reason=None, g=float(scene.g), surfaces=surfaces, blocks=blocks, pulleys=pulleys,
-                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, notes=[])
+                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, pieces=pieces, notes=[])
+
+
+def _surface_under(scene: Scene, body: Body) -> tuple[str, float] | None:
+    """The surface straight below a body in the air, and how far its bottom is above it (world units); None when none is."""
+    best = None
+    for surface in scene.surfaces:
+        if is_wall(surface):
+            continue
+        theta = radians(float(surface.angleDeg))
+        dx = float(body.x) - float(surface.x)
+        along = dx / cos(theta)
+        if not 0 <= along <= float(surface.length):
+            continue
+        gap = float(surface.y) - along * sin(theta) - (float(body.y) + HALF)
+        if gap > 0 and (best is None or gap < best[1]):
+            best = (surface.id, gap)
+    return best

@@ -421,4 +421,4 @@ def test_the_ai_s_rope_to_a_post_is_laid_out_beside_its_block(monkeypatch):
     assert result.drawable and [(t.bodyId, t.end) for t in result.scene.tethers] == [("b1", 1)]
     assert solve(result.scene).tension == pytest.approx(9.8, abs=0.01)
     # The board goes back to the AI with its rope to the post, so a change keeps it.
-    assert read_back(result.scene).model_dump()["tethers"] == [{"id": "t1", "block": "A", "anchor": "right"}]
+    assert read_back(result.scene).model_dump()["tethers"] == [{"id": "t1", "block": "A", "anchor": "right", "swingDeg": 0, "lengthM": None}]

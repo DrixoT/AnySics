@@ -31,7 +31,7 @@ from itertools import product
 from math import atan2, copysign, cos, degrees, hypot, radians, sin
 
 from app.schemas import (
-    BODY_SIZE, CONTACT_TOLERANCE, PULLEY_ROLL, ROLL_FACTOR, Analysis, Body, Force, Motion, Pulley, Scene, Spring, Surface, friction_pair, is_heavy, is_round,
+    BODY_SIZE, CONTACT_TOLERANCE, PULLEY_ROLL, ROLL_FACTOR, Analysis, Body, Force, Motion, Pulley, Scene, Spring, Surface, friction_pair, is_car, is_heavy, is_round,
     is_wall,
 )
 
@@ -311,7 +311,8 @@ class System:
             member.normal = normal
 
         for member in self.members.values():
-            if member.kind == "surface":
+            if member.kind == "surface" and not is_car(member.body):
+                # A car's wheels turn freely, so its surface never rubs it along.
                 mu_s, mu_k = friction_pair(member.surface)
                 if mu_s > 0:
                     self.rubs.append(Rub(member.body.id, member.surface.id, None, mu_s, mu_k, member.normal))
@@ -827,6 +828,11 @@ def _moving_hint(system: System, outcome: Outcome, groups: list[list[str]], movi
         if limit > 0:
             return f"The {abs(drive):.1f} N {noun} beats friction's {limit:.1f} N limit, so {who} at {a:.2f} m/s²{tail}."
         return f"The {abs(drive):.1f} N {noun} is not balanced, so {who} at {a:.2f} m/s²{tail}."
+
+    falling = [m for m in members.values() if m.kind == "air" and m.spring is None]
+    if len(falling) == len(members) > 1 and not system.links and not scene.appliedForces:
+        return (f"Only its weight acts on each of them, so they all fall at {system.g:.2f} m/s² whatever their mass: a heavier one "
+                f"is pulled harder but has more mass to get moving, so dropped from the same height they land together.")
 
     # A ball, cylinder or ring on its own says how it goes: rolling (friction holds its contact point), slipping, or
     # sliding without turning where nothing grips it.

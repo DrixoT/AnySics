@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, replace
 from math import cos, hypot, isfinite, radians, sin
 
-from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Scene, Surface, is_wall, validate_scene
+from app.schemas import BODY_SIZE, CONTACT_TOLERANCE, Body, Scene, Surface, Tether, is_wall, validate_scene
 from app.sketch import AIR_RADIUS, RADIUS, DrawnPlace, Drawing
 
 logger = logging.getLogger(__name__)
@@ -205,6 +205,9 @@ class _Placer:
         for hung in (*self.scene.springs, *self.scene.tethers):
             if hung.end == "hook" and hung.hookY is not None:
                 hung.hookY = float(hung.hookY) + dy
+        for tether in self.scene.tethers:
+            if tether.hookX is not None:
+                tether.hookX = float(tether.hookX) + dx
 
     # Surfaces -------------------------------------------------------------------------------------------------------
 
@@ -373,8 +376,11 @@ class _Placer:
             for hung in (*self.scene.springs, *self.scene.tethers):
                 before = old_hooks.get(hung.id)
                 if hung.bodyId == body.id and hung.end == "hook" and before is not None and before.hookY is not None:
-                    # The hook stays as far above the block as before: a spring keeps its stretch, a rope its length.
+                    # The hook stays as far above the block as before: a spring keeps its stretch, a rope its length
+                    # (and a pendulum's hook as far to its side, so it keeps its swing).
                     hung.hookY = float(body.y) - (float(old.y) - float(before.hookY))
+                    if isinstance(hung, Tether) and hung.hookX is not None and before.hookX is not None:
+                        hung.hookX = float(body.x) - (float(old.x) - float(before.hookX))
 
     def run(self) -> Scene:
         self.move(*self.offset())
@@ -397,6 +403,9 @@ def _rounded(scene: Scene) -> Scene:
     for hung in (*scene.springs, *scene.tethers):
         if hung.hookY is not None:
             hung.hookY = round(float(hung.hookY), 2)
+    for tether in scene.tethers:
+        if tether.hookX is not None:
+            tether.hookX = round(float(tether.hookX), 2)
     return scene
 
 
@@ -407,6 +416,7 @@ def _sound(scene: Scene, before: Scene) -> bool:
     numbers += [value for body in scene.bodies for value in (body.x, body.y, body.s)]
     numbers += [value for pulley in scene.pulleys for value in (pulley.x, pulley.y)]
     numbers += [hung.hookY for hung in (*scene.springs, *scene.tethers) if hung.hookY is not None]
+    numbers += [tether.hookX for tether in scene.tethers if tether.hookX is not None]
     if not all(isfinite(float(value)) and abs(float(value)) < 1e6 for value in numbers):
         return False
     if any(not 0 <= float(body.s) <= 1 for body in scene.bodies if body.surfaceId is not None):
