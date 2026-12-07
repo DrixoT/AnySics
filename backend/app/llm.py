@@ -155,7 +155,8 @@ ANALYSIS_SYSTEM = (
     "way it moves from rest), and "
     "acceleration, the size of that body's own acceleration in m/s^2 (blocks that slip on each other differ); empty "
     "when static.\n"
-    "- With a spring, every value is the one at the instant the block is released from rest.\n"
+    "- With a spring, every value is the one at the instant the scene is let go: from rest, or for a body that already "
+    "moves along its surface (a car pulling the spring, say), at its starting speed.\n"
     "- supported true, reason null.\n"
     "- hint: one short sentence a high school student can follow, with no dashes."
 )

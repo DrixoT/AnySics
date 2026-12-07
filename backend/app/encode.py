@@ -63,6 +63,10 @@ def _post_way(surface: Surface, spring: Spring) -> str:
     return _way(surface, 1 if spring.end == 1 else -1)
 
 
+# A spring within a micrometre of its natural length is at it: positions on the board are rounded.
+NATURAL = 1e-6
+
+
 def _spring_relations(scene: Scene) -> list[str]:
     lines = []
     for spring in scene.springs:
@@ -71,7 +75,7 @@ def _spring_relations(scene: Scene) -> list[str]:
             if stretch is None:
                 continue
             lines.append(f"Spring {spring.id} hangs from a fixed hook straight above {spring.bodyId} and holds it from above.")
-            if abs(stretch) < 1e-9:
+            if abs(stretch) < NATURAL:
                 lines.append(f"Spring {spring.id} is at its natural length, so it exerts no force.")
             elif stretch > 0:
                 lines.append(f"Spring {spring.id} is stretched by {stretch:.3f} m, so it pulls {spring.bodyId} up.")
@@ -85,7 +89,7 @@ def _spring_relations(scene: Scene) -> list[str]:
         post = _post_way(surface, spring)
         away = _way(surface, -1 if spring.end == 1 else 1)
         lines.append(f"Spring {spring.id} joins {body.id} to a fixed post {post} from it, along {surface.id}.")
-        if abs(stretch) < 1e-9:
+        if abs(stretch) < NATURAL:
             lines.append(f"Spring {spring.id} is at its natural length, so it exerts no force.")
         elif stretch > 0:
             lines.append(f"Spring {spring.id} is stretched by {stretch:.3f} m, so it pulls {body.id} {post}.")

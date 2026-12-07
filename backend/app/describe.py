@@ -54,12 +54,14 @@ DESCRIBE_SYSTEM = (
     "ball, cylinder or ring is as wide as a block and rolls on its surface (a rope or push on it acts at its centre, like "
     "an axle); it never sits on a block, carries one or hangs from a spring. A hollow ball is drawn as a ball, with a "
     "simplified note. A car runs on wheels that turn freely, so its surface gives it no friction along it; it never sits "
-    "on a block, carries one or holds a spring. A ball, cylinder or ring that the text says rolls needs friction to "
+    "on a block, carries one or hangs from a spring, though a spring to a post along its surface may hold it. A ball, "
+    "cylinder or ring that the text says rolls needs friction to "
     "roll: when the text gives none, give its surface muS and muK 0.4 with an assumed note.\n"
     "- A body already moving when the situation starts (rolling, sliding, driving, thrown or launched) has speedMps, its "
     "speed in m/s, and headingDeg, the way it moves in degrees counter-clockwise from the right (0 right, 90 up, 180 "
-    "left, 270 down); on a surface only the way along it counts. Only a body that no rope, tether or spring holds, that "
-    "sits on no block and carries none, can start moving; every other body starts at rest. A car that must jump a gap "
+    "left, 270 down); on a surface only the way along it counts. Only a body that no rope or tether holds, that hangs "
+    "from no spring, that sits on no block and carries none, can start moving (a spring to a post along its surface may "
+    "hold it); every other body starts at rest. A car that must jump a gap "
     "needs speed: 12 to 20 m/s when the text gives none.\n"
     "- surfaces: s1, s2, s3 from left to right. angleDeg is how steep it is (0 for a table, floor or ground; at most "
     "75 for an incline; 90 for an upright wall). risesTo is the side of its high end; draw an incline rising to the "
@@ -116,9 +118,10 @@ DESCRIBE_SYSTEM = (
     "and down the slope is 360 minus a. A push that presses a block against a wall points at the wall: 0 for a wall on "
     "the block's right, 180 for one on its left, or tilted up or down from that. A push on a block in the air is "
     "straight up or down.\n"
-    "- springs: at most one, id k1, only with a single block and no rope or tether. A block on a surface tied to a post at an end "
+    "- springs: at most one, id k1, only with a single block and no rope or tether. A block or car on a surface tied to a post at an end "
     "of that surface (anchor left, right, top or bottom), or a block in the air hanging from a hook on the ceiling "
-    "(anchor ceiling). kNPerM is the stiffness, restM the natural length in m (null when the text does not give it), "
+    "(anchor ceiling). kNPerM is the stiffness (for a car's spring the text gives none for, 2 N/m for each kg of the car, "
+    "at most 2000, with an assumed note), restM the natural length in m (null when the text does not give it), "
     "stretchM how much longer than natural the spring is at the start, in m: positive stretched, negative compressed, "
     "0 at its natural length. A block hanging at rest from a spring is stretched by m g / k; one released from the "
     "unstretched spring has stretchM 0.\n"
@@ -129,7 +132,7 @@ DESCRIBE_SYSTEM = (
     "and land, fall onto the ground, swing, tip and knock things over. AnySics cannot draw pulleys with friction, more "
     "than four blocks, three blocks stacked, a rope on a block that sits on another block, a rope wound around a "
     "cylinder (a yo-yo), a spring with two blocks or with a rope, a spring between two blocks, a speed on a body that a "
-    "rope or spring holds or that is stacked, loops or curved tracks, air resistance or a surface that moves other than "
+    "rope holds, that hangs from a spring or that is stacked, loops or curved tracks, air resistance or a surface that moves other than "
     "a seesaw. Leave such things out and say so in a note, and keep the rest of the situation. When nothing of the text can be drawn (it is not a situation with blocks and "
     "forces), set drawable false and say why in reason, one short sentence for the student; otherwise drawable true and "
     "reason null.\n\n"
@@ -170,7 +173,7 @@ DESCRIBE_SYSTEM = (
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[],"blocks":[{"label":"A","massKg":2,'
     '"on":null,"onBlock":null,"muS":null,"muK":null,"shape":"block"}],"pulleys":[],"ropes":[],"touching":[],"pushes":[],'
     '"springs":[{"id":"k1","block":"A","kNPerM":50,"anchor":"ceiling","restM":null,"stretchM":0}],"tethers":[],'
-    '"notes":[{"kind":"left out","about":"A","text":"A block on a spring starts at rest, so the 1 m/s is left out."}]}\n'
+    '"notes":[{"kind":"left out","about":"A","text":"A block hanging from a spring starts at rest, so the 1 m/s is left out."}]}\n'
     "Example. Text: \"A horizontal 40 N push holds a 2 kg book against a vertical wall. The coefficients of friction "
     "are 0.5 and 0.4.\" Sketch: "
     '{"startsFrom":"nothing","drawable":true,"reason":null,"g":9.8,"surfaces":[{"id":"s1","angleDeg":90,'

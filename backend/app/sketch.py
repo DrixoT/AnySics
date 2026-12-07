@@ -601,7 +601,8 @@ class _Layout:
         self.spring_length = (self.rest + self.stretch) * UNITS_PER_METRE
 
     def read_shapes(self) -> None:
-        """A ball, cylinder or ring rolls; one that sits on a block, carries one or holds the spring is drawn as a block."""
+        """A ball, cylinder or ring rolls; one that sits on a block, carries one or holds the spring is drawn as a block, and
+        so is a car that does any of that, though a car may hold a spring to a post along its surface."""
         self.shape: dict[str, str] = {}
         carried = set(self.base.values())
         for label, spec in self.blocks.items():
@@ -609,19 +610,23 @@ class _Layout:
             if shape != "block" and (label in self.base or label in carried):
                 self.note("simplified", f"The {shape} {label} is drawn as a block, since only blocks stack.", label)
                 shape = "block"
-            elif shape != "block" and self.spring is not None and self.spring.block == label:
-                self.note("simplified", f"The {shape} {label} is drawn as a block, since a spring holds only a block.", label)
+            elif shape != "block" and self.spring is not None and self.spring.block == label and (shape != "car" or self.spring.anchor == "ceiling"):
+                why = "only a block hangs from a spring" if self.spring.anchor == "ceiling" else "a spring holds only a block or a car"
+                self.note("simplified", f"The {shape} {label} is drawn as a block, since {why}.", label)
                 shape = "block"
             self.shape[label] = shape
 
-    def tied(self) -> set[str]:
-        """Blocks a rope, a tether or the spring holds."""
+    def tied(self, posts: bool = True) -> set[str]:
+        """Blocks a rope, a tether or the spring holds; without `posts`, not the block a spring to a post holds."""
         held = {label for rope in self.ropes for label in rope.blocks} | {spec.block for spec in self.tethers}
-        return held | ({self.spring.block} if self.spring is not None else set())
+        if self.spring is not None and (posts or self.spring.anchor == "ceiling"):
+            held.add(self.spring.block)
+        return held
 
     def read_air(self) -> None:
         """Bodies in the air held over a surface (dropped or thrown onto it) and how high, and the speed and heading of
-        every body that already moves. Only a body that nothing ties, carries or rests on moves at the start."""
+        every body that already moves. Only a body that nothing ties, carries or rests on moves at the start, though a spring
+        to a post along its surface may hold it (a car pulling the spring)."""
         tied, carried = self.tied(), set(self.base.values())
         surfaces = {spec.id: spec for spec in self.surfaces}
         self.above: dict[str, str] = {}
@@ -652,8 +657,8 @@ class _Layout:
                 speed, heading = -speed, heading + 180
             if speed < 0.01:
                 continue
-            if label in tied or label in self.base or label in carried:
-                self.note("left out", f"A tied or stacked block starts at rest, so the speed of {label} is left out.", label)
+            if label in self.tied(posts=False) or label in self.base or label in carried:
+                self.note("left out", f"A tied, hung or stacked block starts at rest, so the speed of {label} is left out.", label)
                 continue
             top = RANGES["speed"][1]
             if speed > top:

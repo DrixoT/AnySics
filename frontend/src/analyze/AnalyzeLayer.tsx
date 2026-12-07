@@ -94,8 +94,8 @@ export function AnalyzeLayer({ scene, origin, answer, elapsed, time, travel = 2,
   }) : [];
   const color = (key: string) => tokens[key as keyof ThemeTokens] as string;
   const markers = labels.flatMap(({ marker: lane, bodyId }) => {
-    // A spring's `a` turns round with the swing and is gone at rest.
-    if (!lane || live?.resting) return [];
+    // A spring's `a` turns round with the swing and is gone at rest, and while it is zero (a car passing the natural length).
+    if (!lane || live?.resting || (live && Math.abs(live.a) < 1e-9)) return [];
     const marker = live && live.a * run.direction < 0 ? { x1: lane.x2, y1: lane.y2, x2: lane.x1, y2: lane.y1 } : lane;
     const angle = Math.atan2(marker.y2 - marker.y1, marker.x2 - marker.x1), head = 8 / scale;
     const wing = (side: number) => [marker.x2 - Math.cos(angle + side * .5) * head, marker.y2 - Math.sin(angle + side * .5) * head];

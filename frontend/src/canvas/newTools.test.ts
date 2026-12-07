@@ -3,7 +3,7 @@ import { PENDULUM_REACH, constrainBodyDrag, joinSurface, piecePoses, surfaceEnd 
 import { useSceneStore } from "../scene/store";
 import type { Body, Pieces, Scene, Surface } from "../scene/types";
 import { piecesSpan, swingOf, validate } from "../scene/validate";
-import { canMove, createPlacement, mostPieces, piecesSpot, placePieces, shapeable, toolIssue } from "./placement";
+import { canMove, canSpring, carSpring, createPlacement, createSpring, mostPieces, piecesSpot, placePieces, shapeable, toolIssue } from "./placement";
 import { scrubberSpecs, writeValue } from "./Scrubber";
 
 const floor: Surface = { id: "s1", x: 0, y: 400, length: 600, angleDeg: 0, muS: .5, muK: .4 };
@@ -26,6 +26,28 @@ describe("the car", () => {
     const car = onTop.kind === "body" ? onTop.element : block("x", 0);
     expect(shapeable({ ...under, bodies: [...under.bodies, car] }, car)).toBe(false);
     expect(validate({ ...under, bodies: [...under.bodies, car] })).toEqual([]);
+  });
+  it("pulls a spring tied to a post along its surface and keeps its speed, but never hangs from one", () => {
+    const car: Body = { ...block("b1", .5), mass: 1000, shape: "car", vx: 5, vy: 0 }, scene = { ...empty(), bodies: [car] };
+    expect(canSpring(scene, car)).toBe(true);
+    // Stiff for its mass, so it swings in a few seconds over a few metres: 2 N/m for each kilogram, at most 2000 N/m.
+    const spring = createSpring(scene, car)!;
+    expect(spring).toMatchObject({ bodyId: "b1", end: 0, k: 2000 });
+    expect([carSpring(3), carSpring(300), carSpring(5000)]).toEqual([10, 600, 2000]);
+    expect(createSpring({ ...empty(), bodies: [block("b2", .5)] }, block("b2", .5))!.k).toBe(10);
+    const pulling = { ...scene, springs: [spring] };
+    expect(validate(pulling)).toEqual([]);
+    expect(canMove(pulling, car)).toBe(true);
+    expect(scrubberSpecs(pulling, "b1").map(({ kind }) => kind)).toEqual(["mass", "speed"]);
+    // In the air it takes no spring, and one hung on it anyway is flagged.
+    const flying = { ...car, surfaceId: null, x: 300, y: 100 };
+    expect(canSpring({ ...empty(), bodies: [flying] }, flying)).toBe(false);
+    const hung = { ...empty(), bodies: [{ ...flying, vx: 0 }], springs: [{ id: "k1", bodyId: "b1", end: "hook" as const, k: 20, rest: 1.5, hookY: 20 }] };
+    expect(validate(hung).map(({ code }) => code)).toEqual(["car_alone"]);
+    // A block hanging from a spring starts at rest.
+    const bob: Body = { ...block("b1", 0), surfaceId: null, x: 300, y: 200, vy: -2 }, swinging = { ...empty(), bodies: [bob], springs: [{ id: "k1", bodyId: "b1", end: "hook" as const, k: 20, rest: 1.5, hookY: 100 }] };
+    expect(validate(swinging).map(({ code }) => code)).toEqual(["speed_tied"]);
+    expect(canMove(swinging, bob)).toBe(false);
   });
   it("is a body, so a scene with four has no room for it", () => {
     const full = { ...empty(), bodies: [.1, .3, .5, .7].map((s, index) => block(`b${index}`, s)) };

@@ -287,7 +287,7 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   return { segments, rects };
 }
 
-export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
+export function layoutAnalyzeLabels(scene: Scene, answer: ShownAnalysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
   const obstacles = sceneObstacles(scene, answer, scale, overlay), hardObstacles = { segments: [...obstacles.segments], rects: [...obstacles.rects] };
   obstacles.rects.push(...softOverlay);
   const boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
@@ -393,7 +393,9 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     const { force } = segment, end = segment.pushed ? segment.start : segment.end, direction = segment.pushed ? { x: -segment.direction.x, y: -segment.direction.y } : segment.direction;
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
     if (!symbol) continue;
-    const value = valued.get(segment), text = value === undefined ? symbol : `T = ${value.toFixed(1)} N`;
+    // A spring run's answer at an instant (one scale over the run) gives its spring arrow the force of that instant.
+    const live = force.type === "spring" && answer.newtonLength !== undefined ? force.magnitude : undefined;
+    const value = valued.get(segment), text = value !== undefined ? `T = ${value.toFixed(1)} N` : live !== undefined ? `Fs = ${live.toFixed(1)} N` : symbol;
     labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }, segment), kind: value === undefined ? "force" : "tension", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   for (const { rope, tension } of pulls) {

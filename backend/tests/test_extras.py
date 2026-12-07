@@ -7,7 +7,7 @@ from math import cos, radians, sin
 import pytest
 
 from app.encode import physical_scene
-from app.schemas import Body, Pieces, Scene, Surface, Tether, stand_of, swing_of, validate_scene
+from app.schemas import Body, Pieces, Scene, Spring, Surface, Tether, stand_of, swing_of, validate_scene
 from app.sketch import FLOOR, Sketch, lay_out, read_back
 from app.solver import is_classic, solve
 
@@ -150,3 +150,57 @@ def test_a_block_sliding_on_a_rough_floor_is_played_but_not_solved():
                   bodies=[Body(id="b1", label="A", mass=1, surfaceId="s1", s=0.2, x=0, y=0, vx=3)], pulleys=[], ropes=[], appliedForces=[])
     answer = solve(scene)
     assert not answer.supported and "rough surface" in answer.reason
+
+
+def test_a_car_pulls_a_spring_tied_to_a_post_and_the_spring_slows_it():
+    # A 1000 kg car driving away from a post at 5 m/s, its 2000 N/m spring at its natural length.
+    given = sketch(surfaces=[surface("s1", 0, blocks=["A"], mu=0.5)], blocks=[block("A", 1000, "s1", shape="car", speedMps=5, headingDeg=0)],
+                   springs=[{"id": "k1", "block": "A", "kNPerM": 2000, "anchor": "left", "restM": 2, "stretchM": 0}])
+    drawing = lay_out(given)
+    assert drawing.problems == [] and validate_scene(drawing.scene) == []
+    car = drawing.scene.bodies[0]
+    assert car.shape == "car" and car.vx == pytest.approx(5) and drawing.scene.springs[0].end == 0
+    assert lay_out(read_back(drawing.scene)).scene == drawing.scene
+    # Nothing pulls it yet: its forces balance, so it keeps its speed at the instant it is let go.
+    answer = solve(drawing.scene)
+    assert answer.supported and answer.regime == "static" and answer.motion == []
+    assert "natural length" in answer.hint and "pulls back 2000 N harder for each metre and slows the car" in answer.hint
+    # Let go 1 m stretched, the spring already pulls it back: 2000 N on 1000 kg, 2 m/s² toward the post.
+    stretched = drawing.scene.model_copy(update={"springs": [drawing.scene.springs[0].model_copy(update={"rest": 1.0})]})
+    assert validate_scene(stretched) == []
+    pulled = solve(stretched)
+    assert pulled.regime == "moving" and pulled.motion[0].directionDeg == pytest.approx(180)
+    assert pulled.acceleration == pytest.approx(2.0, abs=1e-6)
+    assert "slows it at 2.00 m/s²" in pulled.hint
+
+
+def test_a_spring_holds_a_moving_body_only_from_a_post_along_its_surface():
+    floor = Surface(id="s1", x=0, y=400, length=500, angleDeg=0, muS=0.0, muK=0.0)
+    sliding = Scene(surfaces=[floor], bodies=[Body(id="b1", label="A", mass=2, surfaceId="s1", s=0.5, x=0, y=0, vx=3)], pulleys=[], ropes=[],
+                    appliedForces=[], springs=[Spring(id="k1", bodyId="b1", end=0, k=10, rest=5.55)])
+    assert validate_scene(sliding) == [] and solve(sliding).supported
+    # A car never hangs from a spring, and a block that hangs from one starts at rest.
+    hung = Scene(surfaces=[], bodies=[Body(id="b1", label="A", mass=2, surfaceId=None, s=0, x=200, y=200, vy=-1)], pulleys=[], ropes=[],
+                 appliedForces=[], springs=[Spring(id="k1", bodyId="b1", end="hook", k=20, rest=1.5, hookY=100)])
+    assert [issue.code for issue in validate_scene(hung)] == ["speed_tied"]
+    car = hung.model_copy(update={"bodies": [hung.bodies[0].model_copy(update={"shape": "car", "vy": 0})]})
+    assert [issue.code for issue in validate_scene(car)] == ["car_alone"]
+    # Analyze swings the spring's block on its own, so a spring beside dominoes is not worked out.
+    beside = sliding.model_copy(update={"surfaces": [floor, Surface(id="s2", x=0, y=600, length=500, angleDeg=0, muS=0.5, muK=0.4)],
+                                        "pieces": [Pieces(id="d1", kind="dominoes", surfaceId="s2", s=0.5, count=4, mass=0.1)]})
+    assert validate_scene(beside) == []
+    answer = solve(beside)
+    assert not answer.supported and "spring" in answer.reason
+
+
+def test_describe_keeps_a_car_on_a_post_spring_but_hangs_only_a_block():
+    on_post = lay_out(sketch(surfaces=[surface("s1", 0, blocks=["A"])], blocks=[block("A", 1000, "s1", shape="car", speedMps=4, headingDeg=180)],
+                             springs=[{"id": "k1", "block": "A", "kNPerM": 2000, "anchor": "right", "restM": None, "stretchM": 0}]))
+    assert on_post.problems == [] and on_post.scene.bodies[0].shape == "car" and on_post.scene.bodies[0].vx == pytest.approx(-4)
+    assert not any("left out" == note.kind for note in on_post.notes)
+    hanging = lay_out(sketch(blocks=[block("A", 1000, shape="car", speedMps=2, headingDeg=270)],
+                             springs=[{"id": "k1", "block": "A", "kNPerM": 2000, "anchor": "ceiling", "restM": None, "stretchM": 0}]))
+    assert hanging.problems == [] and validate_scene(hanging.scene) == []
+    assert hanging.scene.bodies[0].shape == "block" and not hanging.scene.bodies[0].vy
+    assert any("only a block hangs from a spring" in note.text for note in hanging.notes)
+    assert any("speed of A is left out" in note.text for note in hanging.notes)

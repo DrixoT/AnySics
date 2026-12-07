@@ -43,9 +43,9 @@ const messages = {
   seesaw_mass: "Give the seesaw's plank a mass of zero or more.",
   seesaw_load: "On a seesaw, put blocks or balls only, with no rope, spring or block on top.",
   speed_range: "Keep a starting speed under 40 m/s.",
-  car_alone: "A car cannot sit on a block, carry one or hold a spring.",
+  car_alone: "A car cannot sit on a block, carry one or hang from a spring.",
   swing_range: "Pull a pendulum out at most 80° from straight down.",
-  speed_tied: "Only a body that no rope or spring holds, on nothing and carrying nothing, can start moving.",
+  speed_tied: "Only a body that no rope holds and that hangs from no spring, on nothing and carrying nothing, can start moving.",
 } as const;
 
 export const MAX_BODIES = 4, MAX_ROPES = 3, MAX_PULLEYS = 3, MAX_PIECES = 3;
@@ -111,12 +111,15 @@ export function validate(scene: Scene): ValidationIssue[] {
   }
   /** Whether a rope, a spring or a rope to a post holds a body. */
   const held = (body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || [...scene.springs, ...scene.tethers].some((item) => item.bodyId === body.id);
+  /** Whether a body may not start moving for what holds it: a rope, a rope to a post or a hook spring. A spring to a post along its surface may hold a body that already moves (a car pulling it). */
+  const stays = (body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || scene.tethers.some((item) => item.bodyId === body.id)
+    || scene.springs.some((spring) => spring.bodyId === body.id && spring.end === "hook");
   const carries = (body: Body) => scene.bodies.some((other) => other.onBodyId === body.id);
 
   for (const body of scene.bodies) {
     if (body.mass <= 0) issues.push(issue("mass_positive", body.id));
     if (Math.hypot(body.vx ?? 0, body.vy ?? 0) > TOP_SPEED) issues.push(issue("speed_range", body.id));
-    else if (isMoving(body) && (held(body) || !!body.onBodyId || carries(body))) issues.push(issue("speed_tied", body.id));
+    else if (isMoving(body) && (stays(body) || !!body.onBodyId || carries(body))) issues.push(issue("speed_tied", body.id));
     if (isCar(body) && (!!body.onBodyId || carries(body))) issues.push(issue("car_alone", body.id));
     const support = body.surfaceId === null ? undefined : surfaces.get(body.surfaceId);
     if (support && isSeesaw(support) && (held(body) || carries(body))) issues.push(issue("seesaw_load", body.id));
@@ -190,7 +193,7 @@ export function validate(scene: Scene): ValidationIssue[] {
   for (const spring of scene.springs) {
     const body = bodies.get(spring.bodyId);
     if (!body) issues.push(issue("spring_unknown_ref", spring.id));
-    else if (isCar(body)) issues.push(issue("car_alone", body.id));
+    else if (isCar(body) && spring.end === "hook") issues.push(issue("car_alone", body.id));
     else if (isRound(body)) issues.push(issue("spring_round", spring.id));
     else if (spring.end === "hook") {
       if (!airborne(body)) issues.push(issue("spring_unknown_ref", spring.id));

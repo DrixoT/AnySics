@@ -10,18 +10,22 @@ import { newId } from "../scene/id";
 export const canPush = (scene: Scene, body: Body) => !scene.appliedForces.some((force) => force.bodyId === body.id);
 const roped = (scene: Scene, body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id);
 /**
- * The scene's one spring: from a post along a block's surface, or from a hook above a block in the air with no rope.
- * Never on a ball, a cylinder or a ring.
+ * The scene's one spring: from a post along a block's or a car's surface, or from a hook above a block in the air with
+ * no rope. Never on a ball, a cylinder or a ring, and a car never hangs from one.
  */
-export const canSpring = (scene: Scene, body: Body) => scene.springs.length === 0 && !isRound(body) && (body.surfaceId !== null || (inAir(body) && !roped(scene, body)));
+export const canSpring = (scene: Scene, body: Body) => scene.springs.length === 0 && !isRound(body) && (body.surfaceId !== null || (inAir(body) && !isCar(body) && !roped(scene, body)));
 /**
  * Whether a body may become a ball, a cylinder or a ring: one never sits on a block, carries one or holds a spring. A car
  * stays a car (the rail places it).
  */
 export const shapeable = (scene: Scene, body: Body) => !isCar(body) && !body.onBodyId && !scene.bodies.some((other) => other.onBodyId === body.id) && !scene.springs.some((spring) => spring.bodyId === body.id);
-/** Whether a body may start moving: no rope, spring or rope to a post holds it, and it sits on nothing and carries nothing. */
+/**
+ * Whether a body may start moving: no rope or rope to a post holds it, it hangs from no spring, and it sits on nothing
+ * and carries nothing. A spring to a post along its surface may hold it (a car pulling the spring).
+ */
 export const canMove = (scene: Scene, body: Body) => !body.onBodyId && !scene.bodies.some((other) => other.onBodyId === body.id)
-  && !scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) && ![...scene.springs, ...scene.tethers].some((item) => item.bodyId === body.id);
+  && !scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) && !scene.tethers.some((item) => item.bodyId === body.id)
+  && !scene.springs.some((spring) => spring.bodyId === body.id && spring.end === "hook");
 /** A starting speed `speed` (m/s) along a surface, toward its end when positive, as a body's velocity (x right, y up). */
 export function alongSurface(surface: Surface, speed: number) {
   const unit = slopeUnit(surface);
@@ -59,6 +63,9 @@ export const nextLabel = (scene: Scene): Label => (["A", "B", "C", "D"] as const
 /** A pushed block in the air: straight up unless the drag points down. */
 export const airAngle = (angleDeg: number) => Math.sin(angleDeg * Math.PI / 180) < 0 ? 270 : 90;
 
+/** The stiffness a new spring on a car of `mass` kg gets: 2 N/m for each kilogram, from 10 to 2000 N/m. */
+export const carSpring = (mass: number) => Math.min(2000, Math.max(10, Math.round(2 * mass)));
+
 export function createSpring(scene: Scene, body: Body): Spring | null {
   if (!canSpring(scene, body)) return null;
   if (inAir(body)) {
@@ -72,7 +79,9 @@ export function createSpring(scene: Scene, body: Body): Spring | null {
   const end = ends.find((value) => Math.abs(body.s - value) * surface.length - BODY_SIZE / 2 >= SPRING_MIN);
   if (end === undefined) return null;
   const length = Math.abs(body.s - end) * surface.length - BODY_SIZE / 2;
-  return { id: newId("k"), bodyId: body.id, end, k: 10, rest: length / PX_PER_METRE };
+  // At its natural length. A car gets a spring stiff for its mass (k = 2·m, at most 2000 N/m), so it swings in a few
+  // seconds and a few metres instead of running off the end of its surface.
+  return { id: newId("k"), bodyId: body.id, end, k: isCar(body) ? carSpring(body.mass) : 10, rest: length / PX_PER_METRE };
 }
 
 /** A full scene's line: what is already there and how to make room, anchored to that element. */

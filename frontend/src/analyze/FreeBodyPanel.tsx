@@ -3,7 +3,7 @@ import { Check, Warning, X } from "@phosphor-icons/react";
 import type { Scene } from "../scene/types";
 import type { Analysis } from "./api";
 import { freeBodyOf, useFreeBody, type FreeBody, type FreeBodyForce } from "./freeBody";
-import { answerAt, springRun } from "./oscillation";
+import { freeBodyAnswerAt } from "./oscillation";
 import { CAR_CABIN, CAR_CHASSIS, CAR_WHEELS } from "../scene/geometry";
 
 /** A car as the diagram draws its body: the canvas's own outline, 24 wide like the block, on its two wheels. */
@@ -90,7 +90,7 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
   // A new answer or scene closes the view; it belongs to the answer it was opened on.
   useEffect(() => { close(); }, [answer, scene, close]);
   if (!bodyId || !answer?.supported) return null;
-  const shown = springRun(scene, answer) ? answerAt(scene, answer, t) : answer;
+  const shown = freeBodyAnswerAt(scene, answer, t);
   const view = freeBodyOf(scene, shown, bodyId);
   if (!view) return null;
   const balanced = view.rows.every(({ balanced }) => balanced) && (view.roll?.balanced ?? true);

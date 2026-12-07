@@ -3,6 +3,7 @@ import { BODY_SIZE, CAR_CABIN, CAR_CHASSIS, CAR_WHEELS, PX_PER_METRE, ROLL_FACTO
 import { PLANK, isMoving, pieceSize } from "../scene/validate";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
+import { withSpringMotion } from "./oscillation";
 
 /**
  * Analyze plays out with a rigid-body physics engine (planck.js, a port of Box2D) what keeps no one acceleration for
@@ -58,10 +59,12 @@ export function playsOut(scene: Scene) {
 
 /**
  * The answer to play. A scene the physics engine plays out is played even where the solver could not work out its forces
- * (a block let go sliding on a rough floor, a push on a seesaw): with no arrows, and the reason as its line.
+ * (a block let go sliding on a rough floor, a push on a seesaw): with no arrows, and the reason as its line. A car or
+ * block let go moving on a spring plays as a spring run even when its forces balance at the start (`withSpringMotion`).
  */
 export function playable(scene: Scene, answer: Analysis): Analysis {
-  if (answer.supported || !physicsRun(scene)) return answer;
+  if (answer.supported) return withSpringMotion(scene, answer);
+  if (!physicsRun(scene)) return answer;
   const reason = answer.reason?.trim() || "The forces here are not worked out yet.";
   return { ...answer, supported: true, forces: [], motion: [], drive: 0, maxStaticFriction: 0, regime: "moving", acceleration: 0, tension: null, hint: `${reason} It plays out here all the same.` };
 }

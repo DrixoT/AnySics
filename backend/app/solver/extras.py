@@ -14,6 +14,7 @@ is let go, and each body's acceleration then, which the AI's answer is checked a
 - A car's wheels turn freely, so its surface gives it no friction along it (the general solver leaves its friction out).
 - A body that already moves feels the forces it would at rest when nothing rubs it: a car, a ball rolling with its
   speed, a block on a smooth surface, a body in the air. A block that starts sliding on a rough surface is not solved.
+  A car or block on a spring along its surface may already move too: Analyze swings it on the spring from there.
 - Dominoes and bricks stand still until something hits them, so they take no part in the answer.
 """
 
@@ -22,7 +23,7 @@ from math import atan2, cos, degrees, hypot, radians, sin
 from app.schemas import (
     Analysis, Body, Force, Motion, Scene, Surface, is_car, is_moving, is_round, is_seesaw, is_wall, swing_of,
 )
-from app.solver.system import solve_system
+from app.solver.system import solve_system, surface_stretch
 
 UNITS_PER_METRE = 40
 
@@ -171,8 +172,39 @@ def _way(scene: Scene, body: Body, x: float, y: float) -> str:
     return "up the slope" if rising else "down the slope"
 
 
+def _spring_hint(scene: Scene, body: Body, answer: Analysis) -> str | None:
+    """The sentence for a body on a spring along its surface that already moves: it sets off stretching or squeezing the
+    spring, which pulls or pushes back harder the further it goes. None for a body no such spring holds."""
+    spring = next((item for item in scene.springs if item.bodyId == body.id and item.end != "hook"), None)
+    surface = next((item for item in scene.surfaces if item.id == body.surfaceId), None)
+    if spring is None or surface is None:
+        return None
+    speed, noun, k = _speed(body), _noun(body), float(spring.k)
+    way = _way(scene, body, float(body.vx), float(body.vy))
+    theta = radians(float(surface.angleDeg))
+    # Along the surface toward its end; the post stands at its start (end 0) or its end (end 1).
+    along = float(body.vx) * cos(theta) + float(body.vy) * sin(theta)
+    away = (along > 0) == (spring.end == 0)
+    stretches, back = ("stretches", "pulls back") if away else ("squeezes", "pushes back")
+    lead = f"The {noun} sets off {way} at {speed:.1f} m/s"
+    motion = next((item for item in answer.motion if item.bodyId == body.id), None)
+    if motion is None:
+        # Within a micrometre of its natural length, as drawn (positions are rounded).
+        stretch = surface_stretch(scene, spring) or 0.0
+        start = "with the spring at its natural length, so nothing pulls it yet" if abs(stretch) < 1e-6 else "with the forces on it balanced"
+        return f"{lead} {start}. As the spring {stretches}, it {back} {k:g} N harder for each metre and slows the {noun}."
+    a = motion.acceleration if motion.acceleration is not None else answer.acceleration
+    heading, direction = atan2(float(body.vy), float(body.vx)), radians(motion.directionDeg)
+    verb = "slows it" if cos(heading - direction) < 0 else "speeds it up"
+    return (f"{lead}, and the {abs(answer.drive):.1f} N net force {_way(scene, body, cos(direction), sin(direction))} {verb} at {a:.2f} m/s². "
+            f"As the spring {stretches}, it {back} {k:g} N harder for each metre.")
+
+
 def _moving_hint(scene: Scene, body: Body, answer: Analysis) -> str:
     """The sentence for one body that already moves: it keeps going, or what speeds it up or slows it down."""
+    sprung = _spring_hint(scene, body, answer)
+    if sprung is not None:
+        return sprung
     speed, noun = _speed(body), _noun(body)
     way = _way(scene, body, float(body.vx), float(body.vy))
     motion = next((item for item in answer.motion if item.bodyId == body.id), None)
@@ -228,6 +260,9 @@ def _general(scene: Scene, skip: set[str]) -> tuple[_Part | None, str | None]:
 def solve_extras(scene: Scene) -> Analysis:
     pendulums = pendulum_ids(scene)
     seesaws = [surface for surface in scene.surfaces if is_seesaw(surface)]
+    # Analyze swings a spring's block on its own, so the physics engine cannot play the rest of such a scene beside it.
+    if scene.springs and (pendulums or seesaws or scene.pieces):
+        return Analysis(supported=False, reason="A spring with a pendulum, a seesaw, dominoes or bricks is not worked out yet.")
     loads = {body.id for body in scene.bodies if any(body.surfaceId == plank.id for plank in seesaws)}
     if any(force.bodyId in loads for force in scene.appliedForces):
         return Analysis(supported=False, reason="A push on a body on a seesaw is not worked out yet.")

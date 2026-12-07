@@ -312,7 +312,7 @@ def test_a_round_body_that_would_stack_or_hang_from_the_spring_is_drawn_as_a_blo
     sprung = lay_out(sketch(surfaces=[surface(blocks=["A"])], blocks=[{**block("A", on="s1"), "shape": "ring"}],
                             springs=[{"id": "k1", "block": "A", "kNPerM": 50, "anchor": "left", "restM": None, "stretchM": 0.1}]))
     assert sprung.problems == [] and sprung.scene.bodies[0].shape == "block"
-    assert "The ring A is drawn as a block, since a spring holds only a block." in [note.text for note in sprung.notes]
+    assert "The ring A is drawn as a block, since a spring holds only a block or a car." in [note.text for note in sprung.notes]
 
 
 def test_a_pulley_with_mass_keeps_it_through_the_layout_and_back():

@@ -249,9 +249,9 @@ MESSAGES = {
     "seesaw_mass": "Give the seesaw's plank a mass of zero or more.",
     "seesaw_load": "On a seesaw, put blocks or balls only, with no rope, spring or block on top.",
     "speed_range": "Keep a starting speed under 40 m/s.",
-    "car_alone": "A car cannot sit on a block, carry one or hold a spring.",
+    "car_alone": "A car cannot sit on a block, carry one or hang from a spring.",
     "swing_range": "Pull a pendulum out at most 80° from straight down.",
-    "speed_tied": "Only a body that no rope or spring holds, on nothing and carrying nothing, can start moving.",
+    "speed_tied": "Only a body that no rope holds and that hangs from no spring, on nothing and carrying nothing, can start moving.",
 }
 
 
@@ -369,7 +369,9 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         if (float(body.vx) ** 2 + float(body.vy) ** 2) ** 0.5 > TOP_SPEED:
             issues.append(_issue("speed_range", body.id))
         elif is_moving(body):
-            tied = any(body.id in (rope.fromBodyId, rope.toBodyId) for rope in scene.ropes) or any(item.bodyId == body.id for item in (*scene.springs, *scene.tethers))
+            # A spring along its surface may hold a body that already moves (a car pulling it); a rope or a hook spring may not.
+            hung = any(spring.bodyId == body.id and spring.end == "hook" for spring in scene.springs)
+            tied = any(body.id in (rope.fromBodyId, rope.toBodyId) for rope in scene.ropes) or any(item.bodyId == body.id for item in scene.tethers) or hung
             if tied or body.onBodyId is not None or any(other.onBodyId == body.id for other in scene.bodies):
                 issues.append(_issue("speed_tied", body.id))
         if is_car(body) and (body.onBodyId is not None or any(other.onBodyId == body.id for other in scene.bodies)):
@@ -473,7 +475,7 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         body = bodies.get(spring.bodyId)
         if body is None:
             issues.append(_issue("spring_unknown_ref", spring.id))
-        elif is_car(body):
+        elif is_car(body) and spring.end == "hook":
             issues.append(_issue("car_alone", body.id))
         elif is_round(body):
             issues.append(_issue("spring_round", spring.id))

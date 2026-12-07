@@ -274,8 +274,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   takes the side the rest of the scene leaves clear, and the pulley's `μ 0`
   chip moves off the wheel's upper right when the cluster or a rope is
   there. The scrubbers by element: a body's m (with the μs and μk under a
-  stacked block) and, for a body free to move (no rope, spring or post
-  holds it, it sits on nothing and carries nothing), its starting speed: v
+  stacked block) and, for a body free to move (no rope or rope to a post
+  holds it, it hangs from no spring, it sits on nothing and carries
+  nothing; a spring to a post along its surface may hold it), its
+  starting speed: v
   along its surface (negative runs back toward the surface's start), or vx
   and vy in the air; a surface's θ, μs and μk, a seesaw's plank mass M and
   pivot d (metres from its left end) in place of θ; a push's F, a spring's
@@ -346,7 +348,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   short of the post.
 - Car: as wide as a block, a chassis with a cabin facing the way it
   starts, on two Ink wheels whose spokes turn as they roll; its mass sits
-  on the chassis. It never stacks, holds a spring or changes shape.
+  on the chassis. It never stacks, hangs from a spring or changes shape.
+  A spring from a post along its surface may hold it (new on a car, it is
+  stiff for its mass: 2 N/m a kilogram, at most 2000 N/m), and it keeps its
+  speed, so it drives off stretching or squeezing the spring.
 - Pendulum: a ball on a 2px Muted rope from a small hook ring at the end
   of a stand's arm: a 3px Ink post on a hatched foot, standing clear of
   the widest swing. In Build a Cobalt handle on the hook (shown while the
@@ -394,6 +399,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and its arrow stays.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
+- Spring run: a block let go on a spring, or a car driving off on one,
+  swings on it. Its arrows, `a` and labels are those of each instant, on
+  one scale over the whole run; the spring's arrow reads its value then
+  (`Fs = 5708.2 N`), and the `a` arrow hides while `a` is zero (a car
+  passing the natural length). The free-body view sums the same instant.
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
 
 ## 6. Layout Principles

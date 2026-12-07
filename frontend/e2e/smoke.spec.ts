@@ -578,3 +578,59 @@ test("the rail's second group places a car, dominoes, bricks, a seesaw and a pen
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(element("Dominoes, 6")).toHaveCount(1);
 });
+
+test("a car pulls a spring tied to a post: it keeps its speed, and Analyze shows the spring stopping it and pulling it back", async ({ page }) => {
+  const floor = { id: "s1", x: 0, y: 420, length: 1300, angleDeg: 0, muS: 0.5, muK: 0.4 };
+  const scene = { version: 2, g: 9.8, surfaces: [floor], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [], tethers: [], pieces: [] };
+  await page.goto("/");
+  await page.evaluate((scene) => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); localStorage.setItem("anysics.scene", JSON.stringify(scene)); }, scene);
+  await page.reload();
+  type Camera = { getStage: () => { container: () => HTMLElement }; getAbsoluteTransform: () => { point: (point: { x: number; y: number }) => { x: number; y: number } } };
+  const toPage = (x: number, y: number) => page.evaluate(([x, y]) => {
+    const stage = (window as unknown as { Konva: { stages: { getLayers: () => { getChildren: () => Camera[] }[] }[] } }).Konva.stages[0], camera = stage.getLayers()[0].getChildren()[0];
+    const point = camera.getAbsoluteTransform().point({ x, y }), rect = camera.getStage().container().getBoundingClientRect();
+    return { x: rect.left + point.x, y: rect.top + point.y };
+  }, [x, y]);
+  const rail = page.locator('aside[aria-label="Tools"]');
+  const element = (label: string) => page.locator(`#stage-host .canvas-element-button[aria-label="${label}"]`);
+  await expect(element("Surface")).toHaveCount(1);
+  // A car from the rail, driving at 5 m/s, then the spring tool on it: a spring from the post at the floor's start, stiff for a tonne.
+  const box = await rail.getByRole("button", { name: "Car", exact: true }).boundingBox(), target = await toPage(400, 395);
+  if (!box) throw new Error("no Car on the rail");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 3 });
+  await page.mouse.move(target.x, target.y, { steps: 12 });
+  await page.mouse.up();
+  await expect(element("Car A")).toHaveCount(1);
+  await rail.getByRole("button", { name: "Spring", exact: true }).click();
+  const car = await toPage(400, 395);
+  await page.mouse.click(car.x, car.y);
+  await expect(page.locator('.canvas-element-button[aria-label^="Spring,"]')).toHaveAttribute("aria-label", "Spring, k 2000 N/m, x = 0.00 m");
+  await page.keyboard.press("Escape");
+  // It keeps its speed, and nothing on the board needs fixing.
+  await element("Car A").focus();
+  await expect(page.getByRole("button", { name: "Starting speed along the surface in metres per second, negative back toward its start" })).toContainText("5.0");
+  await expect(page.getByText(/^(A car cannot|Only a body)/)).toHaveCount(0);
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
+  await assertTextCensus(page);
+
+  // Analyze: it sets off at 5 m/s with the spring slack, stretches it 3.54 m as it stops, and swings back; nothing rubs it,
+  // so the run plays its 6 s cap. Its spring arrow reads the force of each instant.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  const time = page.getByRole("slider", { name: "Time" });
+  await expect(time).toHaveAttribute("aria-valuemax", "6");
+  await time.focus();
+  await page.keyboard.press("Home");
+  await expect(time).toHaveAttribute("aria-valuetext", "t = 0.00 s, x = 0.00 m, v = 5.00 m/s");
+  await page.keyboard.press("End");
+  await expect(time).toHaveAttribute("aria-valuetext", "t = 6.00 s, x = 2.85 m, v = -2.95 m/s");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { isVisible: () => boolean; text: () => string }[] }[] } }).Konva.stages.some((stage) => stage.find("Text").some((text) => text.isVisible() && /^Fs = 5708\.\d N$/.test(text.text()))))).toBe(true);
+  await assertTextCensus(page);
+  // Its free-body view adds up the spring's pull to m·a.
+  await page.getByRole("button", { name: "Car A" }).press("Enter");
+  const view = page.getByRole("region", { name: "Free-body diagram of car A" });
+  await expect(view).toBeVisible();
+  await expect(view.getByLabel("adds up", { exact: true })).toHaveCount(2);
+});
