@@ -33,7 +33,7 @@ const seconds = (t: number) => t.toFixed(2);
  * `t = 1.20 s`. It travels with the playback, and dragging it (or pressing anywhere on the track) pauses and sets `t`.
  */
 function TimeTrack({ analyze, sliderRef }: { analyze: AnalyzeScene; sliderRef: RefObject<HTMLDivElement | null> }) {
-  const { t, travel, playback: { answer }, analyzeLayout: { track } } = analyze, length = (track?.width ?? 0) - THUMB_WIDTH;
+  const { t, travel, steps, playback: { answer }, analyzeLayout: { track } } = analyze, length = (track?.width ?? 0) - THUMB_WIDTH;
   const scrub = useScrub(analyze, "thumb", (event, grab) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - THUMB_WIDTH / 2 - grab) / length) * travel, () => sliderRef.current?.focus({ preventScroll: true }));
   // Under reduced motion nothing moves on its own, so a still ring marks the thumb as the thing to move until the first scrub.
   const [scrubbed, setScrubbed] = useState(false), seek = (time: number) => { setScrubbed(true); scrub.seek(time); };
@@ -52,10 +52,10 @@ function TimeTrack({ analyze, sliderRef }: { analyze: AnalyzeScene; sliderRef: R
     onPointerDown={(event) => { const thumb = (event.target as HTMLElement).closest("[role=slider]"); setScrubbed(true); scrub.onPointerDown(event, thumb ? event.clientX - thumb.getBoundingClientRect().left - THUMB_WIDTH / 2 : 0); }}
     onPointerMove={scrub.onPointerMove} onPointerUp={scrub.release} onPointerCancel={scrub.release} onLostPointerCapture={scrub.release}>
     {/* The rail matches the net-pull gauge and starts at the button; t maps to the thumb's centre. Ticks, seated on the
-        rail's top edge, mark the eight equal time steps of the motion dots. */}
+        rail's top edge, mark the equal time steps of the motion dots (eight, or sixteen for a run the physics engine plays). */}
     <div aria-hidden="true" className="absolute top-[25px] h-[6px] rounded-[3px] border border-hairline bg-paper" style={{ left: 0, right: THUMB_WIDTH / 2 }}>
       <div className="absolute inset-y-[-1px] left-[-1px] rounded-[3px] bg-accent" style={{ width: THUMB_WIDTH / 2 + at + 1 }} />
-      {Array.from({ length: 7 }, (_, index) => <span key={index} className={`absolute top-[-5px] h-[4px] w-px ${(index + 1) / 8 <= t / travel ? "bg-accent" : "bg-muted opacity-60"}`} style={{ left: THUMB_WIDTH / 2 + (index + 1) / 8 * length - 1.5 }} />)}
+      {Array.from({ length: steps - 1 }, (_, index) => <span key={index} className={`absolute top-[-5px] h-[4px] w-px ${(index + 1) / steps <= t / travel ? "bg-accent" : "bg-muted opacity-60"}`} style={{ left: THUMB_WIDTH / 2 + (index + 1) / steps * length - 1.5 }} />)}
     </div>
     <div ref={sliderRef} role="slider" tabIndex={0} aria-label="Time" title="Time" aria-valuemin={0} aria-valuemax={Number(seconds(travel))} aria-valuenow={Number(seconds(t))} aria-valuetext={valueText}
       className="analyze-time-thumb absolute top-[6px] flex h-11 items-center justify-center gap-1 rounded-control border bg-panel font-mono text-[13px] tabular-nums text-ink shadow-sm"
@@ -73,7 +73,7 @@ const PLOT = { left: 26, right: GRAPH_SIZE.width - 24 }, X_PLOT = { top: 32, bot
 
 /** x(t) and v(t) of the AI's answer, solid up to `t` and ghosted after, with one cursor through both. Dragging either scrubs `t`. */
 function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlider: () => void }) {
-  const { t, travel, playback: { answer }, analyzeLayout: { graphs } } = analyze;
+  const { t, travel, steps, playback: { answer }, analyzeLayout: { graphs } } = analyze;
   const scrub = useScrub(analyze, "plot", (event) => clamp01((event.clientX - event.currentTarget.getBoundingClientRect().left - PLOT.left) / (PLOT.right - PLOT.left)) * travel, focusSlider);
   if (!graphs || !answer) return null;
   // One sampled curve per plot, from the same motion the bodies follow (a parabola and a line, or a decaying swing).
@@ -122,7 +122,7 @@ function TimeGraphs({ analyze, focusSlider }: { analyze: AnalyzeScene; focusSlid
       {t > 0 && <path d={xPath(0, t)} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" />}
       {t > 0 && <path d={vPath(0, t)} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />}
       {/* The canvas's equal-time dots, on the x(t) curve: growing rises for equal steps of t. */}
-      {Array.from({ length: 8 }, (_, index) => { const time = (index + 1) / 8 * travel; return time <= t + 1e-6 ? <circle key={index} cx={X(time)} cy={Y(X_PLOT, motion(time).x, xRange)} r="2.5" fill="var(--muted)" stroke="var(--panel)" strokeWidth="1" /> : null; })}
+      {Array.from({ length: steps }, (_, index) => { const time = (index + 1) / steps * travel; return time <= t + 1e-6 ? <circle key={index} cx={X(time)} cy={Y(X_PLOT, motion(time).x, xRange)} r="2.5" fill="var(--muted)" stroke="var(--panel)" strokeWidth="1" /> : null; })}
       {/* The cursor: one full-strength line through both plots, with a grab handle where it meets the t-axis. */}
       {[X_PLOT, V_PLOT].map((plot) => <path key={`cursor-${plot.top}`} d={`M${cursor} ${plot.top - 4} V${plot.bottom}`} stroke="var(--accent)" strokeWidth="1.5" />)}
       <rect x={cursor - 4} y={V_PLOT.bottom} width="8" height="8" rx="2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />

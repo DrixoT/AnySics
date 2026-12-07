@@ -1,5 +1,7 @@
-import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceAnchor, isWall, postMark, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, supportSurface, surfaceEnd, surfaceNormal, tetherGeometry, tetherPoints } from "../scene/geometry";
-import type { Body, Rope, Scene, Spring, Surface, Tether } from "../scene/types";
+import { BODY_SIZE, SPRING_WIDTH, bodyPose, cliffDepth, forceAnchor, fulcrumOf, isWall, pieceCorners, piecePoses, postMark, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, standOf, supportSurface, surfaceEnd, surfaceNormal, tetherGeometry, tetherPoints } from "../scene/geometry";
+import { pieceSize } from "../scene/validate";
+import { physicsRun, physicsSceneAt } from "./physics";
+import type { Body, Pieces, Rope, Scene, Spring, Surface, Tether } from "../scene/types";
 import type { Analysis } from "./api";
 import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
 import { overlaps } from "./beats";
@@ -88,7 +90,27 @@ export function tetherBox(scene: Scene, tether: Tether): LabelRect | null {
   const layout = tetherGeometry(scene, tether);
   if (!layout) return null;
   const mark = postMark(layout), points = [...tetherPoints(layout, tether.length), mark.start.x, mark.start.y, mark.end.x, mark.end.y];
+  // A pendulum's stand: its foot on the ground, its post and the arm out to the hook.
+  const stand = standOf(scene, tether);
+  if (stand) points.push(stand.foot.from, stand.footY, stand.foot.to, stand.footY + 10, stand.postX, stand.armY, stand.hookX, stand.armY);
   const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** What a surface stands on besides its line: a seesaw's fulcrum and ground, the ground under a landing across a gap. */
+export function groundBoxes(scene: Scene, surface: Surface): LabelRect[] {
+  const fulcrum = fulcrumOf(surface), cliff = cliffDepth(scene, surface), end = surfaceEnd(surface);
+  return [
+    ...(fulcrum ? [{ x: fulcrum.ground.from, y: fulcrum.pivot.y, width: fulcrum.ground.to - fulcrum.ground.from, height: fulcrum.groundY + 10 - fulcrum.pivot.y }] : []),
+    ...(cliff > 0 ? [{ x: Math.min(surface.x, end.x), y: Math.min(surface.y, end.y), width: Math.abs(end.x - surface.x), height: cliff }] : []),
+  ];
+}
+
+/** Axis-aligned box around a row of dominoes or a stack of bricks as they stand (or lie) in `scene`. */
+export function piecesBox(scene: Scene, pieces: Pieces): LabelRect | null {
+  const size = pieceSize(pieces), corners = piecePoses(scene, pieces).flatMap((pose) => pieceCorners(pose, size));
+  if (!corners.length) return null;
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
@@ -166,6 +188,10 @@ export function arrowBelowByBody(scene: Scene, answer: Analysis, scale = 1) {
 
 /** The scene after `progress` (0..1) of the answer's motion, with the same clamps the animation uses. */
 export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale = 1): Scene {
+  // What the physics engine plays out (dominoes, a pendulum, a seesaw, a car, a body let go moving) is its run's frame,
+  // RUN_SECONDS per unit of progress like a spring's.
+  const physics = physicsRun(scene);
+  if (physics) return physicsSceneAt(scene, physics, progress * RUN_SECONDS);
   // A block on a spring oscillates instead: progress reads as RUN_SECONDS per unit, so it may pass 1.
   const run = springRun(scene, answer);
   if (run) return springSceneAt(scene, run, progress * RUN_SECONDS);
@@ -176,6 +202,8 @@ export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale 
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
+  const physics = physicsRun(scene);
+  if (physics) return physicsSceneAt(scene, physics, physics.duration);
   const run = springRun(scene, answer);
   return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : 1, scale);
 }
@@ -184,7 +212,8 @@ export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Sc
 export function motionUnit(scene: Scene, body: Body, directionDeg: number) {
   const angle = directionDeg * Math.PI / 180, direction = { x: Math.cos(angle), y: -Math.sin(angle) };
   const surface = supportSurface(scene, body);
-  if (!surface) return direction;
+  // A seesaw's plank carries its load round with it as it turns: across the plank, not along it.
+  if (!surface || surface.pivot != null) return direction;
   const slope = slopeUnit(surface), sign = direction.x * slope.x + direction.y * slope.y < 0 ? -1 : 1;
   return { x: slope.x * sign, y: slope.y * sign };
 }
@@ -413,6 +442,9 @@ function joined(scene: Scene) {
 
 /** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
 export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], t?: number): AnalyzeLabel[] {
+  // A run the physics engine plays keeps the AI's labels where the scene was let go, as its arrows are: the `a` it starts
+  // with, but no `v`, which the graphs give over the whole run.
+  if (physicsRun(origin)) return hideCrowded(layoutAnalyzeLabels(origin, answer, scale, overlay).filter((label) => label.kind !== "velocity"));
   // Labels also keep off each moving body's dashed start ghost.
   const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
   // A spring run's arrows and `a` change length and direction as it swings, so its labels are laid out on the frame at `t`.

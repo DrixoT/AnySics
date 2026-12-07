@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "g": 9.8,
+  "surfaces": [
+    { "id": "s1", "x": 200.0, "y": 302.0, "length": 356, "angleDeg": -30.0, "muS": 0.4, "muK": 0.4 },
+    { "id": "s2", "x": 508.31, "y": 480.0, "length": 548.0, "angleDeg": 0.0, "muS": 0.4, "muK": 0.4 }
+  ],
+  "bodies": [{ "id": "b1", "label": "A", "mass": 1.0, "surfaceId": "s1", "s": 0.13, "x": 0.0, "y": 0.0, "shape": "ball" }],
+  "pulleys": [],
+  "ropes": [],
+  "appliedForces": [],
+  "springs": [],
+  "tethers": [],
+  "pieces": [{ "id": "d1", "kind": "dominoes", "surfaceId": "s2", "s": 0.5, "count": 8, "mass": 0.1 }]
+}

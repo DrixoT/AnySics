@@ -25,12 +25,12 @@ const hung: Scene = {
 };
 
 describe("a rope to a post", () => {
-  it("is the preset's last scene, and opens in a scene saved before it as none", () => {
-    expect(presets.at(-1)).toMatchObject({ tethers: [{ id: "t1", bodyId: "b1", end: 1 }] });
+  it("is preset 20, and opens in a scene saved before it as none", () => {
+    expect(presets[19]).toMatchObject({ tethers: [{ id: "t1", bodyId: "b1", end: 1 }] });
     const { tethers, ...old } = structuredClone(slope);
     expect(tethers).toHaveLength(1);
-    expect(upgradeScene(old)).toEqual({ ...old, tethers: [] });
-    expect(restoreScene(JSON.stringify(old))).toEqual({ ...old, tethers: [] });
+    expect(upgradeScene(old)).toEqual({ ...old, tethers: [], pieces: [] });
+    expect(restoreScene(JSON.stringify(old))).toEqual({ ...old, tethers: [], pieces: [] });
   });
 
   it("checks out as the backend checks it", () => {

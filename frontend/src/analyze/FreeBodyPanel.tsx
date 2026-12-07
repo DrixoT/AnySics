@@ -4,6 +4,17 @@ import type { Scene } from "../scene/types";
 import type { Analysis } from "./api";
 import { freeBodyOf, useFreeBody, type FreeBody, type FreeBodyForce } from "./freeBody";
 import { answerAt, springRun } from "./oscillation";
+import { CAR_CABIN, CAR_CHASSIS, CAR_WHEELS } from "../scene/geometry";
+
+/** A car as the diagram draws its body: the canvas's own outline, 24 wide like the block, on its two wheels. */
+function CarMark({ x, y, tilt }: { x: number; y: number; tilt: number }) {
+  const k = 24 / 56, cabin = Array.from({ length: 4 }, (_, index) => `${CAR_CABIN[index * 2] * k} ${CAR_CABIN[index * 2 + 1] * k}`);
+  const path = `M${-12} ${CAR_CHASSIS.top * k} L${cabin.join(" L")} L${12} ${CAR_CHASSIS.top * k} L${12} ${CAR_CHASSIS.bottom * k} L${-12} ${CAR_CHASSIS.bottom * k} Z`;
+  return <g transform={`translate(${x} ${y}) rotate(${-tilt})`}>
+    <path d={path} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} strokeLinejoin="round" />
+    {[-1, 1].map((side) => <circle key={side} cx={side * CAR_WHEELS.x * k} cy={CAR_WHEELS.y * k} r={CAR_WHEELS.radius * k} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.4} />)}
+  </g>;
+}
 
 const W = 288, H = 208, C = { x: W / 2, y: H / 2 }, MARGIN = 10;
 const rad = (deg: number) => deg * Math.PI / 180;
@@ -53,6 +64,7 @@ function Diagram({ view }: { view: FreeBody }) {
     })}
     {view.shape === "block"
       ? <rect x={C.x - 12} y={C.y - 12} width={24} height={24} rx={3} transform={`rotate(${-tilt} ${C.x} ${C.y})`} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} />
+      : view.shape === "car" ? <CarMark x={C.x} y={C.y} tilt={tilt} />
       : <circle cx={C.x} cy={C.y} r={12} fill="var(--panel)" stroke="var(--ink)" strokeWidth={1.6} />}
     {view.forces.map((force, index) => {
       const length = reach(force.magnitude, force.angleDeg), tip = step(force.angleDeg, length), label = step(force.angleDeg, length + 12);

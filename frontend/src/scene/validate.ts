@@ -1,4 +1,4 @@
-import type { Body, Pulley, Scene, Shape, ValidationIssue } from "./types";
+import type { Body, Pieces, Pulley, Scene, Shape, Surface, Tether, ValidationIssue } from "./types";
 
 const messages = {
   too_many_bodies: "Use at most four blocks.",
@@ -33,12 +33,35 @@ const messages = {
   tether_hook: "Tie the rope to a hook above its block.",
   tether_one: "Tie a block to one post at most.",
   tether_end: "Tie the block to an end of its surface with room before it and no block or pulley in the way.",
+  too_many_pieces: "Use at most three rows of dominoes or walls of bricks.",
+  pieces_unknown_ref: "Stand the dominoes or bricks on a surface that is not a wall or a seesaw.",
+  pieces_count: "Stand up to twelve dominoes in a row, or build a wall up to six bricks long and eight high.",
+  pieces_mass: "Give each domino or brick a mass above zero.",
+  pieces_slope: "Stand dominoes or bricks on a surface no steeper than 30°.",
+  pieces_fit: "Keep the dominoes or bricks on their surface, clear of the blocks and of each other.",
+  seesaw_level: "Start a seesaw level, with its fulcrum along it.",
+  seesaw_mass: "Give the seesaw's plank a mass of zero or more.",
+  seesaw_load: "On a seesaw, put blocks or balls only, with no rope, spring or block on top.",
+  speed_range: "Keep a starting speed under 40 m/s.",
+  car_alone: "A car cannot sit on a block, carry one or hold a spring.",
+  swing_range: "Pull a pendulum out at most 80° from straight down.",
+  speed_tied: "Only a body that no rope or spring holds, on nothing and carrying nothing, can start moving.",
 } as const;
 
-export const MAX_BODIES = 4, MAX_ROPES = 3, MAX_PULLEYS = 3;
+export const MAX_BODIES = 4, MAX_ROPES = 3, MAX_PULLEYS = 3, MAX_PIECES = 3;
 /** World units of slack allowed when two blocks on one surface touch (a block is 56 wide). */
 export const CONTACT_TOLERANCE = 1;
 const BLOCK = 56;
+/** A domino's (width, height) and the step from one domino's middle to the next; a brick's (length, height). World units. */
+export const DOMINO = { width: 10, height: 52 }, DOMINO_STEP = 34, BRICK = { width: 36, height: 18 };
+/** The most pieces in a row (or a course) and the most courses, by kind. */
+export const PIECE_LIMITS = { dominoes: { count: 12, rows: 1 }, bricks: { count: 6, rows: 8 } } as const;
+/** A seesaw's fulcrum: how far its ground lies below the plank, and the plank's thickness under its surface line. */
+export const FULCRUM = 64, PLANK = 8;
+/** A pendulum's stand: how far below the bob's lowest point its foot stands, and how far its post stays clear of the swing. */
+export const STAND_CLEAR = 24, STAND_ROOM = 16;
+/** The steepest a slope with dominoes or bricks may be, the fastest start (m/s), and the widest swing (degrees). */
+export const PIECE_SLOPE = 30, TOP_SPEED = 40, WIDEST_SWING = 80;
 
 type IssueCode = keyof typeof messages;
 
@@ -48,9 +71,17 @@ export function issue(code: IssueCode, elementId?: string): ValidationIssue {
     : { code, message: messages[code], elementId };
 }
 
-export const SHAPES: readonly Shape[] = ["block", "ball", "cylinder", "ring"];
+export const SHAPES: readonly Shape[] = ["block", "ball", "cylinder", "ring", "car"];
 /** A ball, cylinder or ring: drawn as a circle as wide as a block, it rolls on its surface instead of sliding. */
-export const isRound = (body: Body) => !!body.shape && body.shape !== "block";
+export const isRound = (body: Body) => body.shape === "ball" || body.shape === "cylinder" || body.shape === "ring";
+/** A car: its wheels turn freely, so its surface pushes on it but gives it no friction along it. */
+export const isCar = (body: Body) => body.shape === "car";
+/** A plank on a fulcrum that turns, a seesaw or a lever (see `Surface.pivot`). */
+export const isSeesaw = (surface: Surface) => surface.pivot != null;
+/** Whether a body already moves when the scene is let go. */
+export const isMoving = (body: Body) => Math.abs(body.vx ?? 0) > 1e-9 || Math.abs(body.vy ?? 0) > 1e-9;
+/** A rope from a hook beside its block, not straight above it: let go, the block swings (a pendulum). */
+export const isPendulum = (tether: Tether) => tether.end === "hook" && tether.hookX != null && tether.hookY != null;
 /** A pulley with mass: a uniform disc the rope turns, so its two sides pull differently while it turns. */
 export const isHeavy = (pulley: Pulley) => (pulley.mass ?? 0) > 0;
 
@@ -73,10 +104,22 @@ export function validate(scene: Scene): ValidationIssue[] {
   for (const surface of scene.surfaces) {
     if ((surface.angleDeg < -75 || surface.angleDeg > 75) && Math.abs(surface.angleDeg) !== 90) issues.push(issue("angle_range", surface.id));
     if (!(0 <= surface.muK && surface.muK <= surface.muS && surface.muS <= 1.5)) issues.push(issue("friction_order", surface.id));
+    if (isSeesaw(surface)) {
+      if (surface.angleDeg !== 0 || !(0.05 <= surface.pivot! && surface.pivot! <= 0.95)) issues.push(issue("seesaw_level", surface.id));
+      if ((surface.mass ?? 0) < 0) issues.push(issue("seesaw_mass", surface.id));
+    }
   }
+  /** Whether a rope, a spring or a rope to a post holds a body. */
+  const held = (body: Body) => scene.ropes.some((rope) => rope.fromBodyId === body.id || rope.toBodyId === body.id) || [...scene.springs, ...scene.tethers].some((item) => item.bodyId === body.id);
+  const carries = (body: Body) => scene.bodies.some((other) => other.onBodyId === body.id);
 
   for (const body of scene.bodies) {
     if (body.mass <= 0) issues.push(issue("mass_positive", body.id));
+    if (Math.hypot(body.vx ?? 0, body.vy ?? 0) > TOP_SPEED) issues.push(issue("speed_range", body.id));
+    else if (isMoving(body) && (held(body) || !!body.onBodyId || carries(body))) issues.push(issue("speed_tied", body.id));
+    if (isCar(body) && (!!body.onBodyId || carries(body))) issues.push(issue("car_alone", body.id));
+    const support = body.surfaceId === null ? undefined : surfaces.get(body.surfaceId);
+    if (support && isSeesaw(support) && (held(body) || carries(body))) issues.push(issue("seesaw_load", body.id));
     if (body.surfaceId !== null && !surfaces.has(body.surfaceId)) issues.push(issue("unknown_surface", body.id));
     if (body.onBodyId) {
       const base = bodies.get(body.onBodyId);
@@ -123,7 +166,12 @@ export function validate(scene: Scene): ValidationIssue[] {
     if (tied.has(body.id)) { issues.push(issue("tether_one", tether.id)); continue; }
     tied.add(body.id);
     ropesOn.set(body.id, (ropesOn.get(body.id) ?? 0) + 1);
-    if (tether.end === "hook" && (tether.hookY == null || tether.hookY >= body.y - BLOCK / 2)) issues.push(issue("tether_hook", tether.id));
+    if (isPendulum(tether)) {
+      // A pendulum: the rope runs from the hook to the near face of the block, which hangs along it.
+      const reach = Math.hypot(body.x - tether.hookX!, body.y - tether.hookY!), swing = swingOf(scene, tether) ?? 0;
+      if (tether.hookY! >= body.y || reach - BLOCK / 2 < 16) issues.push(issue("tether_hook", tether.id));
+      else if (Math.abs(swing) > WIDEST_SWING) issues.push(issue("swing_range", tether.id));
+    } else if (tether.end === "hook" && (tether.hookY == null || tether.hookY >= body.y - BLOCK / 2)) issues.push(issue("tether_hook", tether.id));
   }
   for (const body of scene.bodies) {
     const count = ropesOn.get(body.id) ?? 0;
@@ -142,6 +190,7 @@ export function validate(scene: Scene): ValidationIssue[] {
   for (const spring of scene.springs) {
     const body = bodies.get(spring.bodyId);
     if (!body) issues.push(issue("spring_unknown_ref", spring.id));
+    else if (isCar(body)) issues.push(issue("car_alone", body.id));
     else if (isRound(body)) issues.push(issue("spring_round", spring.id));
     else if (spring.end === "hook") {
       if (!airborne(body)) issues.push(issue("spring_unknown_ref", spring.id));
@@ -151,6 +200,47 @@ export function validate(scene: Scene): ValidationIssue[] {
     else if (!(spring.k > 0)) issues.push(issue("spring_k", spring.id));
   }
 
+  return [...issues, ...piecesIssues(scene)];
+}
+
+/** How far from straight down (degrees, positive when the block hangs out to the right of its hook) a pendulum's rope holds its block; null for any other rope. */
+export function swingOf(scene: Scene, tether: Tether) {
+  const body = scene.bodies.find(({ id }) => id === tether.bodyId);
+  if (!isPendulum(tether) || !body) return null;
+  const dx = body.x - tether.hookX!, dy = body.y - tether.hookY!;
+  return Math.abs(dx) <= 0.5 ? null : Math.atan2(dx, dy) * 180 / Math.PI;
+}
+
+/** One domino's or brick's size in world units. */
+export const pieceSize = (pieces: Pieces) => pieces.kind === "dominoes" ? DOMINO : BRICK;
+
+/** How long a row of dominoes or a wall of bricks is along its surface, and how high it stands, in world units. */
+export function piecesSpan(pieces: Pieces) {
+  const { width, height } = pieceSize(pieces);
+  return pieces.kind === "dominoes" ? { length: (pieces.count - 1) * DOMINO_STEP + width, height } : { length: pieces.count * width, height: (pieces.rows ?? 1) * height };
+}
+
+/** Rows of dominoes and walls of bricks: on a surface that holds them, sized within limits, clear of the blocks there and of each other. */
+function piecesIssues(scene: Scene): ValidationIssue[] {
+  const issues: ValidationIssue[] = [], all = scene.pieces ?? [];
+  if (all.length > MAX_PIECES) issues.push(issue("too_many_pieces"));
+  const surfaces = new Map(scene.surfaces.map((surface) => [surface.id, surface])), taken = new Map<string, [number, number][]>();
+  for (const body of scene.bodies) {
+    const surface = body.surfaceId === null ? undefined : surfaces.get(body.surfaceId);
+    if (surface) taken.set(surface.id, [...taken.get(surface.id) ?? [], [body.s * surface.length - BLOCK / 2, body.s * surface.length + BLOCK / 2]]);
+  }
+  for (const pieces of all) {
+    const surface = surfaces.get(pieces.surfaceId);
+    if (!surface || Math.abs(surface.angleDeg) === 90 || isSeesaw(surface)) { issues.push(issue("pieces_unknown_ref", pieces.id)); continue; }
+    const limits = PIECE_LIMITS[pieces.kind], rows = pieces.rows ?? 1;
+    if (!(Number.isInteger(pieces.count) && 1 <= pieces.count && pieces.count <= limits.count && Number.isInteger(rows) && 1 <= rows && rows <= limits.rows)) { issues.push(issue("pieces_count", pieces.id)); continue; }
+    if (!(pieces.mass > 0)) issues.push(issue("pieces_mass", pieces.id));
+    if (Math.abs(surface.angleDeg) > PIECE_SLOPE) issues.push(issue("pieces_slope", pieces.id));
+    const span = piecesSpan(pieces).length, centre = pieces.s * surface.length, low = centre - span / 2, high = centre + span / 2;
+    const clear = (taken.get(surface.id) ?? []).every(([start, end]) => high <= start + CONTACT_TOLERANCE || low >= end - CONTACT_TOLERANCE);
+    if (low < -CONTACT_TOLERANCE || high > surface.length + CONTACT_TOLERANCE || !clear) issues.push(issue("pieces_fit", pieces.id));
+    taken.set(surface.id, [...taken.get(surface.id) ?? [], [low, high]]);
+  }
   return issues;
 }
 
@@ -162,7 +252,7 @@ export function upgradeScene(value: unknown): Scene | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<Omit<Scene, "version">> & { version?: number };
   const springs = raw.version === 1 && !("springs" in raw) ? { version: 2 as const, springs: [] } : {};
-  const scene = { ...raw, ...springs, ...("tethers" in raw ? {} : { tethers: [] }) };
+  const scene = { ...raw, ...springs, ...("tethers" in raw ? {} : { tethers: [] }), ...("pieces" in raw ? {} : { pieces: [] }) };
   return validScene(scene) ? scene : null;
 }
 export function validScene(value: unknown): value is Scene {
@@ -171,15 +261,18 @@ export function validScene(value: unknown): value is Scene {
     const scene = value as Scene;
     const finite = (item: object, keys: string[]) => keys.every((key) => Number.isFinite((item as Record<string, unknown>)[key]));
     const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
-    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers].every(Array.isArray)
-      && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0)
+    const optional = (item: object, keys: string[]) => keys.every((key) => (item as Record<string, unknown>)[key] == null || Number.isFinite((item as Record<string, unknown>)[key]));
+    const pieces = scene.pieces ?? [];
+    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers, pieces].every(Array.isArray)
+      && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0 && optional(item, ["pivot", "mass"]) && (item.gapFrom == null || typeof item.gapFrom === "string"))
       && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string")
         && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value))
-        && (item.shape === undefined || SHAPES.includes(item.shape)))
+        && (item.shape === undefined || SHAPES.includes(item.shape)) && optional(item, ["vx", "vy"]))
+      && pieces.every((item) => named(item, ["id", "surfaceId"]) && (item.kind === "dominoes" || item.kind === "bricks") && finite(item, ["s", "count", "mass"]) && optional(item, ["rows"]))
       && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]) && (item.mass === undefined || Number.isFinite(item.mass)))
       && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId"]) && (item.pulleyId === null || typeof item.pulleyId === "string"))
       && scene.appliedForces.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["magnitude", "angleDeg"]))
       && scene.springs.every((item) => named(item, ["id", "bodyId"]) && finite(item, ["k", "rest"]) && item.rest >= 0 && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))))
-      && scene.tethers.every((item) => named(item, ["id", "bodyId"]) && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))));
+      && scene.tethers.every((item) => named(item, ["id", "bodyId"]) && (item.end === 0 || item.end === 1 || (item.end === "hook" && Number.isFinite(item.hookY))) && optional(item, ["hookX"]));
   } catch { return false; }
 }

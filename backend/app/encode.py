@@ -309,7 +309,8 @@ def physical_scene(scene: Scene) -> dict:
         if is_round(body) or is_car(body):
             entry["shape"] = body.shape
         if is_moving(body):
-            entry["velocityMps"] = {"x": round(float(body.vx), 4), "y": round(float(body.vy), 4)}
+            # Its speed's parts to the right and up, in m/s: words, not the canvas's x and y.
+            entry["velocityMps"] = {"right": round(float(body.vx), 4), "up": round(float(body.vy), 4)}
         if body.onBodyId is not None:
             mu_s, mu_k = friction_pair(body)
             entry.update(onBlock=body.onBodyId, muS=mu_s, muK=mu_k)

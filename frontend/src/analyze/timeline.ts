@@ -4,6 +4,7 @@ import { overlaps } from "./beats";
 import { arrowBelowByBody, type LabelRect } from "./labels";
 import { PX_PER_METRE, RUN_SECONDS, accelerationOf, movesOf, runEnd } from "./displacement";
 import { springKinematics, springLaneSpeed, springRun } from "./oscillation";
+import { physicsMotion, physicsRun } from "./physics";
 
 export { PX_PER_METRE, RUN_SECONDS };
 
@@ -22,19 +23,29 @@ export function kinematics(acceleration: number, t: number) {
  * a spring. The bodies, the thumb and both graphs all read this one function.
  */
 export function motionAt(scene: Scene, answer: Analysis, t: number, bodyId?: string) {
+  // A run the physics engine plays: the distance its lead body has gone along its path and its speed (a pendulum's along its arc).
+  const physics = physicsRun(scene);
+  if (physics) return physicsMotion(scene, physics, t, bodyId);
   const run = springRun(scene, answer);
   return run ? springKinematics(run, t) : kinematics(accelerationOf(answer, bodyId), t);
 }
 
 /** Speed along the way the body set off at `t`: the `v` arrow's lane (for uniform acceleration it is `v` itself). */
 export function laneSpeedAt(scene: Scene, answer: Analysis, t: number, bodyId?: string) {
+  const physics = physicsRun(scene);
+  if (physics) return physicsMotion(scene, physics, t, bodyId).v;
   const run = springRun(scene, answer);
   return run ? springLaneSpeed(run, t) : kinematics(accelerationOf(answer, bodyId), t).v;
 }
 
 /** Seconds the answer's bodies move before their clamped travel stops them (at most the run), 0 when nothing moves. */
 export function travelTime(scene: Scene, answer: Analysis, scale = 1) {
-  if (!answer.supported || answer.regime === "static" || !answer.motion.length) return 0;
+  if (!answer.supported) return 0;
+  // The physics engine's run lasts until everything settles (a car that keeps going, until it has landed), whatever the
+  // answer says sets off at the release.
+  const physics = physicsRun(scene);
+  if (physics) return Math.ceil(physics.duration * 100 - 1e-9) / 100;
+  if (answer.regime === "static" || !answer.motion.length) return 0;
   const run = springRun(scene, answer);
   // Rounded up, so the last hundredth on the thumb shows the block at rest.
   if (run) return Math.ceil(run.duration * 100 - 1e-9) / 100;

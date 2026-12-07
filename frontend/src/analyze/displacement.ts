@@ -1,4 +1,4 @@
-import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, TETHER_MIN, baseOf, bodyPose, isHeavy, isRound, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface, tetherGeometry } from "../scene/geometry";
+import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, TETHER_MIN, baseOf, bodyPose, inAir, isHeavy, isRound, isWall, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface, surfaceEnd, tetherGeometry } from "../scene/geometry";
 import type { Body, Pulley, Scene } from "../scene/types";
 import type { Analysis } from "./api";
 
@@ -14,6 +14,29 @@ export const TRAVEL_CAP = 220;
 
 /** A moving body stops at least one block length short of its pulley, so the end pose never jams the block into the wheel. */
 export const PULLEY_GAP = BODY_SIZE;
+
+/**
+ * How far a free body in the air drops before it lands on a surface under it (world units, from its bottom to the
+ * surface), or null when no surface is under it or a rope, a hook or a spring holds it.
+ */
+export function groundBelow(scene: Scene, body: Body) {
+  const held = scene.ropes.some(({ fromBodyId, toBodyId }) => fromBodyId === body.id || toBodyId === body.id) || scene.tethers.some(({ bodyId }) => bodyId === body.id) || scene.springs.some(({ bodyId }) => bodyId === body.id);
+  if (!inAir(body) || held) return null;
+  const pose = bodyPose(scene, body), bottom = pose.y + BODY_SIZE / 2;
+  const drops = scene.surfaces.flatMap((surface) => {
+    const end = surfaceEnd(surface), along = (pose.x - surface.x) / (end.x - surface.x);
+    if (isWall(surface) || Math.abs(end.x - surface.x) < 1 || along < 0 || along > 1) return [];
+    const gap = surface.y + (end.y - surface.y) * along - bottom;
+    return gap >= -1 ? [Math.max(0, gap)] : [];
+  });
+  return drops.length ? Math.min(...drops) : null;
+}
+
+/** How far a body dropped straight down falls to the ground under it, or null when it is not dropped onto one. */
+function landing(scene: Scene, body: Body, directionDeg: number) {
+  const angle = directionDeg * Math.PI / 180;
+  return Math.abs(Math.cos(angle)) < 1e-6 && Math.sin(angle) < 0 ? groundBelow(scene, body) : null;
+}
 
 function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBelow = 0) {
   const angle = directionDeg * Math.PI / 180;
@@ -36,7 +59,8 @@ function allowedDistance(scene: Scene, body: Body, directionDeg: number, arrowBe
   // Lifted toward its hook (the rope slack), it stops just under the hook.
   if (dy < 0 && hook?.hookY != null) return Math.max(0, pose.y - BODY_SIZE / 2 - (hook.hookY + TETHER_MIN));
   if (dy < 0) return Math.max(0, pose.y - BODY_SIZE / 2);
-  if (dy > 0) return Math.max(0, FALL_ROOM - arrowBelow - BODY_SIZE / 2);
+  // Dropped onto the ground under it, it falls until it lands; with nothing under it, as far as the room kept below it.
+  if (dy > 0) return landing(scene, body, directionDeg) ?? Math.max(0, FALL_ROOM - arrowBelow - BODY_SIZE / 2);
   return TRAVEL_CAP;
 }
 
@@ -82,7 +106,7 @@ export const ROUND_RADIUS_M = BODY_SIZE / 2 / PX_PER_METRE;
 function spinOf(scene: Scene, answer: Analysis, body: Body): Move["spin"] {
   const surface = isRound(body) ? scene.surfaces.find(({ id }) => id === body.surfaceId) : undefined;
   const friction = surface && answer.forces.find((force) => force.bodyId === body.id && force.type === "friction" && force.magnitude > 1e-9);
-  if (!surface || !friction || !body.shape || body.shape === "block") return undefined;
+  if (!surface || !friction || !(body.shape === "ball" || body.shape === "cylinder" || body.shape === "ring")) return undefined;
   if (friction.regime !== "kinetic") return "roll";
   const unit = slopeUnit(surface), angle = friction.angleDeg * Math.PI / 180;
   const along = friction.magnitude * (Math.cos(angle) * unit.x - Math.sin(angle) * unit.y);
@@ -125,7 +149,11 @@ export function runEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, n
     return move.acceleration * (direction.x * unit.x + direction.y * unit.y);
   };
   let end = RUN_SECONDS;
-  for (const move of moves) if (!move.body.onBodyId) end = Math.min(end, reach(Math.min(TRAVEL_CAP, allowedDistance(scene, move.body, move.directionDeg, arrowBelow[move.body.id] ?? 0)), move.acceleration));
+  for (const move of moves) if (!move.body.onBodyId) {
+    // A body dropped onto the ground falls all the way down to it, however far that is.
+    const room = allowedDistance(scene, move.body, move.directionDeg, arrowBelow[move.body.id] ?? 0);
+    end = Math.min(end, reach(landing(scene, move.body, move.directionDeg) === null ? Math.min(TRAVEL_CAP, room) : room, move.acceleration));
+  }
   for (const surface of scene.surfaces) {
     const on = scene.bodies.filter((body) => body.surfaceId === surface.id).sort((first, second) => first.s - second.s);
     for (let index = 0; index + 1 < on.length; index++) {

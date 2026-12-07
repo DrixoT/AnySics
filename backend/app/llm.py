@@ -111,7 +111,7 @@ ANALYSIS_SYSTEM = (
     "are then optional.\n"
     "A body with shape car runs on light wheels that turn freely: its surface pushes on it but gives it no friction "
     "along it, whatever muS and muK say.\n"
-    "A body with velocityMps already moves as the scene is let go. Its speed does not change the forces at that instant "
+    "A body with velocityMps (its speed's parts to the right and up) already moves as the scene is let go. Its speed does not change the forces at that instant "
     "(there is no air): report them, and its acceleration, as for a body at rest with nothing rubbing it, and give in "
     "motion the direction of its acceleration, which may slow it down. With no acceleration at all the regime is "
     "\"static\" even though it moves.\n"

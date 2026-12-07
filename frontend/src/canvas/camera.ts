@@ -2,9 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSceneStore } from "../scene/store";
 import { useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-import { BODY_SIZE, inAir, sceneBounds } from "../scene/geometry";
+import { BODY_SIZE, inAir, isPendulum, sceneBounds } from "../scene/geometry";
 import { easeOutExpo } from "../analyze/animate";
-import { FALL_ROOM } from "../analyze/displacement";
+import { FALL_ROOM, groundBelow } from "../analyze/displacement";
 
 const WORLD_W = 1100, WORLD_H = 640;
 export type StageTransform = { scale: number; offsetX: number; offsetY: number; worldToScreen: (x: number, y: number) => { x: number; y: number }; screenToWorld: (x: number, y: number) => { x: number; y: number }; target?: StageTransform };
@@ -56,7 +56,9 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     return box;
   }, [scene, sceneEpoch, keptEpoch, gesture]);
   // Blocks in the air only (hanging, falling or on a hook spring; not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
-  const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter(inAir).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
+  // A pendulum swings on its rope and a body over the ground lands on it, so neither needs room below.
+  const falls = (body: Scene["bodies"][number]) => inAir(body) && !scene.tethers.some((tether) => tether.bodyId === body.id && isPendulum(tether)) && groundBelow(scene, body) === null;
+  const fallBottom = reserveBottom ? Math.max(-Infinity, ...scene.bodies.filter(falls).map((body) => body.y + BODY_SIZE / 2 + FALL_ROOM)) : -Infinity;
   const target = useMemo(() => {
     const maxY = Math.max(frame.maxY, fallBottom), width = frame.maxX - frame.minX, height = maxY - frame.minY, room = Math.max(0, size.height - reserveBottom);
     const scale = Math.min(1.6, size.width / width || 1, room / height || 1);

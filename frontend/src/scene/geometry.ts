@@ -1,14 +1,19 @@
-import type { Body, Pulley, Rope, Scene, Shape, Spring, Surface, Tether } from "./types";
-import { CONTACT_TOLERANCE, isHeavy, isRound } from "./validate";
-export { isHeavy, isRound };
+import type { Body, Pieces, Pulley, Rope, Scene, Shape, Spring, Surface, Tether } from "./types";
+import { CONTACT_TOLERANCE, DOMINO_STEP, FULCRUM, PLANK, STAND_CLEAR, STAND_ROOM, isCar, isHeavy, isPendulum, isRound, isSeesaw, pieceSize, swingOf } from "./validate";
+export { isCar, isHeavy, isPendulum, isRound, isSeesaw };
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
 export const BODY_SIZE = 56;
 /** k in I = k·m·r² about the centre of a round body: a solid ball, a solid cylinder and a thin ring. */
 export const ROLL_FACTOR = { ball: 2 / 5, cylinder: 1 / 2, ring: 1 } as const;
+/** A car's wheels: their centres (world units from the body's centre) and radius; they stand on the bottom of its box. */
+export const CAR_WHEELS = { x: 17, y: 19, radius: 9 } as const;
+/** A car's chassis (its top and bottom, from the body's centre) and its cabin's outline as x, y pairs, facing right. */
+export const CAR_CHASSIS = { top: -6, bottom: 14 } as const;
+export const CAR_CABIN = [-16, -6, -10, -22, 12, -22, 20, -6] as const;
 /** k as a fraction, as a student writes it. */
 export const ROLL_TEXT = { ball: "2/5", cylinder: "1/2", ring: "1" } as const;
-/** What a body is called in a sentence: a block, a ball, a cylinder or a ring. */
+/** What a body is called in a sentence: a block, a ball, a cylinder, a ring or a car. */
 export const bodyNoun = (body: Body): Shape => body.shape ?? "block";
 /** The same, starting a label: `${bodyName(body)} A`. */
 export const bodyName = (body: Body) => { const noun = bodyNoun(body); return noun[0].toUpperCase() + noun.slice(1); };
@@ -56,9 +61,16 @@ export function bodyPose(scene: Scene, body: Body): { x: number; y: number; rota
       const support = scene.surfaces.find(({ id }) => id === base.surfaceId)!, pose = bodyPose(scene, base), normal = surfaceNormal(support), unit = slopeUnit(support);
       return { x: pose.x + normal.x * BODY_SIZE + unit.x * body.s, y: pose.y + normal.y * BODY_SIZE + unit.y * body.s, rotationDeg: pose.rotationDeg };
     }
+    // Moved by Analyze's physics engine: where it is and how it has turned.
+    if (body.tiltDeg !== undefined) return { x: body.x, y: body.y, rotationDeg: body.tiltDeg };
     const rope = scene.ropes.find((item) => item.pulleyId !== null && (item.fromBodyId === body.id || item.toBodyId === body.id));
     const pulley = rope && scene.pulleys.find((item) => item.id === rope.pulleyId);
-    if (!pulley) return { x: body.x, y: body.y, rotationDeg: 0 };
+    if (!pulley) {
+      // A pendulum's bob hangs along its rope: turned so its top faces the hook.
+      const swing = scene.tethers.find((tether) => tether.bodyId === body.id && isPendulum(tether));
+      const angle = swing && swingOf(scene, swing);
+      return { x: body.x, y: body.y, rotationDeg: angle ? -angle : 0 };
+    }
     const radius = pulleyRadius(scene, pulley);
     const otherId = rope.fromBodyId === body.id ? rope.toBodyId : rope.fromBodyId;
     const other = scene.bodies.find((item) => item.id === otherId);
@@ -221,6 +233,12 @@ export function postClamp(scene: Scene, body: Body, s: number) {
 export function tetherGeometry(scene: Scene, tether: Tether) {
   const body = scene.bodies.find(({ id }) => id === tether.bodyId);
   if (!body) return null;
+  if (isPendulum(tether)) {
+    // A pendulum: from the hook beside the block to the middle of its face toward the hook.
+    const pose = bodyPose(scene, body), base = { x: tether.hookX!, y: tether.hookY! }, reach = Math.hypot(pose.x - base.x, pose.y - base.y) || 1;
+    const along = { x: (pose.x - base.x) / reach, y: (pose.y - base.y) / reach }, length = Math.max(0, reach - BODY_SIZE / 2);
+    return { body, surface: undefined, along, normal: { x: -along.y, y: along.x }, base, post: base, length, hook: true, face: { x: base.x + along.x * length, y: base.y + along.y * length } };
+  }
   if (tether.end === "hook") {
     if (tether.hookY == null) return null;
     const pose = bodyPose(scene, body), base = { x: pose.x, y: tether.hookY }, length = pose.y - BODY_SIZE / 2 - tether.hookY;
@@ -258,12 +276,69 @@ export function tetherPoints(layout: NonNullable<ReturnType<typeof tetherGeometr
 export function postMark(layout: { base: { x: number; y: number }; normal: { x: number; y: number }; along: { x: number; y: number }; hook: boolean }) {
   const start = layout.hook ? { x: layout.base.x - BODY_SIZE / 2, y: layout.base.y } : layout.base;
   const end = layout.hook ? { x: layout.base.x + BODY_SIZE / 2, y: layout.base.y } : { x: layout.base.x + layout.normal.x * BODY_SIZE, y: layout.base.y + layout.normal.y * BODY_SIZE };
-  const wall = { x: (end.x - start.x) / BODY_SIZE, y: (end.y - start.y) / BODY_SIZE }, hatch: number[] = [];
+  // A hook's ceiling is hatched straight up, whichever way its rope leans.
+  const wall = { x: (end.x - start.x) / BODY_SIZE, y: (end.y - start.y) / BODY_SIZE }, away = layout.hook ? { x: 0, y: 1 } : layout.along, hatch: number[] = [];
   for (let distance = 5; distance < BODY_SIZE; distance += 10) {
     const x = start.x + wall.x * distance, y = start.y + wall.y * distance;
-    hatch.push(x, y, x - layout.along.x * 5 + wall.x * 5, y - layout.along.y * 5 + wall.y * 5);
+    hatch.push(x, y, x - away.x * 5 + wall.x * 5, y - away.y * 5 + wall.y * 5);
   }
   return { start, end, hatch };
+}
+
+/**
+ * The stand a pendulum's hook hangs from (`Tether.stand`): a post standing to the left of the hook, clear of the widest
+ * the block swings, on a foot below the block's lowest point, and an arm from the top of the post out to the hook. Null
+ * for a rope that does not hang from a stand.
+ */
+export function standOf(scene: Scene, tether: Tether) {
+  const body = scene.bodies.find(({ id }) => id === tether.bodyId);
+  if (!tether.stand || tether.end !== "hook" || tether.hookY == null || !body) return null;
+  // Placed from where the bob is let go; Analyze's moving copy keeps it there while the bob swings.
+  const hookX = tether.hookX ?? body.x, dx = body.x - hookX, dy = body.y - tether.hookY, reach = Math.hypot(dx, dy);
+  const postX = tether.standAt?.postX ?? hookX - (Math.abs(dx) + BODY_SIZE / 2 + STAND_ROOM), footY = tether.standAt?.footY ?? tether.hookY + reach + BODY_SIZE / 2 + STAND_CLEAR;
+  return { postX, footY, armY: tether.hookY, hookX, foot: { from: postX - 28, to: postX + 28 } };
+}
+
+/**
+ * A seesaw's fixed parts: the pivot on its plank's top line `pivot`, the fulcrum's apex under the plank there and the
+ * ground it stands on, FULCRUM below the plank, as wide as the plank can swing. Null for a fixed surface.
+ */
+export function fulcrumOf(surface: Surface) {
+  if (!isSeesaw(surface)) return null;
+  const pivot = pointOnSurface(surface, surface.pivot!), groundY = pivot.y + FULCRUM, half = 20;
+  return { pivot, apex: { x: pivot.x, y: pivot.y + PLANK }, groundY, half, ground: { from: pivot.x - surface.pivot! * surface.length - 12, to: pivot.x + (1 - surface.pivot!) * surface.length + 12 } };
+}
+
+/**
+ * How deep the block of ground under a landing across a gap (`Surface.gapFrom`) reaches below its start: down to the
+ * lowest fixed surface, the ground the gap opens onto. 0 for any other surface.
+ */
+export function cliffDepth(scene: Scene, surface: Surface) {
+  if (!surface.gapFrom) return 0;
+  const ground = Math.max(-Infinity, ...scene.surfaces.filter((item) => !item.gapFrom && !isSeesaw(item) && !isWall(item)).flatMap((item) => [item.y, surfaceEnd(item).y]));
+  return Number.isFinite(ground) ? Math.max(0, ground - surface.y) : 0;
+}
+
+/**
+ * Each domino or brick as drawn: its centre and its turn (degrees clockwise on screen), standing on its surface (dominoes
+ * DOMINO_STEP apart along it, bricks in courses), or where Analyze's physics engine has moved it.
+ */
+export function piecePoses(scene: Scene, pieces: Pieces) {
+  if (pieces.poses) return pieces.poses;
+  const surface = scene.surfaces.find(({ id }) => id === pieces.surfaceId);
+  if (!surface) return [];
+  const { width, height } = pieceSize(pieces), normal = surfaceNormal(surface), centre = pieces.s * surface.length;
+  const rows = pieces.kind === "dominoes" ? 1 : pieces.rows ?? 1, step = pieces.kind === "dominoes" ? DOMINO_STEP : width;
+  return Array.from({ length: rows }, (_, row) => Array.from({ length: pieces.count }, (_, index) => {
+    const along = centre + (index - (pieces.count - 1) / 2) * step, up = (row + .5) * height, point = pointOnSurface(surface, along / surface.length);
+    return { x: point.x + normal.x * up, y: point.y + normal.y * up, rotationDeg: -surface.angleDeg };
+  })).flat();
+}
+
+/** The corners of one domino or brick (`size` its width and height) at `pose`. */
+export function pieceCorners(pose: { x: number; y: number; rotationDeg: number }, size: { width: number; height: number }) {
+  const angle = radians(pose.rotationDeg), cos = Math.cos(angle), sin = Math.sin(angle);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({ x: pose.x + sx * size.width / 2 * cos - sy * size.height / 2 * sin, y: pose.y + sx * size.width / 2 * sin + sy * size.height / 2 * cos }));
 }
 
 /** Textbook reading of a signed value: two decimals, and never `-0.00`. */
@@ -405,11 +480,19 @@ export function sceneBounds(scene: Scene) {
   }
   for (const tether of scene.tethers) {
     const layout = tetherGeometry(scene, tether); if (!layout) continue;
+    const stand = standOf(scene, tether);
+    if (stand) { add(stand.foot.from, stand.footY + 10); add(stand.foot.to, stand.armY - 6); add(stand.hookX + 6, stand.armY - 6); continue; }
     const mark = postMark(layout);
     add(mark.start.x, mark.start.y); add(mark.end.x, mark.end.y);
     // The hook's hatching stands above its bar.
     if (layout.hook) add(layout.base.x, layout.base.y - 6);
   }
+  for (const surface of scene.surfaces) {
+    const fulcrum = fulcrumOf(surface), cliff = cliffDepth(scene, surface);
+    if (fulcrum) { add(fulcrum.ground.from, fulcrum.groundY + 10); add(fulcrum.ground.to, fulcrum.groundY + 10); }
+    if (cliff) add(surface.x, surface.y + cliff);
+  }
+  for (const pieces of scene.pieces ?? []) for (const pose of piecePoses(scene, pieces)) for (const corner of pieceCorners(pose, pieceSize(pieces))) add(corner.x, corner.y);
   for (const force of scene.appliedForces) {
     const body = scene.bodies.find((item) => item.id === force.bodyId); if (!body) continue;
     const { start, end } = forceAnchor(scene, body, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));
@@ -437,6 +520,9 @@ export function elementBounds(scene: Scene, id: string) {
   // A rope to a post: its post (or hook bar) and the rope down to the block's face.
   const tether = scene.tethers.find((tether) => tether.id === id), tetherLayout = tether && tetherGeometry(scene, tether);
   if (tetherLayout) { const mark = postMark(tetherLayout); points = [mark.start.x, mark.start.y, mark.end.x, mark.end.y, tetherLayout.face.x, tetherLayout.face.y]; }
+  // A row of dominoes or a wall of bricks: every piece's corners.
+  const pieces = scene.pieces?.find((item) => item.id === id);
+  if (pieces) points = piecePoses(scene, pieces).flatMap((pose) => pieceCorners(pose, pieceSize(pieces)).flatMap(({ x, y }) => [x, y]));
   const force = scene.appliedForces.find((force) => force.id === id), forceBody = force && scene.bodies.find((body) => body.id === force.bodyId);
   if (force && forceBody) {
     const pose = bodyPose(scene, forceBody), { start, end } = forceAnchor(scene, forceBody, force.angleDeg, Math.max(30, Math.min(180, force.magnitude * 6)));

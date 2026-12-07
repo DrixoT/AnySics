@@ -6,7 +6,8 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { BODY_SIZE, bodyPose, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
+import { PiecesElement } from "./elements/Pieces";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
 import { PulleyElement } from "./elements/Pulley";
@@ -73,9 +74,10 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const placement = preview && mode === "build" ? createPlacement(scene, tool, preview) : null;
   const targetSurface = dragSnap?.surfaceId ?? (placement?.kind === "body" ? placement.element.surfaceId : null);
   return <>
-    {scene.surfaces.map((surface) => {
+    {/* A seesaw's plank turns in Analyze, so surfaces are drawn from the moving copy too. */}
+    {motionScene.surfaces.map((surface) => {
       const center = pointOnSurface(surface, .5);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={surface.id} x={center.x} y={center.y} active={enteringId === surface.id}><SurfaceElement surface={surface} tokens={tokens} selected={selectionId === surface.id} invalid={issue?.elementId === surface.id} highlighted={targetSurface === surface.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? surface.id : null)} draggable={mode === "build" && !tool} onSelect={() => { if (!tool) useSceneStore.getState().select(surface.id); }} onMove={(x, y) => useSceneStore.getState().update(surface.id, { x, y })} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={surface.id} x={center.x} y={center.y} active={enteringId === surface.id}><SurfaceElement surface={surface} cliff={cliffDepth(motionScene, surface)} tokens={tokens} selected={selectionId === surface.id} invalid={issue?.elementId === surface.id} highlighted={targetSurface === surface.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? surface.id : null)} draggable={mode === "build" && !tool} onSelect={() => { if (!tool) useSceneStore.getState().select(surface.id); }} onMove={(x, y) => useSceneStore.getState().update(surface.id, { x, y })} /></ScaleInGroup>;
     })}
     {scene.pulleys.map((pulley) => <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={pulley.id} x={pulley.x} y={pulley.y} active={enteringId === pulley.id}><PulleyElement pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} highlighted={picking && tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id })} opacity={!picking || tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id }) ? 1 : .4} draggable={mode === "build" && !tool} onHover={(hovered) => setHoverId(hovered ? pulley.id : null)} onSelect={() => build.clickPulley(pulley)} onMove={(x, y) => useSceneStore.getState().update(pulley.id, { x, y })} /></ScaleInGroup>)}
     {motionScene.springs.map((spring) => {
@@ -86,6 +88,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       const layout = tetherGeometry(motionScene, tether), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
       return <ScaleInGroup cursor={tool ? cursor : "pointer"} idleCursor={tool ? "crosshair" : "default"} key={`tether-${tether.id}`} x={x} y={y} active={enteringId === tether.id}><TetherElement tether={tether} scene={motionScene} tokens={tokens} selected={selectionId === tether.id || mode === "build" && lit === tether.id} invalid={mode === "build" && issue?.elementId === tether.id} opacity={picking && lit !== tether.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? tether.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(tether.id); }} /></ScaleInGroup>;
     })}
+    {(motionScene.pieces ?? []).map((pieces) => <PiecesElement key={pieces.id} pieces={pieces} scene={motionScene} tokens={tokens} selected={selectionId === pieces.id} invalid={mode === "build" && issue?.elementId === pieces.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? pieces.id : null)} onSelect={() => { if (!tool && mode === "build") useSceneStore.getState().select(pieces.id); }} />)}
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);

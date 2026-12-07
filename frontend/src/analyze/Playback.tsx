@@ -9,6 +9,7 @@ import { holdClock, nextInstant, primaryAction, seekClock, tickClock, type Playb
 import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
+import { playable } from "./physics";
 
 export type PlaybackState = {
   answer: Analysis | null;
@@ -61,7 +62,7 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   useEffect(() => () => { runId.current++; cancel.current?.(); }, []);
 
   /** Where the run ends now, in ms: read on every frame, since a resize can change the run's length mid-play. */
-  const endOf = (result: Analysis) => { const timing = beats(result, travelRef.current(result)); return timing.motionStart + timing.motion; };
+  const endOf = (result: Analysis) => { const travel = travelRef.current(result), timing = beats(result, travel, travel > 0); return timing.motionStart + timing.motion; };
   /** Run the clock from `from` ms until the current end; the animation is open-ended and stops when the clock is done. */
   const runFrom = (result: Analysis, from: number) => {
     setStatus("playing"); setRunMs(endOf(result));
@@ -87,7 +88,8 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
       const result = await analyze(scene);
       if (id !== runId.current || mode !== "analyze") return;
       logEvent("analyze", { regime: result.answer.regime, acceleration: result.answer.acceleration });
-      setAnswer(result.answer); play(result.answer);
+      const answer = playable(scene, result.answer);
+      setAnswer(answer); play(answer);
     } catch (cause) {
       if (id !== runId.current) return;
       setError(friendlyError(cause, "analyze")); setStatus("error");

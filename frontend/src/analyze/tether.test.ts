@@ -9,7 +9,7 @@ import { endSceneForAnswer, layoutAnalyzeLabels, tetherBox, tetherTensions } fro
 import { analyzeLiveText } from "./AnalyzeLayer";
 
 /** Preset 20: a 2 kg block on a smooth 30° slope, held still by a rope to a post at the top. */
-const tied = presets.at(-1)!;
+const tied = presets[19];
 const held: Analysis = {
   supported: true,
   forces: [

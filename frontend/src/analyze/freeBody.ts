@@ -105,8 +105,9 @@ function row(axis: FreeBodyRow["axis"], forces: FreeBodyForce[], pick: (force: F
 export function freeBodyOf(scene: Scene, answer: Analysis, bodyId: string): FreeBody | null {
   const body: Body | undefined = scene.bodies.find(({ id }) => id === bodyId);
   if (!body || !answer.supported) return null;
-  // A block on another uses the axes of the surface under its base.
-  const surface = supportSurface(scene, body) ?? null;
+  // A block on another uses the axes of the surface under its base. A body on a seesaw is carried round as the plank
+  // turns, across the plank: like a hanging block, it has one axis, the way it sets off.
+  const support = supportSurface(scene, body), surface = support && support.pivot == null ? support : null;
   const motion = answer.regime === "moving" ? answer.motion.find((item) => item.bodyId === bodyId) : undefined;
   const slopeDeg = surface ? surface.angleDeg : null;
   // ∥ points the way the block moves; at rest, up the surface (to the right when flat), or up for a hanging block.
@@ -128,7 +129,7 @@ export function freeBodyOf(scene: Scene, answer: Analysis, bodyId: string): Free
 /** The rolling line, for a round body on a surface that moves with static friction (it rolls without slipping). */
 function rollOf(body: Body, forces: FreeBodyForce[], accel: number): FreeBodyRoll | undefined {
   const friction = forces.find((force) => force.type === "friction");
-  if (!body.surfaceId || !body.shape || body.shape === "block" || !friction || friction.regime !== "static" || Math.abs(accel) < 0.005) return undefined;
+  if (!body.surfaceId || !(body.shape === "ball" || body.shape === "cylinder" || body.shape === "ring") || !friction || friction.regime !== "static" || Math.abs(accel) < 0.005) return undefined;
   const k = ROLL_FACTOR[body.shape], text = ROLL_TEXT[body.shape], need = k * body.mass * Math.abs(accel);
   return {
     law: `f·r = I·α, α = a/r, so f = ${k === 1 ? "" : `${text}·`}m·a`,

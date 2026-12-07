@@ -35,6 +35,10 @@ export function CylinderGlyph(props: GlyphProps) {
 export function RingGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><circle cx="14" cy="14" r="7.25" strokeWidth="3.5" opacity=".3" /><circle cx="14" cy="14" r="9" /><circle cx="14" cy="14" r="5.5" /></svg>;
 }
+/** A car: a chassis with a cabin on two wheels, as the canvas draws it. */
+export function CarGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M8 13.5 10.5 9h7l3 4.5" strokeWidth="1.75" /><rect x="4" y="13.5" width="20" height="5" rx="1.5" /><circle cx="9" cy="20.5" r="2.5" fill="currentColor" strokeWidth="1" /><circle cx="19" cy="20.5" r="2.5" fill="currentColor" strokeWidth="1" /></svg>;
+}
 /**
  * A block tied to a post at one end of its surface (`end` 0 the surface's start, 1 its far end), tilted as the surface
  * is: the surface line, the post standing at that end, the block and the rope between them, as the canvas draws them.
@@ -47,6 +51,6 @@ export function PostEndGlyph({ end, angleDeg, ...props }: GlyphProps & { end: 0 
 }
 /** A body's glyph by its shape. */
 export function ShapeGlyph({ shape, ...props }: GlyphProps & { shape: Shape }) {
-  const Glyph = { block: BlockGlyph, ball: BallGlyph, cylinder: CylinderGlyph, ring: RingGlyph }[shape];
+  const Glyph = { block: BlockGlyph, ball: BallGlyph, cylinder: CylinderGlyph, ring: RingGlyph, car: CarGlyph }[shape];
   return <Glyph {...props} />;
 }
