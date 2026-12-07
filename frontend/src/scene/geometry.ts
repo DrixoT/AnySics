@@ -1,5 +1,5 @@
 import type { Body, Pieces, Pulley, Rope, Scene, Shape, Spring, Surface, Tether } from "./types";
-import { CONTACT_TOLERANCE, DOMINO_STEP, FULCRUM, PLANK, STAND_CLEAR, STAND_ROOM, isCar, isHeavy, isPendulum, isRound, isSeesaw, pieceSize, swingOf } from "./validate";
+import { CONTACT_TOLERANCE, DOMINO_STEP, FULCRUM, PLANK, STAND_CLEAR, STAND_ROOM, WIDEST_SWING, isCar, isHeavy, isPendulum, isRound, isSeesaw, pieceSize, swingOf } from "./validate";
 export { isCar, isHeavy, isPendulum, isRound, isSeesaw };
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
@@ -23,6 +23,8 @@ export const PX_PER_METRE = 40;
 export const SPRING_MIN = 24;
 /** The shortest a rope to a post is drawn, in world units: its block comes no closer to the post. */
 export const TETHER_MIN = 16;
+/** A pendulum's length, from its hook to its ball's centre, in world units: 1.2 m to 6 m, as Describe draws them. */
+export const PENDULUM_REACH = { min: 48, max: 240 } as const;
 export const surfaceEnd = (surface: Surface) => ({
   x: surface.x + surface.length * Math.cos(radians(surface.angleDeg)),
   y: surface.y - surface.length * Math.sin(radians(surface.angleDeg)),
@@ -107,6 +109,13 @@ export function hangingTop(scene: Scene, body: Body) {
     ...(tied?.hookY != null ? [tied.hookY + TETHER_MIN + BODY_SIZE / 2] : []));
 }
 export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; y: number }) {
+  // A pendulum's ball keeps to its swing: at most WIDEST_SWING out from straight down, its rope within PENDULUM_REACH.
+  const swing = scene.tethers.find((tether) => tether.bodyId === body.id && isPendulum(tether));
+  if (swing) {
+    const dx = point.x - swing.hookX!, dy = point.y - swing.hookY!, reach = Math.min(PENDULUM_REACH.max, Math.max(PENDULUM_REACH.min, Math.hypot(dx, dy)));
+    const angle = radians(Math.max(-WIDEST_SWING, Math.min(WIDEST_SWING, Math.atan2(dx, dy) * 180 / Math.PI)));
+    return { x: swing.hookX! + reach * Math.sin(angle), y: swing.hookY! + reach * Math.cos(angle), rotationDeg: 0 };
+  }
   const surface = scene.surfaces.find((surface) => surface.id === body.surfaceId);
   if (surface) {
     const snap = nearestSurface({ ...scene, surfaces: [surface] }, point)!;
@@ -116,6 +125,21 @@ export function constrainBodyDrag(scene: Scene, body: Body, point: { x: number; 
   const tied = scene.ropes.some((rope) => rope.pulleyId !== null && (rope.fromBodyId === body.id || rope.toBodyId === body.id));
   const y = Math.max(hangingTop(scene, body), point.y);
   return tied ? bodyPose(scene, { ...body, y }) : { x: point.x, y, rotationDeg: 0 };
+}
+/**
+ * Where a surface dragged to start at `point` settles: brought within `reach` of another surface's end, its start joins
+ * it; else its end joins another surface's start the same way, so a ramp runs into a floor (Analyze rounds the valley
+ * between them). A seesaw and a wall join nothing.
+ */
+export function joinSurface(scene: Scene, surface: Surface, point: { x: number; y: number }, reach: number) {
+  if (isSeesaw(surface) || isWall(surface)) return point;
+  const others = scene.surfaces.filter((other) => other.id !== surface.id && !isSeesaw(other) && !isWall(other));
+  const offset = { x: surfaceEnd(surface).x - surface.x, y: surfaceEnd(surface).y - surface.y };
+  const joins = [
+    ...others.map((other) => { const end = surfaceEnd(other); return { at: end, distance: Math.hypot(point.x - end.x, point.y - end.y) }; }),
+    ...others.map((other) => ({ at: { x: other.x - offset.x, y: other.y - offset.y }, distance: Math.hypot(point.x + offset.x - other.x, point.y + offset.y - other.y) })),
+  ].filter(({ distance }) => distance <= reach).sort((a, b) => a.distance - b.distance);
+  return joins[0]?.at ?? point;
 }
 /** Where a dropped block lands on another block: the nearest free top face within reach of `point`, or null. */
 export function stackTarget(scene: Scene, point: { x: number; y: number }, movingId?: string) {
@@ -520,6 +544,10 @@ export function elementBounds(scene: Scene, id: string) {
   // A rope to a post: its post (or hook bar) and the rope down to the block's face.
   const tether = scene.tethers.find((tether) => tether.id === id), tetherLayout = tether && tetherGeometry(scene, tether);
   if (tetherLayout) { const mark = postMark(tetherLayout); points = [mark.start.x, mark.start.y, mark.end.x, mark.end.y, tetherLayout.face.x, tetherLayout.face.y]; }
+  // A pendulum: its stand and its ball too, so what is placed beside it clears them.
+  const stand = tether && standOf(scene, tether), bob = tether && isPendulum(tether) ? scene.bodies.find(({ id: bodyId }) => bodyId === tether.bodyId) : undefined;
+  if (stand) points.push(stand.foot.from, stand.footY, stand.foot.to, stand.footY, stand.postX, stand.armY);
+  if (bob) { const box = elementBounds(scene, bob.id); if (box) points.push(box.minX, box.minY, box.maxX, box.maxY); }
   // A row of dominoes or a wall of bricks: every piece's corners.
   const pieces = scene.pieces?.find((item) => item.id === id);
   if (pieces) points = piecePoses(scene, pieces).flatMap((pose) => pieceCorners(pose, pieceSize(pieces)).flatMap(({ x, y }) => [x, y]));

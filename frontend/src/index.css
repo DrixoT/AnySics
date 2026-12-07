@@ -103,6 +103,21 @@
 .mode-switch [data-slot="toggle-group-item"] { position: relative; width: var(--mode-width); gap: 6px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }
 .mode-label { font-family: var(--font-sans); font-size: 14px; line-height: 1; }
 .tool-label { font-family: var(--font-sans); font-size: 11px; line-height: 1; letter-spacing: 0.01em; }
+/* The tool rail: eleven tools in two groups a hairline apart. On a short window the buttons tighten (still 44px hit), then the rail scrolls. */
+.tool-rail { padding: 12px 0; gap: 6px; scrollbar-width: none; }
+.tool-rail::-webkit-scrollbar { display: none; }
+.tool-button { height: 60px; gap: 4px; }
+.tool-glyph { width: 28px; height: 28px; }
+.tool-divider { flex-shrink: 0; width: 40px; height: 1px; margin: 2px 0; background: var(--hairline); }
+@media (max-height: 820px) {
+  .tool-rail { padding: 8px 0; gap: 2px; }
+  .tool-button { height: 52px; gap: 3px; }
+  .tool-glyph { width: 24px; height: 24px; }
+}
+@media (max-height: 680px) {
+  .tool-button { height: 44px; }
+  .tool-button .tool-label { display: none; }
+}
 .mode-switch [data-slot="toggle-group-item"][data-state="on"] { color: var(--on-accent); }
 @keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .mode-overlays { animation: ui-fade-in 150ms var(--ease-out-expo); }

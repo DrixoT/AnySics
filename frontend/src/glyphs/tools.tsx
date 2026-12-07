@@ -39,6 +39,22 @@ export function RingGlyph(props: GlyphProps) {
 export function CarGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M8 13.5 10.5 9h7l3 4.5" strokeWidth="1.75" /><rect x="4" y="13.5" width="20" height="5" rx="1.5" /><circle cx="9" cy="20.5" r="2.5" fill="currentColor" strokeWidth="1" /><circle cx="19" cy="20.5" r="2.5" fill="currentColor" strokeWidth="1" /></svg>;
 }
+/** A pendulum on its stand: the foot, the post and the arm out to the hook, and a ball pulled out on its rope. */
+export function PendulumGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M3 25h8M7 25V4h12" /><path d="M19 4l3 11" strokeWidth="1.5" /><circle cx="23" cy="19" r="4" /></svg>;
+}
+/** A seesaw: its plank tipped on a fulcrum that stands on its own ground. */
+export function SeesawGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M3 15 25 9.5" /><path d="M14 13l-4.5 8h9Z" /><path d="M4 21h20" /></svg>;
+}
+/** A row of dominoes standing on end, the first one tipping into the next, each with its middle line. */
+export function DominoesGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M2 24h24" /><g strokeWidth="1.75"><rect x="3.5" y="10" width="4" height="14" rx="1" transform="rotate(24 7.5 24)" /><rect x="12" y="10" width="4" height="14" rx="1" /><rect x="19.5" y="10" width="4" height="14" rx="1" /></g><path d="M12.8 17h2.4M20.3 17h2.4" strokeWidth="1" /></svg>;
+}
+/** A wall of bricks laid in courses on the ground, each course's joints halfway along the one under it. */
+export function BricksGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M2 24h24" /><rect x="5" y="7" width="18" height="17" rx="1" /><path d="M5 12.7h18M5 18.3h18M14 7v5.7M9.5 12.7v5.6M18.5 12.7v5.6M14 18.3V24" strokeWidth="1.5" /></svg>;
+}
 /**
  * A block tied to a post at one end of its surface (`end` 0 the surface's start, 1 its far end), tilted as the surface
  * is: the surface line, the post standing at that end, the block and the rope between them, as the canvas draws them.

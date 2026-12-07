@@ -4,9 +4,10 @@ import { Arrow, Circle, Group, Line, Rect, Text } from "react-konva";
 import Konva from "konva";
 import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
-import type { Scene } from "../scene/types";
+import type { Pieces, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isRound, snapTarget, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isPendulum, isRound, isSeesaw, joinSurface, snapTarget, slopeUnit, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
+import { isMoving, piecesSpan } from "../scene/validate";
 import { PiecesElement } from "./elements/Pieces";
 import { SurfaceElement } from "./elements/Surface";
 import { BlockElement } from "./elements/Block";
@@ -17,11 +18,14 @@ import { SpringElement } from "./elements/Spring";
 import { TetherElement } from "./elements/Tether";
 import type { StageTransform } from "./camera";
 import { beginGesture, endGesture, useHistory } from "../scene/history";
-import { canPush as canPushIn, canSpring, createPlacement, createSpring } from "./placement";
+import { NEW_PIECES, canPush as canPushIn, canSpring, createPlacement, createSpring, piecesSpot, placePendulum } from "./placement";
 import { validRopePick } from "./ropeBuilder";
 import { createTether } from "./tether";
 import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
+
+/** How close (screen px) a dragged surface's start comes to another's end, or its end to another's start, to join it. */
+const JOIN_REACH = 16;
 
 function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default", onHover, children }: { x: number; y: number; active: boolean; cursor?: string; idleCursor?: string; onHover?: (hovered: boolean) => void; children: React.ReactNode }) {
   const ref = useRef<Konva.Group>(null);
@@ -72,12 +76,12 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const dragStack = draggedBody && !draggedBody.surfaceId && !held ? stackTarget(scene, bodyPose(scene, draggedBody), draggedBody.id) : null;
   const dragSnap = draggedBody && !draggedBody.surfaceId && !dragStack ? snapTarget(scene, bodyPose(scene, draggedBody)) : null;
   const placement = preview && mode === "build" ? createPlacement(scene, tool, preview) : null;
-  const targetSurface = dragSnap?.surfaceId ?? (placement?.kind === "body" ? placement.element.surfaceId : null);
+  const targetSurface = dragSnap?.surfaceId ?? (placement?.kind === "body" || placement?.kind === "pieces" ? placement.element.surfaceId : null);
   return <>
     {/* A seesaw's plank turns in Analyze, so surfaces are drawn from the moving copy too. */}
     {motionScene.surfaces.map((surface) => {
       const center = pointOnSurface(surface, .5);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={surface.id} x={center.x} y={center.y} active={enteringId === surface.id}><SurfaceElement surface={surface} cliff={cliffDepth(motionScene, surface)} tokens={tokens} selected={selectionId === surface.id} invalid={issue?.elementId === surface.id} highlighted={targetSurface === surface.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? surface.id : null)} draggable={mode === "build" && !tool} onSelect={() => { if (!tool) useSceneStore.getState().select(surface.id); }} onMove={(x, y) => useSceneStore.getState().update(surface.id, { x, y })} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={surface.id} x={center.x} y={center.y} active={enteringId === surface.id}><SurfaceElement surface={surface} cliff={cliffDepth(motionScene, surface)} tokens={tokens} selected={selectionId === surface.id} invalid={issue?.elementId === surface.id} highlighted={targetSurface === surface.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? surface.id : null)} draggable={mode === "build" && !tool} dragBound={(point) => joinSurface(useSceneStore.getState().scene, surface, point, JOIN_REACH / transform.scale)} onSelect={() => { if (!tool) useSceneStore.getState().select(surface.id); }} onMove={(x, y) => useSceneStore.getState().update(surface.id, { x, y })} /></ScaleInGroup>;
     })}
     {scene.pulleys.map((pulley) => <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={pulley.id} x={pulley.x} y={pulley.y} active={enteringId === pulley.id}><PulleyElement pulley={pulley} scene={scene} tokens={tokens} selected={selectionId === pulley.id} highlighted={picking && tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id })} opacity={!picking || tool === "rope" && validRopePick(scene, ropePicks, { kind: "pulley", id: pulley.id }) ? 1 : .4} draggable={mode === "build" && !tool} onHover={(hovered) => setHoverId(hovered ? pulley.id : null)} onSelect={() => build.clickPulley(pulley)} onMove={(x, y) => useSceneStore.getState().update(pulley.id, { x, y })} /></ScaleInGroup>)}
     {motionScene.springs.map((spring) => {
@@ -88,7 +92,14 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       const layout = tetherGeometry(motionScene, tether), x = layout ? (layout.post.x + layout.face.x) / 2 : 0, y = layout ? (layout.post.y + layout.face.y) / 2 : 0;
       return <ScaleInGroup cursor={tool ? cursor : "pointer"} idleCursor={tool ? "crosshair" : "default"} key={`tether-${tether.id}`} x={x} y={y} active={enteringId === tether.id}><TetherElement tether={tether} scene={motionScene} tokens={tokens} selected={selectionId === tether.id || mode === "build" && lit === tether.id} invalid={mode === "build" && issue?.elementId === tether.id} opacity={picking && lit !== tether.id ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? tether.id : null)} onSelect={() => { if (!tool) useSceneStore.getState().select(tether.id); }} /></ScaleInGroup>;
     })}
-    {(motionScene.pieces ?? []).map((pieces) => <PiecesElement key={pieces.id} pieces={pieces} scene={motionScene} tokens={tokens} selected={selectionId === pieces.id} invalid={mode === "build" && issue?.elementId === pieces.id} opacity={picking ? .4 : 1} onHover={(hovered) => setHoverId(hovered ? pieces.id : null)} onSelect={() => { if (!tool && mode === "build") useSceneStore.getState().select(pieces.id); }} />)}
+    {(motionScene.pieces ?? []).map((pieces) => {
+      const holder = motionScene.surfaces.find(({ id }) => id === pieces.surfaceId), middle = holder ? pointOnSurface(holder, pieces.s) : { x: 0, y: 0 };
+      return <ScaleInGroup cursor={mode === "build" && !tool ? "grab" : cursor} idleCursor={tool ? "crosshair" : "default"} key={pieces.id} x={middle.x} y={middle.y} active={enteringId === pieces.id}><PiecesElement pieces={pieces} scene={motionScene} tokens={tokens} selected={selectionId === pieces.id} invalid={mode === "build" && issue?.elementId === pieces.id} opacity={picking ? .4 : 1} draggable={mode === "build" && !tool}
+        onHover={(hovered) => setHoverId(hovered ? pieces.id : null)} onSelect={() => { if (!tool && mode === "build") useSceneStore.getState().select(pieces.id); }}
+        onMove={(s) => useSceneStore.getState().update(pieces.id, { s })}
+        // Let go beside a block or another row, it settles at the nearest place clear of them.
+        onDrop={(s) => { const now = useSceneStore.getState().scene, item = now.pieces?.find(({ id }) => id === pieces.id); if (item) useSceneStore.getState().update(item.id, { s: piecesSpot(now, item, s) }); }} /></ScaleInGroup>;
+    })}
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);
@@ -102,6 +113,15 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
       return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={force.id} x={pose.x} y={pose.y} active={enteringId === force.id}><AppliedForceElement force={force} scene={scene} tokens={tokens} selected={selectionId === force.id || lit === force.id} opacity={picking && lit !== force.id ? .4 : 1} draggable={!tool} onSelect={() => useSceneStore.getState().select(force.id)} onMove={(angleDeg, magnitude) => useSceneStore.getState().update(force.id, { angleDeg, magnitude })} /></ScaleInGroup>;
     })}
+    {/* A body that starts moving: its starting velocity, a dashed Cobalt arrow from its edge, longer the faster it goes. */}
+    {mode === "build" && scene.bodies.filter(isMoving).map((body) => {
+      const pose = bodyPose(scene, body), vx = body.vx ?? 0, vy = body.vy ?? 0, speed = Math.hypot(vx, vy), angle = Math.atan2(vy, vx) * 180 / Math.PI;
+      const start = forceEdgePoint(pose, angle, pose.rotationDeg, BODY_SIZE, isRound(body)), length = Math.min(120, Math.max(28, speed * 8)), end = { x: start.x + vx / speed * length, y: start.y - vy / speed * length };
+      return <Group key={`v-${body.id}`} listening={false} opacity={picking ? .4 : 1}>
+        <Arrow points={[start.x + vx / speed * 4, start.y - vy / speed * 4, end.x, end.y]} stroke={tokens.accent} fill={tokens.accent} strokeWidth={2} strokeScaleEnabled={false} pointerLength={8} pointerWidth={8} dash={[6, 4]} />
+        <Text x={end.x + (vx >= 0 ? 6 : -18)} y={end.y - 18} text="v" fontFamily="Geist Mono Variable" fontSize={13} fill={tokens.accent} />
+      </Group>;
+    })}
     {motionScene.ropes.map((rope) => {
       const path = ropePath(motionScene, rope), xs = path.filter((_, i) => i % 2 === 0), ys = path.filter((_, i) => i % 2 === 1);
       const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -112,11 +132,39 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       const end = surfaceEnd(surface), covered = scene.pulleys.some((pulley) => Math.hypot(pulley.x - end.x, pulley.y - end.y) < pulleyRadius(scene, pulley) + 8), active = selectionId === surface.id || hoverId === surface.id;
       return mode === "build" && !tool && <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active && !covered ? .8 : 0} listening={!covered} hitStrokeWidth={44 / transform.scale} draggable={mode === "build" && !tool && !covered} onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
-        const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y;
-        // Near upright it stands up as a wall: dragged up from its foot, or down from its top.
-        const raw = Math.atan2(dy, dx) * 180 / Math.PI, angle = Math.abs(Math.abs(raw) - 90) <= 7 ? Math.sign(raw) * 90 : Math.min(75, Math.max(-75, Math.round(raw)));
-        useSceneStore.getState().update(surface.id, { angleDeg: angle, length: Math.max(100, Math.hypot(dx, dy)) });
+        const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y, now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!;
+        if (isSeesaw(now)) {
+          // A seesaw's plank stays level: its end only makes it longer or shorter, its fulcrum standing where it stands.
+          const length = Math.max(100, dx), at = now.pivot! * now.length;
+          useSceneStore.getState().update(surface.id, { length, pivot: Math.min(.95, Math.max(.05, at / length)) });
+        } else {
+          // Near upright it stands up as a wall: dragged up from its foot, or down from its top.
+          const raw = Math.atan2(dy, dx) * 180 / Math.PI, angle = Math.abs(Math.abs(raw) - 90) <= 7 ? Math.sign(raw) * 90 : Math.min(75, Math.max(-75, Math.round(raw)));
+          useSceneStore.getState().update(surface.id, { angleDeg: angle, length: Math.max(100, Math.hypot(dx, dy)) });
+        }
         event.target.position(surfaceEnd(useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!));
+      }} onDragEnd={(event) => { endGesture(); event.target.getStage()!.container().style.cursor = "grab"; }} />;
+    })}
+    {/* A seesaw's pivot slides along its plank. */}
+    {mode === "build" && !tool && scene.surfaces.filter(isSeesaw).map((surface) => {
+      const at = pointOnSurface(surface, surface.pivot!), active = selectionId === surface.id || hoverId === surface.id;
+      return <Circle key={`${surface.id}-pivot`} x={at.x} y={at.y} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "ew-resize"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={() => { beginGesture(); useSceneStore.getState().select(surface.id); }} onDragMove={(event) => {
+        if (!useHistory.getState().gesture) return;
+        const now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!, p = event.target.position(), unit = slopeUnit(now);
+        const pivot = Math.min(.95, Math.max(.05, ((p.x - now.x) * unit.x + (p.y - now.y) * unit.y) / now.length));
+        useSceneStore.getState().update(surface.id, { pivot });
+        event.target.position(pointOnSurface(now, pivot));
+      }} onDragEnd={() => endGesture()} />;
+    })}
+    {/* A pendulum's hook carries it whole: the stand, the rope and the ball move with it. */}
+    {mode === "build" && !tool && scene.tethers.filter(isPendulum).map((tether) => {
+      const active = [selectionId, hoverId].some((id) => id === tether.id || id === tether.bodyId);
+      return <Circle key={`${tether.id}-hook`} x={tether.hookX!} y={tether.hookY!} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(tether.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(tether.id)} onTap={() => useSceneStore.getState().select(tether.id)} onDragStart={(event) => { beginGesture(); useSceneStore.getState().select(tether.id); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
+        if (!useHistory.getState().gesture) return;
+        const store = useSceneStore.getState(), now = store.scene.tethers.find(({ id }) => id === tether.id), bob = now && store.scene.bodies.find(({ id }) => id === now.bodyId);
+        if (!now || !bob) return;
+        const p = event.target.position();
+        store.update(now.id, { hookX: p.x, hookY: p.y }); store.update(bob.id, { x: bob.x + p.x - now.hookX!, y: bob.y + p.y - now.hookY! });
       }} onDragEnd={(event) => { endGesture(); event.target.getStage()!.container().style.cursor = "grab"; }} />;
     })}
     {draggedBody && dragSnap && <BlockElement body={{ ...draggedBody, surfaceId: dragSnap.surfaceId, s: touchSnap(scene, dragSnap.surfaceId, dragSnap.s, draggedBody.id) }} scene={scene} tokens={tokens} preview />}
@@ -124,7 +172,22 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {placement?.kind === "body" && <BlockElement body={placement.element} scene={scene} tokens={tokens} preview />}
     {placement?.kind === "surface" && <SurfaceElement surface={placement.element} tokens={tokens} preview />}
     {placement?.kind === "pulley" && <PulleyElement pulley={placement.element} scene={scene} tokens={tokens} preview />}
-    {preview && mode === "build" && build.blocked && tool === "block" && <BlockElement body={{ id: "ghost", label: "A", mass: 2, surfaceId: null, s: 0, ...preview }} scene={scene} tokens={tokens} preview invalid />}
+    {placement?.kind === "pieces" && <PiecesElement pieces={placement.element} scene={scene} tokens={tokens} preview />}
+    {placement?.kind === "pendulum" && (() => {
+      const ghost = { ...scene, bodies: [...scene.bodies, placement.body], tethers: [...scene.tethers, placement.tether] };
+      return <><TetherElement tether={placement.tether} scene={ghost} tokens={tokens} preview /><BlockElement body={placement.body} scene={ghost} tokens={tokens} preview /></>;
+    })()}
+    {/* Dominoes or bricks away from a surface that holds them, or with no room for more: a Signal ghost at the pointer. */}
+    {preview && mode === "build" && (tool === "dominoes" || tool === "bricks") && !placement && (() => {
+      const made = NEW_PIECES[tool], pieces: Pieces = { id: "ghost", kind: tool, surfaceId: "ghost", s: .5, count: made.count, rows: made.rows, mass: made.mass }, span = piecesSpan(pieces);
+      const ground = { id: "ghost", x: preview.x - span.length / 2, y: preview.y + span.height / 2, length: span.length, angleDeg: 0, muS: 0, muK: 0 };
+      return <PiecesElement pieces={pieces} scene={{ ...scene, surfaces: [ground] }} tokens={tokens} preview invalid />;
+    })()}
+    {preview && mode === "build" && build.blocked && (tool === "block" || tool === "car") && <BlockElement body={{ id: "ghost", label: "A", mass: 2, surfaceId: null, s: 0, ...preview, ...(tool === "car" ? { shape: "car" as const } : {}) }} scene={scene} tokens={tokens} preview invalid />}
+    {preview && mode === "build" && build.blocked && tool === "pendulum" && (() => {
+      const { body, tether } = placePendulum(scene, preview), ghost = { ...scene, bodies: [...scene.bodies, body], tethers: [...scene.tethers, tether] };
+      return <><TetherElement tether={tether} scene={ghost} tokens={tokens} preview invalid /><BlockElement body={body} scene={ghost} tokens={tokens} preview invalid /></>;
+    })()}
     {preview && mode === "build" && build.blocked && tool === "pulley" && <PulleyElement pulley={{ id: "ghost", ...preview }} scene={scene} tokens={tokens} preview invalid />}
     {preview && tool === "applied" && <Arrow points={[preview.x, preview.y, preview.x + 60, preview.y]} stroke={build.blocked ? tokens.signal : tokens["force-applied"]} fill={build.blocked ? tokens.signal : tokens["force-applied"]} strokeWidth={2} dash={[5, 4]} listening={false} />}
     {tool === "spring" && (() => { const body = scene.bodies.find((item) => item.id === hoverId && canSpring(scene, item)), spring = body && createSpring(scene, body); return spring && <SpringElement spring={spring} scene={scene} tokens={tokens} preview readout={false} dimension={false} />; })()}

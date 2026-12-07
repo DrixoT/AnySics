@@ -8,11 +8,15 @@ import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
 
 export type Mode = "build" | "exercise" | "analyze";
-export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | "spring" | null;
+/** The rail's tools: the six first ones, then the car, the pendulum, the seesaw, a row of dominoes and a wall of bricks. */
+export type Tool = "block" | "surface" | "pulley" | "rope" | "applied" | "spring" | "car" | "pendulum" | "seesaw" | "dominoes" | "bricks" | null;
 export const editGesture = { active: false };
 function logEdit(payload: Record<string, unknown>) { if (!editGesture.active) logEvent("edit", payload); }
 export type RailDrag = { tool: Exclude<Tool, null>; x: number; y: number; pointerId: number };
 type Element = Surface | Body | Pulley | Rope | AppliedForce | Spring | Tether | Pieces;
+/** What `add` adds: an element and the list it goes in. */
+export type ElementKind = "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring" | "tether" | "pieces";
+const listOf = (kind: ElementKind) => kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : kind === "pieces" ? "pieces" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs" | "tethers";
 type SceneStore = {
   scene: Scene; mode: Mode; tool: Tool; selectionId: string | null;
   railDrag: RailDrag | null; setRailDrag: (drag: RailDrag | null) => void;
@@ -21,7 +25,9 @@ type SceneStore = {
   keptEpoch: number | null; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
   setMode: (mode: Mode) => void; setTool: (tool: Tool) => void; select: (id: string | null) => void;
   addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void; setFindings: (findings: Finding[]) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
-  loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: "surface" | "body" | "pulley" | "rope" | "appliedForce" | "spring" | "tether", element: Element) => void;
+  loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: ElementKind, element: Element) => void;
+  /** Several elements placed together (a pendulum's ball and its rope), one undo step; the last one is selected. */
+  addAll: (items: { kind: ElementKind; element: Element }[]) => void;
   update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
   applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void;
 };
@@ -62,11 +68,12 @@ export const useSceneStore = create<SceneStore>((set) => ({
   applyForcesSnapshot: (forces) => { set((state) => ({ studentForces: forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); logEdit({ action: "undo", elementType: "forces" }); },
   loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
   releaseFrame: () => set((state) => state.keptEpoch === null ? state : { keptEpoch: null }),
-  add: (kind, element) => { set((state) => {
-    const key = kind === "appliedForce" ? "appliedForces" : kind === "body" ? "bodies" : `${kind}s` as "surfaces" | "pulleys" | "ropes" | "springs" | "tethers";
-    const scene = { ...state.scene, [key]: [...state.scene[key], element] } as Scene;
-    return { ...sceneChange(state, scene), selectionId: element.id, tool: null };
-  }); logEdit({ action: "add", elementType: kind }); },
+  add: (kind, element) => useSceneStore.getState().addAll([{ kind, element }]),
+  addAll: (items) => { if (!items.length) return; set((state) => {
+    const scene = { ...state.scene }, lists = scene as unknown as Record<string, Element[] | undefined>;
+    for (const { kind, element } of items) { const key = listOf(kind); lists[key] = [...lists[key] ?? [], element]; }
+    return { ...sceneChange(state, scene), selectionId: items[items.length - 1].element.id, tool: null };
+  }); for (const { kind } of items) logEdit({ action: "add", elementType: kind }); },
   update: (id, patch) => {
     const before = useSceneStore.getState().scene;
     const keys = ["surfaces", "bodies", "pulleys", "ropes", "appliedForces", "springs", "tethers", "pieces"] as const;

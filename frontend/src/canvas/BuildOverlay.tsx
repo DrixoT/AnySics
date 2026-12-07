@@ -2,7 +2,8 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Scene } from "../scene/types";
 import type { StudentForce } from "../analyze/api";
-import { SPRING_WIDTH, bodyName, elementBounds, isHeavy, postMark, signed, springDimension, pulleyRadius, ropeDrawingPath, ropePath, springGeometry, surfaceEnd, surfaceNormal, tetherGeometry } from "../scene/geometry";
+import { PX_PER_METRE, SPRING_WIDTH, bodyName, elementBounds, isHeavy, isPendulum, isSeesaw, postMark, signed, springDimension, pulleyRadius, ropeDrawingPath, ropePath, springGeometry, standOf, surfaceEnd, surfaceNormal, tetherGeometry } from "../scene/geometry";
+import { isMoving, swingOf } from "../scene/validate";
 import { placeLabel, type LabelRect, type Segment } from "../analyze/labels";
 import { Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -46,11 +47,17 @@ function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point,
     segments: [
       ...scene.ropes.flatMap((rope) => { const points = ropePoints(scene, rope); return points.slice(1).map((point, i) => segment(points[i], point)); }),
       ...scene.surfaces.map((item) => segment(item, surfaceEnd(item))),
-      ...scene.tethers.flatMap((tether) => { const layout = tetherGeometry(scene, tether); if (!layout) return []; const mark = postMark(layout); return [segment(layout.post, layout.face), segment(mark.start, mark.end)]; }),
+      ...scene.tethers.flatMap((tether) => {
+        const layout = tetherGeometry(scene, tether); if (!layout) return [];
+        // A pendulum's stand: its foot, its post and its arm out to the hook.
+        const stand = standOf(scene, tether), mark = postMark(layout);
+        if (stand) return [segment(layout.post, layout.face), segment({ x: stand.foot.from, y: stand.footY }, { x: stand.foot.to, y: stand.footY }), segment({ x: stand.postX, y: stand.footY }, { x: stand.postX, y: stand.armY }), segment({ x: stand.postX, y: stand.armY }, { x: stand.hookX, y: stand.armY })];
+        return [segment(layout.post, layout.face), segment(mark.start, mark.end)];
+      }),
       // A spring's x dimension line.
       ...dimensions.map((dim) => segment(dim.from, dim.to)),
     ],
-    rects: [...[...scene.pulleys, ...scene.bodies].filter(({ id }) => id !== except).map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
+    rects: [...[...scene.pulleys, ...scene.bodies, ...scene.pieces ?? []].filter(({ id }) => id !== except).map(({ id }) => box(id)), ...dimensions.map((dim) => { const p = toScreen(dim.value.x - 48, dim.value.y - 8), q = toScreen(dim.value.x + 48, dim.value.y + 8); return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }; })],
   };
 }
 
@@ -59,12 +66,15 @@ function sceneObstacles(scene: Scene, toScreen: (x: number, y: number) => Point,
  * normal; a pulley has none, since its cluster goes beside it on whichever side its ropes leave clear.
  */
 export function clusterAvoid(scene: Scene, elementId: string, toScreen: (x: number, y: number) => Point): ClusterAvoid | undefined {
-  if (scene.pulleys.some(({ id }) => id === elementId)) return sceneObstacles(scene, toScreen);
+  // A pulley's, and a pendulum's (its stand, rope and ball), go beside them on a side clear of the rest.
+  if (scene.pulleys.some(({ id }) => id === elementId) || scene.tethers.some((tether) => tether.id === elementId && isPendulum(tether))) return sceneObstacles(scene, toScreen);
   // A spring's cluster goes out from its block's surface too, so its k chip never covers the block it is stretched by; so
   // does a rope to a post's.
   const bodyId = [...scene.springs, ...scene.tethers].find(({ id }) => id === elementId)?.bodyId ?? elementId;
-  const body = scene.bodies.find(({ id }) => id === bodyId), surface = body && scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!body || !surface) return undefined;
+  // Dominoes and bricks stand on a surface as a block does, so their cluster goes out from it too.
+  const pieces = scene.pieces?.find(({ id }) => id === elementId), body = scene.bodies.find(({ id }) => id === bodyId);
+  const surface = scene.surfaces.find(({ id }) => id === (pieces?.surfaceId ?? body?.surfaceId));
+  if (!(body || pieces) || !surface) return undefined;
   return { normal: surfaceNormal(surface), ...sceneObstacles(scene, toScreen) };
 }
 
@@ -116,7 +126,9 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   const { selectionId, hoverId, editorFor, setEditorFor, chips } = build;
   // The regime strip follows the value last hovered or focused, else the element's first value that can tip the scene.
   const [stripFor, setStripFor] = useState<{ id: string; kind: Kind } | null>(null);
-  const stripKind = chips.find((chip) => stripFor?.id === selectionId && chip.kind === stripFor.kind && stripRange(chip.kind, chip.value))?.kind ?? chips.find((chip) => stripRange(chip.kind, chip.value))?.kind;
+  // The solver's regimes are for a scene let go from rest, so a scene with a body already moving shows none.
+  const still = !scene.bodies.some(isMoving);
+  const stripKind = !still ? undefined : chips.find((chip) => stripFor?.id === selectionId && chip.kind === stripFor.kind && stripRange(chip.kind, chip.value))?.kind ?? chips.find((chip) => stripRange(chip.kind, chip.value))?.kind;
   const bounds = selectionId && elementBounds(scene, selectionId);
   const min = bounds && transform.worldToScreen(bounds.minX, bounds.minY), max = bounds && transform.worldToScreen(bounds.maxX, bounds.maxY);
   // A body that may roll gets its shape picker under its values.
@@ -130,7 +142,7 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
       {chips.map((chip, index) => <div key={chip.kind} className="contents" onPointerEnter={() => selectionId && setStripFor({ id: selectionId, kind: chip.kind })} onFocusCapture={() => selectionId && setStripFor({ id: selectionId, kind: chip.kind })}>
-        <Scrubber kind={chip.kind} id={chip.id ?? undefined} value={chip.value} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ position: "relative", width: 144, minWidth: 144 }} />
+        <Scrubber kind={chip.kind} id={chip.id} value={chip.value} min={chip.min} max={chip.max} label={chip.label} tip={chip.tip} icon={chip.icon} open={editorFor === selectionId && index === 0} onCommit={() => setEditorFor(null)} style={{ position: "relative", width: 144, minWidth: 144 }} />
       </div>)}
       {/* One strip under the values, describing the one last hovered or focused, so no chip moves under the pointer. */}
       {(() => { const chip = chips.find((item) => item.kind === stripKind); return chip && selectionId && <RegimeStrip key={`${selectionId}-${chip.kind}`} scene={scene} elementId={selectionId} kind={chip.kind} value={chip.value} />; })()}
@@ -167,6 +179,12 @@ export function BuildFeedback({ build, mode, size }: { build: BuildState; mode: 
   return <Feedback issue={mode === "build" ? build.issue : null} anchor={{ x: build.screenAnchor.x + 18, y: build.screenAnchor.y - 34 }} canvas={size} />;
 }
 
+/** A pendulum's rope as the screen reader hears it: `Pendulum, θ 30°, L 3.0 m`. */
+export function pendulumSpeech(scene: Scene, tether: Scene["tethers"][number]) {
+  const bob = scene.bodies.find(({ id }) => id === tether.bodyId), length = bob ? Math.hypot(bob.x - tether.hookX!, bob.y - tether.hookY!) / PX_PER_METRE : 0;
+  return `Pendulum, θ ${Math.round(swingOf(scene, tether) ?? 0)}°, L ${length.toFixed(1)} m`;
+}
+
 /** A spring's state as the screen reader hears it: `Spring, k 10 N/m, x = 1.00 m`. */
 export function springSpeech(scene: Scene, spring: Scene["springs"][number]) {
   const layout = springGeometry(scene, spring);
@@ -186,12 +204,13 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
     ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
-    ...scene.surfaces.map((item) => ({ id: item.id, label: "Surface" })),
+    ...scene.surfaces.map((item) => ({ id: item.id, label: isSeesaw(item) ? `Seesaw, pivot ${(item.pivot! * item.length / PX_PER_METRE).toFixed(1)} m from its left end` : "Surface" })),
     // A pulley with mass says it, as a spring says its k.
     ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed(1)} kg` : "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
     ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
-    ...scene.tethers.map((item) => ({ id: item.id, label: item.end === "hook" ? "Rope, tied to a hook" : "Rope, tied to a post" })),
+    ...scene.tethers.map((item) => ({ id: item.id, label: isPendulum(item) ? pendulumSpeech(scene, item) : item.end === "hook" ? "Rope, tied to a hook" : "Rope, tied to a post" })),
+    ...(scene.pieces ?? []).map((item) => ({ id: item.id, label: item.kind === "dominoes" ? `Dominoes, ${item.count}` : `Bricks, ${item.count} long and ${item.rows ?? 1} high` })),
     ...scene.appliedForces.map((item) => ({ id: item.id, label: "Applied force" })),
     { id: "__gravity", label: "Gravity" },
   ] as { id: string; label: string; describedBy?: string }[];

@@ -33,8 +33,9 @@ Laws applied everywhere:
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
 - Hick: the top bar holds the mode switch and four glyph buttons
-  (presets, theme, key, help). Six tool glyphs. Seven force glyphs in a
-  radial ring. Eight preset thumbnails. No inspector panel, no settings
+  (presets, theme, key, help). Eleven tool glyphs in two groups a hairline
+  apart (six that build a textbook setup, five that the physics engine
+  plays out). Seven force glyphs in a radial ring. Eight preset thumbnails. No inspector panel, no settings
   page, no nested menus.
 
 ## 2. Color Palette & Roles
@@ -110,19 +111,34 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and its name in Geist 14px (Build: cube; Exercise: a pencil drawing;
   Analyze: a play triangle). Active segment in Cobalt fill with
   Panel-coloured glyph and name. The tooltip says what the mode is for.
-- **Tool rail:** 72px wide, Panel fill, flush to the left edge, six 56px
-  by 60px buttons stacked, each a glyph over its name in Geist 11px; the
-  tooltip says how to use the tool: block (filled square; once placed,
-  selecting it offers the shape picker), surface (horizontal bar
-  with hatching; dragging its end handle tilts it into an incline, or near
-  straight up or down stands it up as a wall), pulley
-  (wheel with axle; once placed, selecting it offers its mass M), rope (curve with two end dots; a block clicked
-  twice is tied to a post), applied force (arrow
-  with a small hand at its tail). The glyphs are the same vector shapes the
-  canvas draws. The rail exists only in Build: in Exercise and Analyze it
-  slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
-  the diagram into the space; it slides back in Build. Dragging a glyph onto
-  the canvas shows the real element as a dashed ghost with its snap target.
+- **Tool rail:** 72px wide, Panel fill, flush to the left edge, eleven
+  56px by 60px buttons stacked in two groups with a 40px Hairline between
+  them, each a glyph over its name in Geist 11px; the tooltip says how to
+  use the tool. The first six build a textbook setup: block (filled square;
+  once placed, selecting it offers the shape picker), surface (horizontal
+  bar with hatching; dragging its end handle tilts it into an incline, or
+  near straight up or down stands it up as a wall; dragged within 16px of
+  another surface's end, its start joins it, and its end joins another's
+  start the same way), pulley (wheel with axle; once placed, selecting it
+  offers its mass M), rope (curve with two end dots; a block clicked twice
+  is tied to a post), spring (a zigzag from a post), applied force (arrow
+  with a small hand at its tail). The other five are setups the physics
+  engine plays out in Analyze: car (a cabin on two wheels; placed driving
+  at 5 m/s along its surface, or to the right in the air), pendulum (a
+  stand with a ball on a rope; placed 3 m long, pulled out 30° to the
+  right, its ball where the pointer is), seesaw (a plank on a fulcrum; a
+  10 m plank pivoted in its middle), dominoes (a row on end, the first
+  tipping; six on the nearest surface that holds them, fewer on a short
+  one) and bricks (a wall in courses; three long and four high). Dominoes
+  and bricks stand only on a surface that is not a wall or a seesaw and no
+  steeper than 30°, at the nearest place clear of what stands there. The
+  glyphs are the same vector shapes the canvas draws. The rail exists only
+  in Build: in Exercise and Analyze it slides out (width 72 to 0, 280ms
+  expo-out, inert) and the camera eases the diagram into the space; it
+  slides back in Build. Dragging a glyph onto the canvas shows the real
+  element as a dashed ghost with its snap target; where it cannot go (a
+  fifth body, dominoes in the air) the ghost is Signal, nothing is placed
+  and the feedback line says why.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes replay or retry by state.
@@ -223,7 +239,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
 - **Tooltip:** a few words (a name, or how to use a tool), Geist 12px, Ink
-  fill with Panel text, appears on hover and keyboard focus after 300ms.
+  fill with Panel text, appears on hover and keyboard focus after 300ms. A
+  tool held down or dragged from the rail keeps its tooltip shut.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
 - **Key gate:** never blocks the app. Build and Exercise need no key (Check's
@@ -248,12 +265,26 @@ AI glow. Shadows are tinted from Ink at low alpha.
   change carries its value in Mono 10px, and a small key names the states
   ("at rest", "moves down the slope"). It is computed by the backend's
   solver (`POST /api/regimes`), so it always agrees with Analyze, and it
-  is not asked again while the value itself is dragged.
+  is not asked again while the value itself is dragged. A scene with a
+  body already moving shows no strip: the solver's regimes are for a scene
+  let go from rest.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
-  clear of ropes and the pulley. A pulley's own cluster takes the side its
-  ropes leave clear, and its `μ 0` chip moves off the wheel's upper right
-  when the cluster or a rope is there.
+  clear of ropes and the pulley. A pulley's own cluster, and a pendulum's,
+  takes the side the rest of the scene leaves clear, and the pulley's `μ 0`
+  chip moves off the wheel's upper right when the cluster or a rope is
+  there. The scrubbers by element: a body's m (with the μs and μk under a
+  stacked block) and, for a body free to move (no rope, spring or post
+  holds it, it sits on nothing and carries nothing), its starting speed: v
+  along its surface (negative runs back toward the surface's start), or vx
+  and vy in the air; a surface's θ, μs and μk, a seesaw's plank mass M and
+  pivot d (metres from its left end) in place of θ; a push's F, a spring's
+  k, a pulley's M; a pendulum's θ (from straight down, at most 80°) and L
+  (from the hook to the ball's centre, 1.2 m to 6 m), on its rope; a row of
+  dominoes' n, a wall's n with a Muted horizontal arrow (how long) and n
+  with a vertical one (how high), and each piece's m. A count moves one
+  step per 12px of drag, and as a row grows it moves along its surface to
+  stay clear of what stands beside it.
 - **Shape picker:** in the cluster of a body that stands alone (not on a
   block, carrying none, with no spring), above delete: a 144px segmented
   group of four glyphs drawn with the canvas's own marks (Block, Ball,
@@ -313,6 +344,28 @@ AI glow. Shadows are tinted from Ink at low alpha.
   When the block moves toward the post in Analyze the rope goes slack and
   sags (toward the surface, never through it), and the block stops just
   short of the post.
+- Car: as wide as a block, a chassis with a cabin facing the way it
+  starts, on two Ink wheels whose spokes turn as they roll; its mass sits
+  on the chassis. It never stacks, holds a spring or changes shape.
+- Pendulum: a ball on a 2px Muted rope from a small hook ring at the end
+  of a stand's arm: a 3px Ink post on a hatched foot, standing clear of
+  the widest swing. In Build a Cobalt handle on the hook (shown while the
+  rope or the ball is hovered or selected) carries the whole pendulum, and
+  dragging the ball swings it, at most 80° out, its rope 1.2 m to 6 m.
+- Seesaw: a plank on a triangular fulcrum that stands on a hatched ground
+  of its own, 64 below the plank. In Build it stays level: its end handle
+  only makes it longer or shorter, its fulcrum standing where it stands,
+  and a Cobalt handle at its pivot slides along it.
+- Dominoes and bricks: small Panel boxes outlined in Ink at 1.5px;
+  dominoes 10 by 52 with a Muted line across the middle, 34 apart; bricks
+  36 by 18 in courses. A row slides along its surface when dragged (its
+  whole span takes the pointer, gaps included) and settles a hand's
+  breadth clear of the blocks and rows beside it.
+- Starting velocity: in Build, a body that starts moving carries a 2px
+  dashed Cobalt arrow from its edge the way it moves, longer the faster
+  (8px per m/s, from 28 to 120), with a mono `v` at its head.
+- Joined surfaces: a surface whose start meets another's end runs on from
+  it, and in Analyze the physics engine rounds the valley between them.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
@@ -347,7 +400,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 - Shell: top bar 56px, rail 72px, canvas fills the rest. 1280 and 768 are
   real layouts; at 768 the rail glyphs shrink to 48px visual (still 44px
-  hit). Below 640px a single centred laptop glyph and one feedback line
+  hit). On a window under 820px tall the rail's buttons tighten to 52px,
+  under 680px to 44px with their names hidden (the tooltips still name
+  them), and past that the rail scrolls. Below 640px a single centred laptop glyph and one feedback line
   replace the app.
 - Shape lock: 8px radius on controls and popovers, 12px on the key card,
   circles only for the force ring. No pills.

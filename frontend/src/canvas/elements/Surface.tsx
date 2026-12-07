@@ -21,7 +21,8 @@ function Seesaw({ surface, stroke, tokens, preview }: { surface: SurfaceType; st
   </>;
 }
 
-export function SurfaceElement({ surface, tokens, selected = false, invalid = false, highlighted = false, opacity = 1, preview = false, draggable = true, cliff = 0, onSelect, onMove, onHover }: { surface: SurfaceType; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; opacity?: number; preview?: boolean; draggable?: boolean; cliff?: number; onSelect?: () => void; onMove?: (x: number, y: number) => void; onHover?: (hovered: boolean) => void }) {
+/** A surface; dragged, it starts where `dragBound` (world units) says, so its ends can join another surface's. */
+export function SurfaceElement({ surface, tokens, selected = false, invalid = false, highlighted = false, opacity = 1, preview = false, draggable = true, cliff = 0, dragBound, onSelect, onMove, onHover }: { surface: SurfaceType; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; opacity?: number; preview?: boolean; draggable?: boolean; cliff?: number; dragBound?: (point: { x: number; y: number }) => { x: number; y: number }; onSelect?: () => void; onMove?: (x: number, y: number) => void; onHover?: (hovered: boolean) => void }) {
   const end = surfaceEnd({ ...surface, x: 0, y: 0 }), rad = surface.angleDeg * Math.PI / 180, falling = surface.angleDeg < 0, size = Math.abs(surface.angleDeg);
   const seesaw = !!fulcrumOf(surface);
   // A slope's wedge stands on the level of its low end: under the end when it rises, under the start when it falls.
@@ -32,7 +33,10 @@ export function SurfaceElement({ surface, tokens, selected = false, invalid = fa
     ? Array.from({ length: Math.floor(surface.length / 18) }, (_, i) => { const p = 12 + i * 18, x = along.x * p, y = along.y * p; return [x, y, x - toward.x * 10 - along.x * 9, y - toward.y * 10 - along.y * 9]; }).flat()
     : Array.from({ length: Math.floor((surface.angleDeg ? surface.length * Math.cos(rad) : surface.length) / 18) }, (_, i) => { const p = 12 + i * 18; return [p, floor, p - 9, floor + 10]; }).flat();
   const stroke = highlighted || preview ? tokens.accent : invalid ? tokens.signal : selected ? tokens.accent : tokens.ink;
-  return <Group x={surface.x} y={surface.y} opacity={opacity} listening={!preview} draggable={draggable && !!onMove} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} onClick={onSelect} onTap={onSelect} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => { if (useHistory.getState().gesture) onMove?.(event.target.x(), event.target.y()); }} onDragEnd={(event) => { if (useHistory.getState().gesture) { onMove?.(event.target.x(), event.target.y()); endGesture(); } event.target.getStage()!.container().style.cursor = "grab"; }}>
+  return <Group x={surface.x} y={surface.y} opacity={opacity} listening={!preview} draggable={draggable && !!onMove} dragBoundFunc={dragBound && function (point) {
+    const parent = this.getParent()!.getAbsoluteTransform();
+    return parent.point(dragBound(parent.copy().invert().point(point)));
+  }} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} onClick={onSelect} onTap={onSelect} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => { if (useHistory.getState().gesture) onMove?.(event.target.x(), event.target.y()); }} onDragEnd={(event) => { if (useHistory.getState().gesture) { onMove?.(event.target.x(), event.target.y()); endGesture(); } event.target.getStage()!.container().style.cursor = "grab"; }}>
     {seesaw && <Seesaw surface={surface} stroke={stroke} tokens={tokens} preview={preview} />}
     {/* A landing across a gap stands on a block of ground as deep as the gap, its sides falling to the ground below. */}
     {cliff > 0 && !seesaw && <Line points={[0, 0, 0, cliff, end.x, cliff, end.x, end.y]} fill={tokens.panel} closed stroke={stroke} strokeWidth={2} strokeScaleEnabled={false} listening={false} />}

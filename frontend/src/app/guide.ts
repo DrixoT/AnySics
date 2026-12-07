@@ -14,7 +14,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   },
   {
     target: 'aside[aria-label="Tools"]', side: "right", title: "1. Build the situation",
-    body: "Drag a block, a surface or a pulley onto the canvas, and tie them with a rope or a spring. Click any element to change its mass, angle or friction: the strip under the values shows where the scene stays at rest and where it moves.",
+    body: "Drag a block, a surface or a pulley onto the canvas, and tie them with a rope or a spring; under them, a car, a pendulum, a seesaw, dominoes and bricks play out in Analyze. Click any element to change its mass, angle or friction: the strip under the values shows where the scene stays at rest and where it moves.",
   },
   {
     target: 'button[aria-label="Presets"]', side: "bottom", title: "Or start from a preset",

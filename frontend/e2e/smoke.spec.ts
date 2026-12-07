@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs"]);
+const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs", "vx", "vy", "L", "d", "n"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
 // The names painted under the tool glyphs and beside the mode glyphs, the Describe and Sketch buttons in Build and the Play my forces
 // button in Exercise.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Car", "Pendulum", "Seesaw", "Dominoes", "Bricks", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -510,4 +510,71 @@ test("a block clicked twice with the rope tool is tied to a post: it holds what 
   await expect(left).toBeChecked();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(tether).toHaveCount(0);
+});
+
+test("the rail's second group places a car, dominoes, bricks, a seesaw and a pendulum by hand, each with its own values", async ({ page }) => {
+  // A long floor with nothing on it.
+  const floor = { id: "s1", x: 0, y: 420, length: 1300, angleDeg: 0, muS: 0.5, muK: 0.4 };
+  const scene = { version: 2, g: 9.8, surfaces: [floor], bodies: [], pulleys: [], ropes: [], appliedForces: [], springs: [], tethers: [], pieces: [] };
+  await page.goto("/");
+  await page.evaluate((scene) => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); localStorage.setItem("anysics.scene", JSON.stringify(scene)); }, scene);
+  await page.reload();
+  type Camera = { getStage: () => { container: () => HTMLElement }; getAbsoluteTransform: () => { point: (point: { x: number; y: number }) => { x: number; y: number } } };
+  // Where a world point is on the page, through the camera (the first group of the stage's layer).
+  const toPage = (x: number, y: number) => page.evaluate(([x, y]) => {
+    const stage = (window as unknown as { Konva: { stages: { getLayers: () => { getChildren: () => Camera[] }[] }[] } }).Konva.stages[0], camera = stage.getLayers()[0].getChildren()[0];
+    const point = camera.getAbsoluteTransform().point({ x, y }), rect = camera.getStage().container().getBoundingClientRect();
+    return { x: rect.left + point.x, y: rect.top + point.y };
+  }, [x, y]);
+  const rail = page.locator('aside[aria-label="Tools"]');
+  const element = (label: string) => page.locator(`#stage-host .canvas-element-button[aria-label="${label}"]`);
+  await expect(element("Surface")).toHaveCount(1);
+  // Dragged from the rail onto the floor, or clicked on the rail and then on the board.
+  const drag = async (name: string, x: number, y: number) => {
+    const box = await rail.getByRole("button", { name, exact: true }).boundingBox(), target = await toPage(x, y);
+    if (!box) throw new Error(`no ${name} on the rail`);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 3 });
+    await page.mouse.move(target.x, target.y, { steps: 12 });
+    await page.mouse.up();
+  };
+  const click = async (name: string, x: number, y: number) => {
+    await rail.getByRole("button", { name, exact: true }).click();
+    const target = await toPage(x, y);
+    await page.mouse.click(target.x, target.y);
+  };
+  await drag("Car", 160, 395);
+  await expect(element("Car A")).toHaveCount(1);
+  await drag("Dominoes", 760, 400);
+  await expect(element("Dominoes, 6")).toHaveCount(1);
+  await drag("Bricks", 1150, 400);
+  await expect(element("Bricks, 3 long and 4 high")).toHaveCount(1);
+  await click("Seesaw", 560, 120);
+  await expect(element("Seesaw, pivot 5.0 m from its left end")).toHaveCount(1);
+  await click("Pendulum", 1050, 200);
+  await expect(element("Pendulum, θ 30°, L 3.0 m")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  // The car offers its speed along the floor; the dominoes their number, nine typed.
+  await element("Car A").focus();
+  await expect(page.getByRole("button", { name: "Starting speed along the surface in metres per second, negative back toward its start" })).toContainText("5.0");
+  await element("Dominoes, 6").focus();
+  const count = page.getByRole("button", { name: "Number of dominoes" });
+  await count.focus();
+  await count.press("Enter");
+  await page.getByRole("textbox", { name: "Number of dominoes" }).fill("9");
+  await page.getByRole("textbox", { name: "Number of dominoes" }).press("Enter");
+  await expect(element("Dominoes, 9")).toHaveCount(1);
+  // No tool's tip popped up while it was dragged, and any shown on the way has faded before the text is counted.
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
+  await assertTextCensus(page);
+
+  // Analyze plays it out, and one undo in Build takes the count back to six.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await page.getByRole("radio", { name: "Build" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(element("Dominoes, 6")).toHaveCount(1);
 });
