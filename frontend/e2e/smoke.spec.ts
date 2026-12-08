@@ -679,3 +679,41 @@ test("in water the heavy box sinks faster than the light one, and the drag grows
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(rail.getByRole("button", { name: "Medium: Vacuum" })).toBeVisible();
 });
+
+test("every value has its own line from its min to its max: dragged along it, a block's mass goes up to 100 t", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 23", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Presets" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.locator('#stage-host .canvas-element-button[aria-label="Block A"]').focus();
+  const mass = page.getByRole("button", { name: "Mass in kilograms" }), line = mass.locator(".value-line");
+  // The line reads its ends: 0.1 kg to 100000 kg.
+  await expect(line).toContainText("0.1");
+  await expect(line).toContainText("100000");
+  await assertTextCensus(page);
+  // Pressed at its far end, the mass jumps to 100 t, one undo step, and the block says so.
+  const box = (await line.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .5, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 20, box.y + 4, { steps: 6 });
+  await page.mouse.up();
+  await expect(mass.locator("> div").first()).toHaveText(/m\s*100000\s*kg/);
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Block A"]')).toHaveCount(1);
+  // Home takes it to its least, and typing past the most is refused.
+  await mass.focus();
+  await mass.press("Home");
+  await expect(mass.locator("> div").first()).toHaveText(/m\s*0\.1\s*kg/);
+  await mass.press("Enter");
+  await page.getByRole("textbox", { name: "Mass in kilograms" }).fill("250000");
+  await expect(mass).toHaveClass(/border-signal/);
+  await page.getByRole("textbox", { name: "Mass in kilograms" }).press("Escape");
+  // Two undos bring back the 1 kg the preset had.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator('#stage-host .canvas-element-button[aria-label="Block A"]').focus();
+  await expect(page.getByRole("button", { name: "Mass in kilograms" }).locator("> div").first()).toHaveText(/m\s*1\.0\s*kg/);
+});

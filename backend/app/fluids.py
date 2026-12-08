@@ -28,7 +28,7 @@ FLUIDS: dict[str, tuple[float, float]] = {
 # The volume a body has when none is set, in litres: a 1 kg block is then twice as dense as water.
 DEFAULT_VOLUME = 0.5
 # The smallest and largest volume a body may have, in litres.
-VOLUME_RANGE = (0.01, 1000.0)
+VOLUME_RANGE = (0.01, 100000.0)
 # Drag coefficient at speed, by shape: a cube face on, a ball, a cylinder side on (a ring too), a car.
 DRAG_COEFFICIENT = {"block": 1.05, "ball": 0.47, "cylinder": 0.82, "ring": 0.82, "car": 0.35}
 

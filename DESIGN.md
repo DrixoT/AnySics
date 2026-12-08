@@ -166,9 +166,20 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes replay or retry by state.
-- **Scrubber:** 44px tall inline chip next to the selected element: mono
-  symbol + mono value + muted unit. Drag horizontally to change, click to
-  type. Panel fill, hairline border, Cobalt border when active.
+- **Scrubber:** 60px tall chip, 144px wide, next to the selected element.
+  Its first line is mono symbol + mono value + muted unit (a value from
+  1000 up shows whole: `m 25000 kg`); under it is its own line: a 2px
+  Hairline track with a 2px Cobalt run from zero (or from its least) to
+  the value, an 8 by 12 Cobalt handle (2px radius, Panel edge) at the
+  value, and the least and the most it may take at its two ends in mono
+  10px Muted Ink (`0.1` and `100000`). Drag the chip horizontally to nudge
+  it a step at a time, click it to type, or press or drag anywhere along
+  the line to jump there (one undo step); PageUp and PageDown move a tenth
+  of the line, Home and End go to its ends. A mass, a volume, a push and a
+  stiffness span powers of ten, so their line gives each power of ten the
+  same room, and a drag along it lands on two significant figures. Panel
+  fill, hairline border, Cobalt border when active, Signal while a typed
+  value is out of range.
 - **Force ring:** eight 44px circular glyph buttons arranged evenly on a
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
@@ -300,14 +311,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   clear of ropes and the pulley. A pulley's own cluster, and a pendulum's,
   takes the side the rest of the scene leaves clear, and the pulley's `μ 0`
   chip moves off the wheel's upper right when the cluster or a rope is
-  there. The scrubbers by element: a body's m (with the μs and μk under a
-  stacked block) and, for a body free to move (no rope or rope to a post
+  there. A body's m runs from 0.1 kg to 100000 kg (100 t), a pulley's and
+  a seesaw plank's M from 0 as far, and each domino's or brick's m from
+  0.01 kg to 1000 kg. The scrubbers by element: a body's m (with the μs
+  and μk under a stacked block) and, for a body free to move (no rope or rope to a post
   holds it, it hangs from no spring, it sits on nothing and carries
   nothing; a spring to a post along its surface may hold it), its
   starting speed: v
   along its surface (negative runs back toward the surface's start), or vx
   and vy in the air; in a fluid, right after m, every body's volume V in
-  litres (0.5 L when not set, 0.01 L to 1000 L), which sets how hard the
+  litres (0.5 L when not set, 0.01 L to 100000 L), which sets how hard the
   fluid buoys it up and drags on it; a surface's θ, μs and μk, a seesaw's
   starting tilt θ (whole degrees, positive with its right end up, at most
   until its low end rests on its ground and never past 45°), plank mass M

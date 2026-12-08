@@ -165,9 +165,9 @@ DEFAULT_REST = 3.0  # a post spring's natural length when the text gives none (m
 HOOK_REST = 1.5  # a ceiling spring's natural length when the text gives none (m)
 SHORTEST_SPRING = 0.6  # the canvas draws a spring at least 24 units (0.6 m) long
 HOOK_ROPE = 100  # how far above its block the hook of a rope tied to the ceiling is
-RANGES = {"mass": (0.1, 1000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0),
+RANGES = {"mass": (0.1, 100000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0),
           "speed": (0.0, TOP_SPEED), "rope": (1.2, 6.0), "height": (0.5, 10.0), "gap": (0.5, 20.0), "rise": (-6.0, 6.0),
-          "piece": (0.01, 100.0), "pivot": (0.05, 0.95), "plank": (0.0, 1000.0)}
+          "piece": (0.01, 1000.0), "pivot": (0.05, 0.95), "plank": (0.0, 100000.0)}
 PIECE_GAP = 2 * GAP  # free run between a body and a row of dominoes or a wall of bricks on one surface
 NEAR_END = 20  # between a lone ball, car or moving body and the end of its surface it starts from
 SEESAW_END = 20  # between a seesaw's end and the block nearest it

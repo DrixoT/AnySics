@@ -194,14 +194,14 @@ def test_a_missing_buoyancy_and_a_drag_on_a_body_at_rest_are_explained():
 def test_describe_sets_the_medium_and_a_volume_and_reads_them_back():
     given = Sketch.model_validate({"startsFrom": "nothing", "drawable": True, "reason": None, "g": 9.8, "medium": "oil",
                                    "surfaces": [{"id": "s1", "angleDeg": 0, "risesTo": "right", "muS": 0, "muK": 0, "blocks": [], "joinsPrevious": False}],
-                                   "blocks": [{"label": "A", "massKg": 1, "on": None, "onBlock": None, "muS": None, "muK": None, "above": "s1", "heightM": 5, "volumeL": 2000}],
+                                   "blocks": [{"label": "A", "massKg": 1, "on": None, "onBlock": None, "muS": None, "muK": None, "above": "s1", "heightM": 5, "volumeL": 200000}],
                                    "pulleys": [], "ropes": [], "touching": [], "pushes": [], "springs": [], "tethers": [], "notes": []})
     drawing = lay_out(given)
-    assert drawing.scene.medium == "oil" and drawing.scene.bodies[0].volume == 1000
+    assert drawing.scene.medium == "oil" and drawing.scene.bodies[0].volume == 100000
     assert any("volume" in note.text for note in drawing.notes)
     assert validate_scene(drawing.scene) == []
     back = read_back(drawing.scene)
-    assert back.medium == "oil" and back.blocks[0].volumeL == 1000
+    assert back.medium == "oil" and back.blocks[0].volumeL == 100000
 
 
 # A seesaw let go tilted ----------------------------------------------------------------------------------------------

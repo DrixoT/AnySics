@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import "./build.css";
 import { forceNames } from "../glyphs/forces";
 import { Feedback } from "./Feedback";
-import { Scrubber, type Kind } from "./Scrubber";
+import { CHIP_HEIGHT, LINE_ROOM, Scrubber, type Kind } from "./Scrubber";
 import { RegimeStrip } from "./RegimeStrip";
 import { ShapePicker } from "./ShapePicker";
 import { TetherEndPicker } from "./TetherEndPicker";
@@ -91,14 +91,18 @@ export function pulleyChipSpot(scene: Scene, pulley: Scene["pulleys"][number], t
   return placeLabel(spots.map((spot) => ({ ...spot, width, height })), { segments, rects: cluster ? [...rects, cluster] : rects }, 4);
 }
 
+/** How tall the selection cluster stands (px): `rows` 44px controls 4px apart, `tall` of them value chips with their line. */
+export const clusterHeight = (rows: number, tall = 0) => rows * 48 - 4 + tall * LINE_ROOM;
+
 /**
  * Where the selected element's scrubbers and delete sit. With an `avoid` normal (a block on a surface) they go out
  * along it, sliding along the surface to clear ropes and pulleys, inside the canvas; otherwise beside, above or below,
- * on the first side clear of what `avoid` lists (a pulley's ropes) when it is given.
+ * on the first side clear of what `avoid` lists (a pulley's ropes) when it is given. `tall` of the rows are value
+ * chips, which stand taller for their line.
  */
-export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number, avoid?: ClusterAvoid) {
+export function selectionCluster(bounds: { minX: number; minY: number; maxX: number; maxY: number }, size: { width: number; height: number }, rows: number, avoid?: ClusterAvoid, tall = 0) {
   if (avoid?.normal) {
-    const width = rows === 1 ? 44 : 144, height = rows * 48 - 4, normal = avoid.normal, along = { x: -normal.y, y: normal.x };
+    const width = rows === 1 ? 44 : 144, height = clusterHeight(rows, tall), normal = avoid.normal, along = { x: -normal.y, y: normal.x };
     const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
     const out = Math.abs(normal.x) * ((bounds.maxX - bounds.minX + width) / 2) + Math.abs(normal.y) * ((bounds.maxY - bounds.minY + height) / 2);
     const candidates = [16, 40].flatMap((gap) => [0, 1, -1, 2, -2].map((slide) => ({
@@ -106,7 +110,7 @@ export function selectionCluster(bounds: { minX: number; minY: number; maxX: num
     }))).filter((rect) => rect.x >= 8 && rect.y >= 8 && rect.x + rect.width <= size.width - 8 && rect.y + rect.height <= size.height - 8);
     if (candidates.length) { const rect = placeLabel(candidates, avoid, 8); return { left: rect.x, top: rect.y, width, flexDirection: "column" as const }; }
   }
-  let width = rows === 1 ? 44 : 144, height = rows * 48 - 4;
+  let width = rows === 1 ? 44 : 144, height = clusterHeight(rows, tall);
   const right = bounds.maxX + 16, left = bounds.minX - 16 - width;
   if (avoid) {
     const middle = Math.max(8, Math.min(size.height - height - 8, (bounds.minY + bounds.maxY - height) / 2)), centre = Math.max(8, Math.min(size.width - width - 8, (bounds.minX + bounds.maxX - width) / 2));
@@ -116,7 +120,7 @@ export function selectionCluster(bounds: { minX: number; minY: number; maxX: num
   }
   const beside = right + width <= size.width - 8 ? right : left >= 8 ? left : null;
   const horizontal = beside === null && bounds.minY - height - 16 < 8 && bounds.maxY + height + 16 > size.height - 8;
-  if (horizontal) { width = (rows - 1) * 148 + 44; height = 44; }
+  if (horizontal) { width = (rows - 1) * 148 + 44; height = tall ? CHIP_HEIGHT : 44; }
   const top = beside === null ? bounds.minY - height - 16 >= 8 ? bounds.minY - height - 16 : bounds.maxY + 16 : (bounds.minY + bounds.maxY - height) / 2;
   return { left: beside ?? Math.max(8, Math.min(size.width - width - 8, bounds.minX)), top: Math.max(8, Math.min(size.height - height - 8, top)), width, flexDirection: horizontal ? "row" as const : "column" as const };
 }
@@ -136,8 +140,8 @@ export function BuildScrubbers({ build, scene, mode, transform, size }: { build:
   // A rope to a post on a surface gets the end it is tied at.
   const tether = scene.tethers.find(({ id }) => id === selectionId), tiedEnd = tether && tether.end !== "hook" ? tether : undefined;
   const rows = chips.length + 1 + (stripKind ? 2 : 0) + (shaped ? 1 : 0) + (tiedEnd ? 1 : 0);
-  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, rows, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined);
-  const clusterRect = mode === "build" && cluster ? { x: cluster.left, y: cluster.top, width: cluster.width, height: cluster.flexDirection === "row" ? 44 : rows * 48 - 4 } : undefined;
+  const cluster = min && max && selectionCluster({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }, size, rows, selectionId ? clusterAvoid(scene, selectionId, transform.worldToScreen) : undefined, chips.length);
+  const clusterRect = mode === "build" && cluster ? { x: cluster.left, y: cluster.top, width: cluster.width, height: cluster.flexDirection === "row" ? chips.length ? CHIP_HEIGHT : 44 : clusterHeight(rows, chips.length) } : undefined;
   return <>
     {selectionId === "__gravity" && mode === "build" && <Scrubber kind="g" value={scene.g} editable={mode === "build"} open={editorFor === "__gravity"} onCommit={() => setEditorFor(null)} style={{ left: 18, bottom: 52 }} />}
     {mode === "build" && cluster && <div className="build-selection absolute z-20 flex w-36 flex-col gap-1" style={cluster}>
@@ -206,7 +210,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
     ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
     ...scene.surfaces.map((item) => ({ id: item.id, label: isSeesaw(item) ? `Seesaw, pivot ${(item.pivot! * item.length / PX_PER_METRE).toFixed(1)} m from its left end${Math.round(item.angleDeg) ? `, tilted ${Math.abs(Math.round(item.angleDeg))}° with its ${item.angleDeg > 0 ? "right" : "left"} end up` : ""}` : "Surface" })),
     // A pulley with mass says it, as a spring says its k.
-    ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed(1)} kg` : "Pulley" })),
+    ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed((item.mass ?? 0) >= 1000 ? 0 : 1)} kg` : "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
     ...scene.springs.map((item) => ({ id: item.id, label: springSpeech(scene, item) })),
     ...scene.tethers.map((item) => ({ id: item.id, label: isPendulum(item) ? pendulumSpeech(scene, item) : item.end === "hook" ? "Rope, tied to a hook" : "Rope, tied to a post" })),

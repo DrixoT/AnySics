@@ -10,7 +10,7 @@ import { beginGesture, endGesture, useHistory } from "../../scene/history";
  */
 export function pulleyLabel(pulley: PulleyType, radius: number) {
   if (!isHeavy(pulley)) return { text: "", fontSize: 0 };
-  const text = `${(pulley.mass ?? 0).toFixed(1)} kg`;
+  const text = `${(pulley.mass ?? 0).toFixed((pulley.mass ?? 0) >= 1000 ? 0 : 1)} kg`;
   return { text, fontSize: Math.min(9, 2 * (radius - 5) / (0.62 * text.length)) };
 }
 

@@ -230,7 +230,7 @@ MESSAGES = {
     "rope_same_surface": "Tie two blocks on one surface straight to each other, without a pulley.",
     "angle_range": "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
     "mass_positive": "Give every block a mass above zero.",
-    "volume_range": "Give every body a volume from 0.01 L to 1000 L.",
+    "volume_range": "Give every body a volume from 0.01 L to 100000 L.",
     "pulley_mass": "Give the pulley a mass of zero or more.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",

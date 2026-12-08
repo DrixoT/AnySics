@@ -27,7 +27,7 @@ export const MEDIUM_NAMES: Record<Medium, string> = { vacuum: "Vacuum", air: "Ai
 /** The volume a body has when none is set, in litres: a 1 kg block is then twice as dense as water. */
 export const DEFAULT_VOLUME = 0.5;
 /** The smallest and largest volume a body may have, in litres. */
-export const VOLUME_RANGE = { min: 0.01, max: 1000 } as const;
+export const VOLUME_RANGE = { min: 0.01, max: 100000 } as const;
 /** Drag coefficient at speed, by shape: a cube face on, a ball, a cylinder side on (a ring too), a car. */
 export const DRAG_COEFFICIENT = { block: 1.05, ball: 0.47, cylinder: 0.82, ring: 0.82, car: 0.35 } as const;
 

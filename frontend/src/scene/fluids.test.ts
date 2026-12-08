@@ -41,14 +41,15 @@ describe("the fluid a scene is in", () => {
     expect(terminalSpeed(0, terms)).toBeNull();
   });
 
-  it("is checked: a known fluid, and every body's volume from 0.01 L to 1000 L", () => {
+  it("is checked: a known fluid, and every body's volume from 0.01 L to 100000 L", () => {
     expect(validScene(scene({ medium: "honey" }))).toBe(true);
     expect(validScene({ ...scene(), medium: "mercury" })).toBe(false);
     expect(validScene(scene({ bodies: [box("b1", 1, { volume: 2 })] }))).toBe(true);
     expect(upgradeScene({ ...scene({ medium: "oil" }) })?.medium).toBe("oil");
     expect(validate(scene({ medium: "water", bodies: [box("b1", 1, { volume: 0.5 })] }))).toEqual([]);
     expect(validate(scene({ bodies: [box("b1", 1, { volume: 0.001 })] })).map(({ code }) => code)).toEqual(["volume_range"]);
-    expect(validate(scene({ bodies: [box("b1", 1, { volume: 2000 })] })).map(({ code }) => code)).toEqual(["volume_range"]);
+    expect(validate(scene({ bodies: [box("b1", 1, { volume: 50000 })] }))).toEqual([]);
+    expect(validate(scene({ bodies: [box("b1", 1, { volume: 200000 })] })).map(({ code }) => code)).toEqual(["volume_range"]);
   });
 
   it("is set from the rail as one undo step, a vacuum leaving no medium in the scene", () => {
