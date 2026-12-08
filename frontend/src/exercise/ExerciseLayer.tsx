@@ -10,7 +10,7 @@ import { ForceRing } from "./ForceRing";
 import { CheckAction } from "./CheckAction";
 import { PlayedBlocks } from "./PlayedBlocks";
 import { PlayForcesAction } from "./PlayForcesAction";
-import { playedShift, usePlayForces, type PlayPlan } from "./playForces";
+import { playedShift, usePlayForces } from "./playForces";
 import { AxesGizmo } from "./AxesGizmo";
 import { gizmoSpots, workingDock } from "./axesLayout";
 import { WorkingPanel, defaultWorkingBody } from "./WorkingPanel";
@@ -170,12 +170,11 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // The working is read from the answer the play was made from: undoing a turn of the axes clears the check, not the play.
+  // The working is read from the answer the play was made from; turning the axes, or undoing a turn, keeps both.
   const plan = usePlayForces((state) => state.plan), studentAxes = useSceneStore((state) => state.studentAxes);
-  const [played, setPlayed] = useState<{ plan: PlayPlan; reference: Analysis } | null>(null), [workingPick, setWorkingPick] = useState<string | null>(null);
-  useEffect(() => { if (plan && reference) setPlayed((last) => last?.plan === plan ? last : { plan, reference }); }, [plan, reference]);
+  const [workingPick, setWorkingPick] = useState<string | null>(null);
   useEffect(() => { setWorkingPick(null); }, [plan]);
-  const playedReference = plan && played?.plan === plan ? played.reference : null;
+  const playedReference = plan ? reference : null;
   const workingBodyId = plan && playedReference ? (workingPick && plan.bodies.some(({ bodyId }) => bodyId === workingPick) ? workingPick : defaultWorkingBody(plan, studentForces)) : null;
   // The panel docks where it covers no body, none of the played copies (from where they start to where the play ends) and no arrowhead of the student's.
   const dock = useMemo(() => {

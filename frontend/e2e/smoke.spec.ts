@@ -210,7 +210,7 @@ test("axes: choose, play, read the working", async ({ page }) => {
   await gizmo.press("ArrowLeft");
   await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 35°");
   await expect.poll(() => working.innerText()).not.toBe(before);
-  // Undoing the turn clears the check but not the play: the working stays and turns back.
+  // Undoing the turn keeps the check and the play: the working stays and turns back.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
   await expect.poll(() => working.innerText()).toBe(before);
