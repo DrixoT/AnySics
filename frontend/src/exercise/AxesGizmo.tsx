@@ -112,7 +112,8 @@ export function AxesGizmo({ scene, body, at, centre, deg, linked, hidden }: {
 
   const name = `${bodyNoun(body)} ${body.label}`, tone = turning || linked ? "text-accent" : deg !== 0 ? "text-ink" : "text-muted hover:text-ink focus-visible:text-ink";
   const x = step(shown, ARROW), y = step(shown + 90, ARROW), xLabel = step(shown, ARROW + 10), yLabel = step(shown + 90, ARROW + 10);
-  const offset = { x: at.x - centre.x, y: at.y - centre.y };
+  // The angle is read in the quarter the axes leave open behind them, so it covers neither arrow, their letters nor the block.
+  const offset = { x: at.x - centre.x, y: at.y - centre.y }, angleSpot = step(shown + 225, 28);
   return <div aria-hidden={hidden || undefined} className={`axes-gizmo pointer-events-none absolute z-20 ${hidden ? "opacity-0" : "opacity-100"}`} style={{ left: centre.x, top: centre.y }}>
     <button type="button" tabIndex={hidden ? -1 : 0} aria-label={`Axes of ${name}, x at ${deg}°`} title="Tap to flip the axes, drag to turn them"
       className={`axes-gizmo-button absolute flex h-16 w-16 touch-none items-center justify-center rounded-full ${tone} ${hidden ? "" : "pointer-events-auto"} ${drag ? "cursor-grabbing" : "cursor-grab"} focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent`}
@@ -128,7 +129,7 @@ export function AxesGizmo({ scene, body, at, centre, deg, linked, hidden }: {
           {([["x", xLabel], ["y", yLabel]] as const).map(([text, spot]) => <text key={text} x={R + spot.x} y={R + spot.y + 4} textAnchor="middle" fill="currentColor" stroke="var(--paper)" strokeWidth={3} paintOrder="stroke" className="font-mono text-[12px]">{text}</text>)}
         </g>
       </svg>
-      {turning && <span aria-hidden="true" className="axes-angle pointer-events-none absolute top-full left-1/2 -translate-x-1/2 -mt-1 rounded-[6px] bg-panel px-1.5 font-mono text-[12px] leading-5 tabular-nums text-accent shadow-sm">{deg}°</span>}
+      {turning && <span aria-hidden="true" className="axes-angle pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-[6px] bg-panel px-1.5 font-mono text-[12px] leading-5 tabular-nums text-accent shadow-sm" style={{ left: R + angleSpot.x, top: R + angleSpot.y }}>{deg}°</span>}
     </button>
   </div>;
 }
