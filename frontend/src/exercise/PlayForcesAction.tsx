@@ -63,6 +63,7 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, al
         <Play size={18} weight="fill" className={primary ? "text-on-accent" : "text-accent"} />Play my forces
       </button>
     </div>
-    {plan && !playing && <div role="status" aria-label="Play result"><ActionFeedback issue={{ code: "play", message: plan.verdict }} /></div>}
+    {/* Below 960px the key stacks above Play, so the verdict rises over it. */}
+    {plan && !playing && <div role="status" aria-label="Play result"><ActionFeedback issue={{ code: "play", message: plan.verdict }} className="max-[959px]:bottom-[148px]!" /></div>}
   </>;
 }

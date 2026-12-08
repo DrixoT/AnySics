@@ -51,7 +51,7 @@ export function Feedback({ issue, style, pointer = "left", anchor, canvas }: { i
 }
 
 /** One feedback line centred just above the bottom-centre primary action, pointing down at it. */
-export function ActionFeedback({ issue }: { issue: ValidationIssue | null }) {
+export function ActionFeedback({ issue, className = "" }: { issue: ValidationIssue | null; className?: string }) {
   if (!issue) return null;
-  return <div className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4" style={{ bottom: 96 }}><Feedback issue={issue} pointer="down" style={{ position: "relative", left: 0, top: 0 }} /></div>;
+  return <div className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${className}`} style={{ bottom: 96 }}><Feedback issue={issue} pointer="down" style={{ position: "relative", left: 0, top: 0 }} /></div>;
 }
