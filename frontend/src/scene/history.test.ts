@@ -106,6 +106,27 @@ describe("exercise arrow aiming", () => {
     redo("exercise");
     expect(useSceneStore.getState().studentAxes).toEqual({ b1: 30 });
   });
+  it("preserves check feedback and force revision when axes history is undone, redone or cancelled", () => {
+    useSceneStore.getState().loadScene(structuredClone(presets[2]));
+    const finding = { kind: "extra" as const, bodyId: "b1", forceType: "gravity" as const, studentForceId: null, expectedAngleDeg: null, expectedMagnitude: null, question: "q", explanation: "e" };
+    useSceneStore.getState().setFindings([finding]);
+    const checked = useSceneStore.getState(), findings = checked.findings, checkState = checked.checkState, revision = checked.studentForcesRevision;
+    const assertCheck = () => {
+      const state = useSceneStore.getState();
+      expect(state.findings).toBe(findings);
+      expect(state.checkState).toBe(checkState);
+      expect(state.studentForcesRevision).toBe(revision);
+    };
+    checked.setStudentAxis("b1", 30);
+    undo("exercise");
+    assertCheck();
+    redo("exercise");
+    assertCheck();
+    beginGesture();
+    useSceneStore.getState().setStudentAxis("b1", 15);
+    cancelGesture();
+    assertCheck();
+  });
   it("records a rotation drag as one step and cancels back to its starting axes", () => {
     useSceneStore.getState().loadScene(structuredClone(presets[2]));
     beginGesture();

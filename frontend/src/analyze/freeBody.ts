@@ -70,7 +70,7 @@ export const fmt = (value: number, digits = 2) => (Math.abs(value) < 0.005 ? 0 :
 /** The acute angle between a force's line and the axis line, in whole degrees. */
 const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
 
-export function terms(forces: FreeBodyForce[], pick: (force: FreeBodyForce) => { value: number; term: string }) {
+export function terms<T>(forces: T[], pick: (force: T) => { value: number; term: string }) {
   // Positive terms first (T − mg sin θ − f), each group in the answer's order.
   const picked = forces.map(pick).filter(({ value }) => Math.abs(value) >= 0.005);
   const parts = [...picked.filter(({ value }) => value > 0), ...picked.filter(({ value }) => value < 0)];

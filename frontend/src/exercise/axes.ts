@@ -74,11 +74,9 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
     const magnitude = playedSize(force, body, reference, scene.g), angle = norm(force.angleDeg), difference = rad(angle - axisDeg);
     return { id: force.id, type: force.type, symbol: forceSymbol(force.type) ?? (force.type === "motion" ? "Fmot" : "Fair"), magnitude, angleDeg: angle, x: magnitude * Math.cos(difference), y: magnitude * Math.sin(difference) };
   });
-  const forceViews = played.map((force) => ({ bodyId, type: force.type === "motion" || force.type === "air" ? "applied" as const : force.type, angleDeg: force.angleDeg, magnitude: force.magnitude, exertedBy: force.id, regime: null, symbol: force.symbol, along: force.x, across: force.y, alongTerm: "", acrossTerm: "" }));
-  const sum = (axis: "x" | "y") => terms(forceViews, (force) => {
-    const working = played.find(({ id }) => id === force.exertedBy)!;
-    const value = axis === "x" ? working.x : working.y, angle = acute(working.angleDeg, axisDeg);
-    return { value, term: forceTerm(working, angle, axis, slopeDeg) };
+  const sum = (axis: "x" | "y") => terms(played, (force) => {
+    const value = axis === "x" ? force.x : force.y, angle = acute(force.angleDeg, axisDeg);
+    return { value, term: forceTerm(force, angle, axis, slopeDeg) };
   });
   const plan = planPlay(scene, forces, reference), playedBody = plan.bodies.find(({ bodyId: id }) => id === bodyId)!;
   const realSize = Math.hypot(playedBody.real.x, playedBody.real.y);
