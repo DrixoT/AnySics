@@ -45,6 +45,7 @@ describe("worked solution", () => {
   it("writes preset 3 on slope axes the way a textbook would", () => {
     const solution = solutionOf(scene("03"), references["03"], { b1: 30, b2: 0 })!;
     expect(solution.derived).toBe(true);
+    expect(solution.results.map(({ symbol, value }) => `${symbol} ${value}`)).toEqual(["a 2.90 m/s²", "T 20.70 N", "N 16.97 N", "f 5.09 N"]);
     const [a] = solution.bodies;
     expect(a.rows[0]).toEqual({ axis: "x", terms: "ΣFx = T − mg sin θ − f", rhs: "m·ax", sum: "20.70 − 9.80 − 5.09 = 5.80 N", product: "2.0 × 2.90 = 5.80 N", balanced: true });
     expect(a.rows[1]).toMatchObject({ terms: "ΣFy = N − mg cos θ", rhs: "0", sum: "16.97 − 16.97 = 0.00 N", balanced: true });

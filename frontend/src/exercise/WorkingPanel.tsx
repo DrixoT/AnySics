@@ -27,6 +27,11 @@ export function defaultWorkingBody(plan: PlayPlan, forces: StudentForce[]) {
 
 const VIEWS = [{ key: "yours", label: "Yours", Icon: PencilSimple }, { key: "solution", label: "Solution", Icon: ListNumbers }] as const;
 type View = typeof VIEWS[number]["key"];
+/** An equation line whose last "= …" stays whole, so a long line breaks before its result and never inside it. */
+function Line({ text }: { text: string }) {
+  const at = text.lastIndexOf(" = ");
+  return at < 0 ? <>{text}</> : <>{text.slice(0, at)} <span className="whitespace-nowrap">{text.slice(at + 1)}</span></>;
+}
 const switchButton = (on: boolean) => `flex h-10 items-center justify-center rounded-[6px] transition-colors duration-[var(--dur-ui)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-accent text-on-accent" : "text-muted hover:bg-ink/5 hover:text-ink"}`;
 
 /**
@@ -71,27 +76,30 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
       </div>
     </div>
     {/* The body scrolls when the panel meets its dock's height; it takes focus so the keyboard can scroll it too. */}
-    <div tabIndex={0} aria-label={real ? "Solution" : "Working"} className="min-h-0 overflow-y-auto px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+    <div tabIndex={0} aria-label={real ? "Solution" : "Working"} className="working-scroll min-h-0 overflow-y-auto px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+      {real && solution && solution.results.length > 0 && <dl aria-label="Results" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[13px] tabular-nums">
+        {solution.results.map(({ symbol, value, bodyIds }) => <div key={symbol} className={`working-settle flex gap-1.5 ${bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}><dt className="font-semibold">{symbol}</dt><dd>{value}</dd></div>)}
+      </dl>}
       {!dock.compact && <Diagram view={diagram} axisNames={["x", "y"]} accelDeg={(real ? real.directionDeg : working.directionDeg) ?? undefined} label={`${real ? "Solution" : "Working"} diagram of ${described}`} />}
       {real && solution ? <div className="mt-2 flex flex-col gap-2 font-mono text-[12px] leading-snug tabular-nums">
         {real.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
-          <div className="text-ink">{row.terms} = {row.rhs}</div>
+          <div className="text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
           <div className="flex items-start gap-1.5 pl-3 text-muted">
-            <span className="flex-1">{row.sum}{row.rhs !== "0" && <><br />m·a{row.axis} = {row.product}</>}</span>
+            <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
             {row.balanced && <Check size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-accent" />}
           </div>
         </div>)}
         {solution.derived && solution.steps.length > 0 && <ol aria-label="Solution steps" className="mt-1 flex list-decimal flex-col gap-2 border-t border-hairline pt-3 pl-5 marker:text-muted">
           {solution.steps.map((step, index) => <li key={`${index}-${step.from}-${shape(step.lines.join())}`} className={`working-settle ${step.bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}>
             <div className="font-sans text-[12px] text-muted">{step.from}</div>
-            {step.lines.map((line, lineIndex) => <div key={lineIndex}>{line}</div>)}
+            {step.lines.map((line, lineIndex) => <div key={lineIndex}><Line text={line} /></div>)}
           </li>)}
         </ol>}
       </div> : <div className="mt-2 flex flex-col gap-2 font-mono text-[12px] leading-snug tabular-nums">
         {working.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
-          <div className="text-ink">{row.terms} = m·a{row.axis}</div>
+          <div className="text-ink"><Line text={`${row.terms} = m·a${row.axis}`} /></div>
           <div className="flex items-start gap-1.5 pl-3 text-muted">
-            <span className="flex-1">{row.sum}<br />{row.accel}{!row.agrees && <><br />real a{row.axis} = {fmt(row.real)} m/s²</>}</span>
+            <span className="flex-1"><Line text={row.sum} /><br /><Line text={row.accel} />{!row.agrees && <><br />real a{row.axis} = {fmt(row.real)} m/s²</>}</span>
             {row.agrees ? <Check size={14} weight="bold" aria-label="matches the real motion" className="mt-0.5 shrink-0 text-accent" /> : <Warning size={14} weight="bold" aria-label="differs from the real motion" className="mt-0.5 shrink-0 text-signal" />}
           </div>
         </div>)}

@@ -30,9 +30,10 @@ export type SolutionBody = {
 export type SolutionStep = { from: string; lines: string[]; bodyIds: string[] };
 /**
  * The solver's answer written on the student's axes. `derived` is true only when every step reproduced the solver's
- * number; otherwise `steps` is empty and only the balanced rows can be shown.
+ * number; otherwise `steps` is empty and only the balanced rows can be shown. `results` are the solver's own numbers
+ * for every unknown (acceleration first), whether or not the steps reached them.
  */
-export type Solution = { bodies: SolutionBody[]; steps: SolutionStep[]; derived: boolean };
+export type Solution = { bodies: SolutionBody[]; steps: SolutionStep[]; derived: boolean; results: { symbol: string; value: string; bodyIds: string[] }[] };
 
 type Kind = "accel" | "tension" | "normal" | "static" | "kinetic" | "other";
 type Unknown = { id: string; kind: Kind; base: string; bodyIds: string[]; reference: number; sym: string };
@@ -131,7 +132,8 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
     });
     return [{ bodyId: body.id, label: body.label, noun: bodyNoun(body), mass: body.mass, axisDeg, slopeDeg, accel: motion?.size ?? 0, directionDeg: motion?.directionDeg ?? null, forces, rows: bodyRows(body, forces, axisDeg, motion) }];
   });
-  const undone = (): Solution => ({ bodies, steps: [], derived: false });
+  const results: Solution["results"] = [];
+  const undone = (): Solution => ({ bodies, steps: [], derived: false, results });
 
   // The unknowns. Two ends of one rope are one tension when the solver gives them the same size.
   const unknowns = new Map<string, Unknown>();
@@ -180,6 +182,7 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
     same.forEach((entity, index) => entityNames.set(entity.key, same.length < 2 && !(base === "mg" && many) ? base : withSub(base, distinct || base === "mg" ? indexOf(entity.bodyIds[0]) : index + 1)));
   }
   for (const unknown of unknowns.values()) unknown.sym = entityNames.get(unknown.id)!;
+  results.push(...[...unknowns.values()].sort((a, b) => PREFER.indexOf(a.kind) - PREFER.indexOf(b.kind)).map((unknown) => ({ symbol: unknown.sym, value: `${fmt(unknown.reference)} ${unit(unknown)}`, bodyIds: unknown.bodyIds })));
   const massOf = (bodyId: string) => many ? `m${sub(indexOf(bodyId))}` : "m";
 
   // ΣF = m·a on each body's own x and y axes, written as Σ k·value = 0.
@@ -326,5 +329,5 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
   }
   // A reference whose own rows do not balance (a rolling body, say) is not one these equations describe: nothing is derived.
   if (!bodies.every(({ rows }) => rows.every(({ balanced }) => balanced))) return undone();
-  return { bodies, steps, derived: true };
+  return { bodies, steps, derived: true, results };
 }
