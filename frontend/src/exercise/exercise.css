@@ -20,7 +20,7 @@
 .exercise-feedback[data-pointer="right"]::before { left: auto; right: -5px; top: var(--flag-pointer-y); border: 0; border-top: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }
 /* Play's one pulse when every force is right: a ring that grows by the same 8px on every side of the rectangle. */
 @keyframes play-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent); } }
-.play-pulse { animation: play-pulse 900ms var(--ease-out-expo) 2 both; }
+.play-pulse { animation: play-pulse var(--dur-arrow) var(--ease-out-expo) 1 both; }
 @media (prefers-reduced-motion: reduce) {
   .play-pulse { display: none; }
   .exercise-ring-button, .exercise-flag, .exercise-correct, .exercise-result, .exercise-feedback, .exercise-leader { animation: none !important; opacity: 1; transform: none; }

@@ -113,7 +113,7 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
           </div> : <>
             <div className="-indent-3 pl-3 text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
             <div className="flex items-start gap-1.5 pl-3 text-muted">
-              <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
+              <div className="flex-1"><div className="-indent-3 pl-3"><Line text={row.sum} /></div>{row.rhs !== "0" && <div className="-indent-3 pl-3"><Line text={`m·a${row.axis} = ${row.product}`} /></div>}</div>
               {row.balanced && <span title="Both sides agree" className="mt-0.5 shrink-0"><Equals size={14} weight="bold" aria-label="balanced" className="text-muted" /></span>}
             </div>
           </>}
@@ -128,15 +128,15 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
         {working.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
           <div className="-indent-3 pl-3 text-ink"><Line text={`${row.terms} = m·a${row.axis}`} /></div>
           <div className="flex items-start gap-1.5 pl-3 text-muted">
-            <span className="flex-1"><Line text={row.sum} /><br /><Line text={row.accel} />{!row.agrees && <><br />real a{row.axis} = {fmt(row.real)} m/s²</>}</span>
+            <div className="flex-1"><div className="-indent-3 pl-3"><Line text={row.sum} /></div><div className="-indent-3 pl-3"><Line text={row.accel} /></div>{!row.agrees && <div className="-indent-3 pl-3">real a{row.axis} = {fmt(row.real)} m/s²</div>}</div>
             {row.agrees ? <Check size={14} weight="bold" aria-label="matches the real motion" className="mt-0.5 shrink-0 text-accent" /> : <Warning size={14} weight="bold" aria-label="differs from the real motion" className="mt-0.5 shrink-0 text-signal" />}
           </div>
         </div>)}
         <div key={shape(working.resultant)} className="working-settle text-ink">{working.resultant}</div>
       </div>}
       <p key={working.note} className="working-settle mt-3 font-sans text-[13px] leading-snug text-muted">{working.note}</p>
-      <div aria-hidden="true" className={`pointer-events-none sticky bottom-0 z-10 -mx-4 -mt-6 h-6 bg-gradient-to-b from-transparent to-panel ${moreBelow ? "" : "invisible"}`} />
-      {!!solution?.derived && solution.steps.length > 0 && !stepsVisible && <div className="sticky bottom-0 z-20 -mx-4 mt-1 flex h-11 justify-end px-4"><button type="button" aria-label="Steps" title="Steps" onClick={() => stepsRef.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })} className="relative h-8 min-w-8 rounded-[8px] border border-hairline bg-panel px-2 text-muted shadow-sm before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"><CaretDown size={14} className="inline" /> {solution.steps.length}</button></div>}
+      <div aria-hidden="true" className={`pointer-events-none sticky -bottom-4 z-10 -mx-4 -mt-6 h-6 bg-gradient-to-b from-transparent to-panel ${moreBelow ? "" : "invisible"}`} />
+      {!!solution?.derived && solution.steps.length > 0 && !stepsVisible && <div className="sticky -bottom-4 z-20 -mx-4 mt-1 flex h-11 justify-end px-4"><button type="button" aria-label="Steps" title="Steps" onClick={() => stepsRef.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })} className="relative h-8 min-w-8 rounded-[8px] border border-hairline bg-panel px-2 text-muted shadow-sm before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"><CaretDown size={14} className="inline" /> {solution.steps.length}</button></div>}
     </div>
   </section>;
 }

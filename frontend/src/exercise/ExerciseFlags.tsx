@@ -57,13 +57,14 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
   const boxDist = ({ x, y }: { x: number; y: number }) => Math.hypot(Math.max(0, x - flag.x, flag.x - x - width), Math.max(0, y - flag.y, flag.y - y - height));
   fallback.sort((a, b) => boxDist(a) - boxDist(b));
   const candidates = [...primary, ...fallback];
-  // The line must never hide the arrow or body it talks about: sample every arrow and body box as obstacles.
+  // The line must never hide the arrow or body it talks about: sample every arrow, its symbol and every body box as obstacles.
   const obstacles = [
     ...arrows.flatMap(({ start, tip }) => Array.from({ length: 7 }, (_, i) => ({ x: start.x + (tip.x - start.x) * i / 6, y: start.y + (tip.y - start.y) * i / 6, r: 10 }))),
     ...bodies.map(({ x, y, halfSize, rotationDeg }) => {
       const rad = rotationDeg * Math.PI / 180;
       return { x, y, r: halfSize * (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))) + 4 };
     }),
+    ...arrows.flatMap(({ label }) => label ? [{ x: label.x + label.width / 2, y: label.y + label.height / 2, r: Math.max(label.width, label.height) / 2 + 4 }] : []),
     ...flags.map(({ x, y }) => ({ x, y, r: 24 })),
     ...checks.map(({ x, y }) => ({ x, y, r: 15 })),
     ...segments.flatMap(({ from, to }) => {
