@@ -65,6 +65,18 @@ describe("layoutFlags", () => {
     const point = layoutFlags([{ key: "missing", bodyId: "A", studentForceId: null }], [bodies[0]], [], { width: 768, height: 600 }, [], [{ x: 350, y: 120, radius: 32 }])[0];
     expect(Math.hypot(point.x - 350, point.y - 120)).toBeGreaterThanOrEqual(54);
   });
+
+  it("gives flags first choice of position when laid out alongside correct check marks", () => {
+    const flagOnly = layoutFlags([{ key: "A:extra:a", bodyId: "A", studentForceId: "a" }], bodies, arrows, { width: 768, height: 600 });
+    const together = layoutFlags(
+      [{ key: "A:extra:a", bodyId: "A", studentForceId: "a" }, { key: "correct:b", bodyId: "A", studentForceId: "b" }],
+      bodies, arrows, { width: 768, height: 600 },
+    );
+    expect(together).toHaveLength(2);
+    expect(together.find(({ key }) => key === "A:extra:a")).toEqual(flagOnly[0]);
+    const check = together.find(({ key }) => key === "correct:b")!;
+    expect(Math.hypot(check.x - flagOnly[0].x, check.y - flagOnly[0].y)).toBeGreaterThanOrEqual(44);
+  });
 });
 
 it("keeps the agent arc's targets separate at canvas edges", () => {
