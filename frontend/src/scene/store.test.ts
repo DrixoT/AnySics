@@ -68,6 +68,35 @@ describe("scene store", () => {
     expect(useSceneStore.getState().studentForces).toEqual([]);
     expect(useSceneStore.getState().findings).toEqual([]);
   });
+  it("sets normalized axes without changing the force check and clears them on reset/load", () => {
+    const store = useSceneStore.getState(), body = presets[2].bodies[0];
+    store.loadScene(presets[2]);
+    store.setStudentAxis(body.id, -30.4);
+    const before = useSceneStore.getState();
+    before.setFindings([{ kind: "extra", bodyId: body.id, forceType: "gravity", studentForceId: null, expectedAngleDeg: null, expectedMagnitude: null, question: "q", explanation: "e" }]);
+    const checked = useSceneStore.getState(), revision = checked.studentForcesRevision, findings = checked.findings, checkState = checked.checkState;
+    checked.setStudentAxis(body.id, 330);
+    expect(useSceneStore.getState().studentAxes).toBe(checked.studentAxes);
+    checked.setStudentAxis(body.id, 30.4);
+    expect(useSceneStore.getState().studentAxes[body.id]).toBe(30);
+    expect(useSceneStore.getState().studentForcesRevision).toBe(revision);
+    expect(useSceneStore.getState().findings).toBe(findings);
+    expect(useSceneStore.getState().checkState).toBe(checkState);
+    useSceneStore.getState().setStudentAxis(body.id, 360);
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+    useSceneStore.getState().setStudentAxis(body.id, 45);
+    useSceneStore.getState().resetExercise();
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+    useSceneStore.getState().setStudentAxis(body.id, 45);
+    useSceneStore.getState().loadScene(presets[0]);
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+  });
+  it("prunes axes for bodies removed by a Build edit", () => {
+    useSceneStore.getState().loadScene(presets[2]);
+    useSceneStore.getState().setStudentAxis("b1", 30);
+    useSceneStore.getState().remove("b1");
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+  });
 });
 
 describe("scene edit/result contract", () => {
