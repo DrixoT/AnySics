@@ -282,12 +282,15 @@ AI glow. Shadows are tinted from Ink at low alpha.
   **Yours** (a pencil, where it opens) and **Solution** (a numbered
   list), one-word tooltips, the same 40px-high targets. Solution draws the
   solver's real forces on the same x and y, both rows with the solver's
-  numbers (= m·ax or = 0, the sum, m·a, a Cobalt tick when they balance),
-  then a numbered list of steps under a hairline: each step a short muted
-  "from" phrase in Geist 12px (ΣFy of block A, sliding friction,
+  numbers (= m·ax or = 0, the sum, m·a, a Muted equals glyph when they
+  balance), and only the unknowns acting on the open body, with its real
+  acceleration direction beside `a`. A sticky Panel button takes the student
+  to the steps when they start below the visible body; it leaves as soon as
+  any part of the list is in view. The steps stay under a hairline: each step
+  a short muted "from" phrase in Geist 12px (ΣFy of block A, sliding friction,
   ΣFx of block A − ΣFy of block B, T cancels, … solved together) over its
-  line(s) in Geist Mono, Ink when the step uses the open body's equations
-  and Muted when it uses only another body's. Steps appear only when every
+  line(s) in Geist Mono, Ink when the step uses the open body's equations and
+  Muted when it uses only another body's. Steps appear only when every
   one reproduces the solver's number; otherwise the rows stand alone.
   Axes along the slope give a short chain, level or free axes a system
   solved together, so turning the gizmo rewrites the steps live with the

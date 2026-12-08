@@ -58,6 +58,14 @@ it("treats optional findings as nonblocking and gives them only a question and e
   expect(optionalForces([push], [finding])).toEqual([push]);
 });
 
+it("flags a drawn optional non-applied force instead of counting it correct", () => {
+  const friction: StudentForce = { id: "friction", bodyId: "A", type: "friction", angleDeg: 0, exertedBy: "surface" };
+  const finding: Finding = { ...missing("friction"), kind: "optional", studentForceId: friction.id, question: "Must this friction (f) act here?", explanation: "It may act here, but Newton's laws leave its size open, so it is optional." };
+  expect(correctForces([friction], [finding])).toEqual([]);
+  expect(optionalForces([friction], [finding])).toEqual([friction]);
+  expect(checkCounts([friction], [finding])).toEqual({ correct: 0, wrong: 0, optional: 1 });
+});
+
 describe("checkCounts", () => {
   const gravity: StudentForce = { id: "g", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" };
   const normal: StudentForce = { id: "n", bodyId: "A", type: "normal", angleDeg: 45, exertedBy: "surface" };

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("solution: the solver's answer worked on the student's axes, shorter along the slope", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 768 });
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
   await page.reload();
@@ -27,9 +28,20 @@ test("solution: the solver's answer worked on the student's axes, shorter along 
 
   // On level axes every equation carries several unknowns: they are solved together, then the rest follow.
   const steps = panel.getByRole("list", { name: "Solution steps" });
+  await expect(panel.locator('[aria-label="balanced"]')).toHaveCount(2);
   await expect(steps).toContainText(/a = (.* = )?2\.90 m\/s²/);
   await expect(steps).toContainText(/T = (.* = )?20\.70 N/);
+  const stepsButton = panel.getByRole("button", { name: "Steps" });
+  await expect(stepsButton).toBeVisible();
+  await stepsButton.click();
+  await expect(steps).toBeInViewport();
+  await expect(stepsButton).toHaveCount(0);
   const level = (await steps.innerText()).length;
+
+  await panel.getByRole("button", { name: "Block B", exact: true }).click();
+  const results = panel.locator('dl[aria-label="Results"]');
+  await expect(results.locator("dt")).toHaveText(["a", "T"]);
+  await panel.getByRole("button", { name: "Block A", exact: true }).click();
 
   // Axes along the slope: N comes straight from ΣFy and T cancels between the two blocks, so the steps get shorter.
   const gizmo = page.getByRole("button", { name: /^Axes of block A/ });
