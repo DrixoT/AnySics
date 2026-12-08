@@ -2,7 +2,7 @@ import type { Scene } from "../scene/types";
 import type { Analysis } from "./api";
 import { overlaps } from "./beats";
 import { arrowBelowByBody, type LabelRect } from "./labels";
-import { PX_PER_METRE, RUN_SECONDS, accelerationOf, movesOf, runEnd } from "./displacement";
+import { PX_PER_METRE, RUN_SECONDS, accelerationOf, movesOf, runEnd, travelAt } from "./displacement";
 import { springKinematics, springLaneSpeed, springRun } from "./oscillation";
 import { physicsMotion, physicsRun } from "./physics";
 
@@ -20,14 +20,24 @@ export function kinematics(acceleration: number, t: number) {
  * Where the answer puts a moving body (`bodyId`, else its first) `t` seconds into the motion: `x` in metres along the
  * way it set off, `v` in m/s the same way, at its own acceleration; for a block on a spring, `x` is the spring's
  * stretch (as in Build) and `v = dx/dt`. Uniform acceleration for most scenes, the spring's oscillation for a block on
- * a spring. The bodies, the thumb and both graphs all read this one function.
+ * a spring, and in a fluid the travel its drag allows (see `travelAt`). The bodies, the thumb and both graphs all read
+ * this one function.
  */
 export function motionAt(scene: Scene, answer: Analysis, t: number, bodyId?: string) {
   // A run the physics engine plays: the distance its lead body has gone along its path and its speed (a pendulum's along its arc).
   const physics = physicsRun(scene);
   if (physics) return physicsMotion(scene, physics, t, bodyId);
   const run = springRun(scene, answer);
-  return run ? springKinematics(run, t) : kinematics(accelerationOf(answer, bodyId), t);
+  if (run) return springKinematics(run, t);
+  const held = fluidMove(scene, answer, bodyId);
+  if (held) { const { x, v } = travelAt(held, t); return { x, v }; }
+  return kinematics(accelerationOf(answer, bodyId), t);
+}
+
+/** The body's move (`bodyId`, else the answer's first moving body) when a fluid holds it back, else null. */
+function fluidMove(scene: Scene, answer: Analysis, bodyId?: string) {
+  const id = bodyId ?? answer.motion[0]?.bodyId, move = id === undefined ? undefined : movesOf(scene, answer).find((item) => item.body.id === id);
+  return move?.fluid ? move : null;
 }
 
 /** Speed along the way the body set off at `t`: the `v` arrow's lane (for uniform acceleration it is `v` itself). */
@@ -35,7 +45,9 @@ export function laneSpeedAt(scene: Scene, answer: Analysis, t: number, bodyId?: 
   const physics = physicsRun(scene);
   if (physics) return physicsMotion(scene, physics, t, bodyId).v;
   const run = springRun(scene, answer);
-  return run ? springLaneSpeed(run, t) : kinematics(accelerationOf(answer, bodyId), t).v;
+  if (run) return springLaneSpeed(run, t);
+  const held = fluidMove(scene, answer, bodyId);
+  return held ? travelAt(held, t).v : kinematics(accelerationOf(answer, bodyId), t).v;
 }
 
 /** Seconds the answer's bodies move before their clamped travel stops them (at most the run), 0 when nothing moves. */

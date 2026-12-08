@@ -3,6 +3,7 @@ import { isMoving } from "../scene/validate";
 import type { Scene } from "../scene/types";
 import type { Analysis, Force } from "./api";
 import { FALL_ROOM, accelerationOf } from "./displacement";
+import { fluidAnswerAt } from "./drag";
 
 /** The longest a spring run plays, in seconds: a frictionless spring would swing forever. */
 export const SPRING_RUN_MAX = 6;
@@ -172,11 +173,12 @@ export type ShownAnalysis = Analysis & { newtonLength?: number };
 /**
  * The answer as drawn at `t`: for a spring run, live forces, `acceleration` = d²x/dt², and one arrow scale for the
  * whole run (its largest force, at release or at a turning point, is SPRING_ARROW_MAX long), so Fs visibly grows,
- * shrinks and vanishes; the answer itself otherwise.
+ * shrinks and vanishes; for a run in a fluid, the drag as it grows and the acceleration it leaves (`fluidAnswerAt`);
+ * the answer itself otherwise.
  */
 export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalysis {
   const run = springRun(scene, answer);
-  if (!run) return answer;
+  if (!run) return fluidAnswerAt(scene, answer, t) ?? answer;
   const live = springForcesAt(run, answer, t);
   const largest = Math.max(...answer.forces.map(({ magnitude }) => magnitude), ...[0, ...run.swings.map(({ start }) => start), run.duration].flatMap((time) => springForcesAt(run, answer, time).forces.map(({ magnitude }) => magnitude)));
   return { ...answer, forces: live.forces, acceleration: live.aStretch, motion: answer.motion.map((item) => item.bodyId === run.body.id ? { ...item, acceleration: live.aStretch } : item), newtonLength: SPRING_ARROW_MAX / Math.max(1e-9, largest) };
@@ -189,7 +191,7 @@ export function answerAt(scene: Scene, answer: Analysis, t: number): ShownAnalys
  */
 export function freeBodyAnswerAt(scene: Scene, answer: Analysis, t: number): Analysis {
   const run = springRun(scene, answer);
-  if (!run) return answer;
+  if (!run) return fluidAnswerAt(scene, answer, t) ?? answer;
   const shown = answerAt(scene, answer, t), a = springForcesAt(run, answer, t).a * run.direction + 0;
   return { ...shown, acceleration: a, motion: shown.motion.map((item) => item.bodyId === run.body.id ? { ...item, acceleration: a } : item) };
 }

@@ -1,10 +1,13 @@
 import { BODY_SIZE, PX_PER_METRE, ROLL_FACTOR, TETHER_MIN, baseOf, bodyPose, inAir, isHeavy, isRound, isWall, pulleyRadius, ropeDrawingPath, slopeUnit, supportSurface, surfaceEnd, tetherGeometry } from "../scene/geometry";
 import type { Body, Pulley, Scene } from "../scene/types";
 import type { Analysis } from "./api";
+import { dragTerms, inFluid } from "../scene/fluids";
 
 export { PX_PER_METRE };
 /** The run the animation plays: progress 0..1 covers these seconds. */
 export const RUN_SECONDS = 2;
+/** The longest a run in a fluid plays, in seconds: its drag slows what moves, so it is given longer to get somewhere. */
+export const FLUID_RUN_SECONDS = 6;
 /** World room reserved below a hanging body in Analyze, shared with the camera framing. */
 export const FALL_ROOM = 240;
 /** Force arrows keep a scale-independent world length cap so falling labels fit in FALL_ROOM. */
@@ -87,8 +90,69 @@ export function displacementAt(scene: Scene, body: Body, directionDeg: number, a
  * A body the answer sets moving: the way it goes and its own acceleration in m/s². A round body on a surface also turns:
  * `spin` "roll" when it rolls without slipping (it turns by its travel over its radius), or the angular acceleration in
  * degrees/s², clockwise on screen, that kinetic friction gives it as it slips. Without friction it slides unturned.
+ *
+ * In a fluid, `fluid` is what holds back the group of bodies that move together with it (tied by a rope, or one riding
+ * on another): the group's inertia `m` in kg (a rolling body's turning and a turning pulley's included) and the drag
+ * terms b, c summed over its bodies, so the drag b v + c v² grows with their speed (see `travelAt`).
  */
-export type Move = { body: Body; directionDeg: number; acceleration: number; spin?: "roll" | number };
+export type Move = { body: Body; directionDeg: number; acceleration: number; spin?: "roll" | number; fluid?: FluidHold };
+export type FluidHold = { m: number; b: number; c: number };
+
+/**
+ * How far (`x`, metres) and how fast (`v`, m/s) a move has gone `t` seconds after it set off from rest, and its
+ * acceleration then (`a`, m/s²): ½·a·t² at the answer's steady `a`, or in a fluid with the drag b v + c v² growing with
+ * the speed, m dv/dt = m a₀ - b v - c v², so `a` falls from the answer's a₀ toward zero as v nears the terminal speed
+ * where the drag balances the rest of the pull. Worked out exactly: with c > 0 the speed tends to the root v₁ of
+ * c v² + b v = m a₀ as v = (v₁ - R v₂)/(1 - R), R = (v₁/v₂)·e^(-κt), κ = c (v₁ - v₂)/m.
+ */
+export function travelAt(move: Pick<Move, "acceleration" | "fluid">, t: number) {
+  const a0 = move.acceleration, time = Math.max(0, t), hold = move.fluid;
+  if (!hold || !(hold.m > 0) || (hold.b <= 0 && hold.c <= 0) || !(a0 > 0)) return { x: 0.5 * a0 * time * time, v: a0 * time, a: a0 };
+  const { m, b, c } = hold;
+  if (c <= 1e-12) {
+    // Only the slow, viscous drag: v rises to a₀ m/b as 1 - e^(-bt/m).
+    const k = b / m, top = a0 / k, fade = Math.exp(-k * time);
+    return { x: top * (time - (1 - fade) / k), v: top * (1 - fade), a: a0 * fade };
+  }
+  const p = b / c, root = Math.sqrt(p * p + 4 * m * a0 / c), v1 = (-p + root) / 2, v2 = (-p - root) / 2;
+  const start = v1 / v2, ratio = start * Math.exp(-c / m * root * time), v = (v1 - ratio * v2) / (1 - ratio);
+  return { x: Math.max(0, v1 * time + m / c * Math.log((1 - ratio) / (1 - start))), v, a: Math.max(0, a0 - (b * v + c * v * v) / m) };
+}
+
+/**
+ * In a fluid, each move with the hold of the group it moves with (see `Move`): bodies tied by a rope, and a body that
+ * rides on another at the same acceleration, move as one, so they share one inertia and the drag on all of them.
+ */
+function holdInFluid(scene: Scene, moves: Move[]): Move[] {
+  const root = new Map(moves.map((move) => [move.body.id, move.body.id]));
+  const find = (id: string): string => { const parent = root.get(id)!; return parent === id ? id : find(parent); };
+  const join = (a: string, b: string) => { if (root.has(a) && root.has(b)) root.set(find(a), find(b)); };
+  for (const rope of scene.ropes) join(rope.fromBodyId, rope.toBodyId);
+  const together = (a: Move | undefined, b: Move | undefined) => !!a && !!b && Math.abs(a.acceleration - b.acceleration) < 1e-6 && Math.abs(a.directionDeg - b.directionDeg) < 1e-3;
+  const moveOf = (body: Body) => moves.find((item) => item.body.id === body.id);
+  for (const move of moves) {
+    const base = move.body.onBodyId ? moves.find((item) => item.body.id === move.body.onBodyId) : undefined;
+    if (base && together(base, move)) join(move.body.id, base.body.id);
+  }
+  // Blocks touching on one surface that set off together push each other along.
+  for (const surface of scene.surfaces) {
+    const on = scene.bodies.filter((body) => body.surfaceId === surface.id).sort((first, second) => first.s - second.s);
+    for (let index = 0; index + 1 < on.length; index++)
+      if ((on[index + 1].s - on[index].s) * surface.length - BODY_SIZE <= 1 && together(moveOf(on[index]), moveOf(on[index + 1]))) join(on[index].id, on[index + 1].id);
+  }
+  const holds = new Map<string, FluidHold>();
+  for (const move of moves) {
+    const key = find(move.body.id), hold = holds.get(key) ?? { m: 0, b: 0, c: 0 }, { b, c } = dragTerms(scene, move.body);
+    const rolling = move.spin === "roll" && move.body.shape && move.body.shape in ROLL_FACTOR ? ROLL_FACTOR[move.body.shape as keyof typeof ROLL_FACTOR] : 0;
+    holds.set(key, { m: hold.m + move.body.mass * (1 + rolling), b: hold.b + b, c: hold.c + c });
+  }
+  // A pulley with mass turns with the rope over it: a uniform disc adds half its mass to what the rope moves.
+  for (const rope of scene.ropes) {
+    const pulley = scene.pulleys.find(({ id }) => id === rope.pulleyId), hold = root.has(rope.fromBodyId) ? holds.get(find(rope.fromBodyId)) : undefined;
+    if (pulley && isHeavy(pulley) && hold) hold.m += (pulley.mass ?? 0) / 2;
+  }
+  return moves.map((move) => ({ ...move, fluid: holds.get(find(move.body.id)) }));
+}
 
 /** Each moving body's acceleration: its own when the answer gives one, else the answer's single `a`. */
 export function accelerationOf(answer: Analysis, bodyId?: string) {
@@ -113,33 +177,36 @@ function spinOf(scene: Scene, answer: Analysis, body: Body): Move["spin"] {
   return -along / (ROLL_FACTOR[body.shape] * body.mass * ROUND_RADIUS_M) * 180 / Math.PI;
 }
 
-/** The answer's moving bodies, each with its own acceleration (and a round one with how it turns). */
+/** The answer's moving bodies, each with its own acceleration (and a round one with how it turns; in a fluid, what holds it back). */
 export function movesOf(scene: Scene, answer: Analysis): Move[] {
   if (!answer.supported || answer.regime === "static") return [];
-  return answer.motion.flatMap((motion) => {
+  const moves = answer.motion.flatMap((motion): Move[] => {
     const body = scene.bodies.find(({ id }) => id === motion.bodyId), acceleration = motion.acceleration ?? answer.acceleration;
     if (!body || acceleration <= 0) return [];
     const spin = spinOf(scene, answer, body);
     return [spin === undefined ? { body, directionDeg: motion.directionDeg, acceleration } : { body, directionDeg: motion.directionDeg, acceleration, spin }];
   });
+  return inFluid(scene) && moves.length ? holdInFluid(scene, moves) : moves;
 }
 
 const heading = (directionDeg: number) => ({ x: Math.cos(directionDeg * Math.PI / 180), y: -Math.sin(directionDeg * Math.PI / 180) });
 
-/** The world shift of a move `t` seconds from rest: ½·a·t², along its track when it has one. */
+/** The world shift of a move `t` seconds from rest: ½·a·t² (or its travel in a fluid, see `travelAt`), along its track when it has one. */
 export function moveShift(scene: Scene, move: Move, t: number) {
-  const distance = 0.5 * move.acceleration * t * t * PX_PER_METRE, direction = heading(move.directionDeg), surface = supportSurface(scene, move.body);
+  const distance = (move.fluid ? travelAt(move, t).x : 0.5 * move.acceleration * t * t) * PX_PER_METRE, direction = heading(move.directionDeg), surface = supportSurface(scene, move.body);
   if (!surface) return { x: direction.x * distance, y: direction.y * distance };
   const unit = slopeUnit(surface), along = direction.x * unit.x + direction.y * unit.y;
   return { x: unit.x * along * distance, y: unit.y * along * distance };
 }
 
 /**
- * Seconds until the first thing that stops the run, at most RUN_SECONDS: a body reaching a surface's end, a pulley, the
- * fall room or the travel cap; a block catching up with the next one on its surface; a block on another reaching the
- * edge of the block under it (its centre over the edge). Every body stops then, so the frame stays one moment in time.
+ * Seconds until the first thing that stops the run, at most RUN_SECONDS (FLUID_RUN_SECONDS in a fluid): a body reaching
+ * a surface's end, a pulley, the fall room or the travel cap; a block catching up with the next one on its surface; a
+ * block on another reaching the edge of the block under it (its centre over the edge). Every body stops then, so the
+ * frame stays one moment in time.
  */
 export function runEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, number> = {}) {
+  if (moves.some((move) => move.fluid)) return fluidRunEnd(scene, moves, arrowBelow);
   const reach = (distance: number, acceleration: number) => acceleration > 0 ? Math.sqrt(2 * Math.max(0, distance) / (acceleration * PX_PER_METRE)) : Infinity;
   // Signed acceleration along the body's track (its surface, or its base's surface).
   const along = (body: Body) => {
@@ -166,6 +233,59 @@ export function runEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, n
     if (!base) continue;
     const slip = along(top) - along(base);
     if (Math.abs(slip) > 0.01) end = Math.min(end, reach(BODY_SIZE / 2 - top.s * Math.sign(slip), Math.abs(slip)));
+  }
+  return Math.max(0, end);
+}
+
+/**
+ * The first time in [0, `limit`] seconds that `travel(t)` reaches `target`, or Infinity: stepped through in small steps,
+ * then narrowed down by halving, so a travel that slows (in a fluid) or turns back is still read right.
+ */
+function reachBy(travel: (t: number) => number, target: number, limit: number) {
+  if (target <= 0) return 0;
+  const steps = 1200;
+  let before = 0;
+  for (let index = 1; index <= steps; index++) {
+    const now = limit * index / steps;
+    if (travel(now) < target) { before = now; continue; }
+    let low = before, high = now;
+    for (let halving = 0; halving < 40; halving++) { const middle = (low + high) / 2; if (travel(middle) >= target) high = middle; else low = middle; }
+    return high;
+  }
+  return Infinity;
+}
+
+/** `runEnd` for a run in a fluid, where each group's travel follows `travelAt` instead of ½·a·t². */
+function fluidRunEnd(scene: Scene, moves: Move[], arrowBelow: Record<string, number>) {
+  // Signed travel along the body's track (its surface, or its base's surface), in world units, `t` seconds in.
+  const factor = (body: Body) => {
+    const move = moves.find((item) => item.body.id === body.id), surface = supportSurface(scene, body);
+    if (!move || !surface) return 0;
+    const unit = slopeUnit(surface), direction = heading(move.directionDeg);
+    return direction.x * unit.x + direction.y * unit.y;
+  };
+  const alongAt = (body: Body, t: number) => { const move = moves.find((item) => item.body.id === body.id); return move ? travelAt(move, t).x * PX_PER_METRE * factor(body) : 0; };
+  const startAlong = (body: Body) => { const move = moves.find((item) => item.body.id === body.id); return move ? move.acceleration * factor(body) : 0; };
+  let end = FLUID_RUN_SECONDS;
+  for (const move of moves) if (!move.body.onBodyId) {
+    const room = allowedDistance(scene, move.body, move.directionDeg, arrowBelow[move.body.id] ?? 0);
+    end = Math.min(end, reachBy((t) => travelAt(move, t).x * PX_PER_METRE, landing(scene, move.body, move.directionDeg) === null ? Math.min(TRAVEL_CAP, room) : room, end));
+  }
+  const holdOf = (body: Body) => moves.find((item) => item.body.id === body.id)?.fluid;
+  for (const surface of scene.surfaces) {
+    const on = scene.bodies.filter((body) => body.surfaceId === surface.id).sort((first, second) => first.s - second.s);
+    for (let index = 0; index + 1 < on.length; index++) {
+      const behind = on[index], ahead = on[index + 1], gap = (ahead.s - behind.s) * surface.length - BODY_SIZE;
+      // Closing from the start, or (held back differently) catching up later; a group moving as one keeps its gaps.
+      const apart = (holdOf(behind) ?? holdOf(ahead)) !== undefined && holdOf(behind) !== holdOf(ahead);
+      if (startAlong(behind) - startAlong(ahead) > 0.01 || (apart && gap > 0)) end = Math.min(end, reachBy((t) => alongAt(behind, t) - alongAt(ahead, t), gap, end));
+    }
+  }
+  for (const top of scene.bodies) {
+    const base = baseOf(scene, top);
+    if (!base) continue;
+    const slip = startAlong(top) - startAlong(base);
+    if (Math.abs(slip) > 0.01) end = Math.min(end, reachBy((t) => (alongAt(top, t) - alongAt(base, t)) * Math.sign(slip), BODY_SIZE / 2 - top.s * Math.sign(slip), end));
   }
   return Math.max(0, end);
 }

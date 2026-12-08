@@ -7,9 +7,10 @@ module turns a scene into what does: masses, friction, angles in a y-up frame, a
 
 from math import atan2, cos, degrees, hypot, radians, sin
 
+from app.fluids import FLUIDS, buoyancy, drag_terms, in_fluid, litres
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, Body, Pulley, Scene, Spring, Surface, Tether, friction_pair, is_car, is_heavy, is_moving, is_round, is_seesaw,
-    is_wall, swing_of,
+    is_wall, seesaw_tilt, swing_of,
 )
 from app.solver.families import BODY_HALF, UNITS_PER_METRE
 from app.solver.system import hook_stretch
@@ -102,7 +103,7 @@ def _relations(scene: Scene) -> list[str]:
     """Plain statements of how the walls, ropes, touching or stacked blocks and any spring act on the blocks."""
     return _wall_relations(scene) + _seesaw_relations(scene) + _round_relations(scene) + _car_relations(scene) \
         + [line for rope in scene.ropes for line in _rope_relations(scene, rope)] + _tether_relations(scene) + _contact_relations(scene) \
-        + _spring_relations(scene) + _air_relations(scene) + _moving_relations(scene) + _pieces_relations(scene)
+        + _spring_relations(scene) + _air_relations(scene) + _moving_relations(scene) + _pieces_relations(scene) + _fluid_relations(scene)
 
 
 def _seesaw_relations(scene: Scene) -> list[str]:
@@ -113,17 +114,36 @@ def _seesaw_relations(scene: Scene) -> list[str]:
         length = float(surface.length) / UNITS_PER_METRE
         pivot = float(surface.pivot) * length
         middle = (0.5 - float(surface.pivot)) * length
-        side = "at the pivot" if abs(middle) < 1e-9 else f"{abs(middle):.2f} m to the {'right' if middle > 0 else 'left'} of the pivot"
-        lines.append(f"{surface.id} is a seesaw: a level plank {length:.2f} m long that turns freely about a fixed fulcrum "
+        tilt = float(surface.angleDeg)
+        side = "at the pivot" if abs(middle) < 1e-9 else f"{abs(middle):.2f} m along it to the {'right' if middle > 0 else 'left'} of the pivot"
+        lean = "a level plank" if abs(tilt) < 1e-9 else f"a plank tilted {abs(tilt):g} degrees with its {'right' if tilt > 0 else 'left'} end up"
+        lines.append(f"{surface.id} is a seesaw: {lean}, {length:.2f} m long, that turns freely about a fixed fulcrum "
                      f"{pivot:.2f} m from its left end, with a mass of {float(surface.mass)} kg spread evenly along it (its middle "
-                     f"is {side}). It is let go level, from rest.")
+                     f"is {side}). It is let go {'level' if abs(tilt) < 1e-9 else 'at that tilt'}, from rest.")
+        ground = _grounded(surface)
+        if ground:
+            lines.append(f"The {ground} end of {surface.id} rests on the ground under it: the plank cannot turn further down at that end.")
         for body in scene.bodies:
             if body.surfaceId != surface.id:
                 continue
             arm = (float(body.s) - float(surface.pivot)) * length
-            where = "right above the pivot" if abs(arm) < 1e-9 else f"{abs(arm):.2f} m to the {'right' if arm > 0 else 'left'} of the pivot"
-            lines.append(f"{body.id} rests on the seesaw {surface.id} {where}; treat it as a point on the plank.")
+            where = "right above the pivot" if abs(arm) < 1e-9 else f"{abs(arm):.2f} m along the plank to the {'right' if arm > 0 else 'left'} of the pivot"
+            lines.append(f"{body.id} rests on the seesaw {surface.id} {where}; treat it as a point on the plank's top line, which runs through the pivot.")
     return lines
+
+
+def _grounded(surface: Surface) -> str | None:
+    """The end of a seesaw that rests on its ground, tilted as far as it goes that way: "left", "right" or None."""
+    low, high = seesaw_tilt(surface)
+    tilt = float(surface.angleDeg)
+    return "left" if tilt >= high - 0.05 else "right" if tilt <= low + 0.05 else None
+
+
+def _fluid_relations(scene: Scene) -> list[str]:
+    if not in_fluid(scene):
+        return []
+    return [f"The whole scene is in {scene.medium}: it pushes every body up with its buoyancyN, and drags only on a body that "
+            f"moves through it, against its velocity, so a body at rest feels no drag."]
 
 
 def _car_relations(scene: Scene) -> list[str]:
@@ -138,8 +158,9 @@ def _moving_relations(scene: Scene) -> list[str]:
             continue
         speed = hypot(float(body.vx), float(body.vy))
         heading = degrees(atan2(float(body.vy), float(body.vx))) % 360
+        changes = "only the drag on it" if in_fluid(scene) else "none of the forces on it"
         lines.append(f"{body.id} already moves at {speed:.2f} m/s, heading {heading:.1f} degrees, as the scene is let go. That speed "
-                     f"does not change the forces on it at this instant; motion gives the direction of its acceleration.")
+                     f"changes {changes} at this instant; motion gives the direction of its acceleration.")
     return lines
 
 
@@ -324,9 +345,15 @@ def physical_scene(scene: Scene) -> dict:
             entry["hanging"] = True
         else:
             entry["free"] = True
+        if in_fluid(scene):
+            b, c = drag_terms(scene, body)
+            entry["fluid"] = {"volumeL": round(litres(body), 4), "buoyancyN": round(buoyancy(scene, body), 4),
+                              "dragLinearNsPerM": round(b, 6), "dragQuadraticNs2PerM2": round(c, 6)}
         bodies.append(entry)
+    density, viscosity = FLUIDS[scene.medium]
     return {
         "g": float(scene.g),
+        **({"medium": {"name": scene.medium, "densityKgPerM3": density, "viscosityPaS": viscosity}} if in_fluid(scene) else {}),
         "surfaces": [
             {"id": s.id, "angleDeg": float(s.angleDeg), "muS": float(s.muS), "muK": float(s.muK), **_seesaw(s)}
             for s in scene.surfaces
@@ -349,8 +376,9 @@ def physical_scene(scene: Scene) -> dict:
 def _seesaw(surface: Surface) -> dict:
     if not is_seesaw(surface):
         return {}
+    ground = _grounded(surface)
     return {"seesaw": {"pivotAt": float(surface.pivot), "plankLengthM": round(float(surface.length) / UNITS_PER_METRE, 4),
-                       "plankMassKg": float(surface.mass)}}
+                       "plankMassKg": float(surface.mass), **({"restsOnGround": ground} if ground else {})}}
 
 
 def _tether(scene: Scene, tether: Tether) -> dict:

@@ -1,7 +1,9 @@
-from math import atan2, degrees
+from math import asin, atan2, degrees, hypot
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
+
+from app.fluids import VOLUME_RANGE, Medium
 
 
 Number = StrictFloat | StrictInt
@@ -54,6 +56,9 @@ class Body(SchemaModel):
     # Its velocity when the scene is let go, in m/s (x to the right, y up): 0 for a body that starts at rest.
     vx: Number = 0
     vy: Number = 0
+    # Its volume in litres, which sets how hard a fluid buoys it up and drags on it (see `app.fluids`); None for the
+    # default. It does nothing in a vacuum.
+    volume: Number | None = None
 
 
 class Pulley(SchemaModel):
@@ -134,6 +139,8 @@ class Scene(SchemaModel):
     springs: list[Spring] = []
     tethers: list[Tether] = []
     pieces: list[Pieces] = []
+    # The fluid the whole scene is set in, which buoys every body up and drags on what moves (see `app.fluids`).
+    medium: Medium = "vacuum"
 
 
 class ValidationIssue(SchemaModel):
@@ -144,7 +151,7 @@ class ValidationIssue(SchemaModel):
 
 class Force(SchemaModel):
     bodyId: StrictStr
-    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring"]
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag"]
     magnitude: float
     angleDeg: float
     exertedBy: StrictStr
@@ -177,7 +184,7 @@ class Analysis(SchemaModel):
 class StudentForce(SchemaModel):
     id: StrictStr
     bodyId: StrictStr
-    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "motion", "air"]
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag", "motion", "air"]
     exertedBy: StrictStr
     angleDeg: float
     magnitude: float | None = None
@@ -202,6 +209,8 @@ BRICK = (36.0, 18.0)
 PIECE_LIMITS = {"dominoes": (12, 1), "bricks": (6, 8)}  # most pieces in a row (or a course), and most courses
 # A seesaw's fulcrum: how far its ground lies below the plank, and the plank's thickness under its surface line.
 FULCRUM, PLANK = 64.0, 8.0
+# The steepest a seesaw may start, in degrees, on a side whose end is too short to reach its ground.
+SEESAW_TILT = 45.0
 # A pendulum's stand: how far below the bob's lowest point its foot stands, and how far its post stays clear of the swing.
 STAND_CLEAR, STAND_ROOM = 24.0, 16.0
 # The steepest a slope with dominoes or bricks standing on it may be, the fastest start, and the widest swing.
@@ -221,6 +230,7 @@ MESSAGES = {
     "rope_same_surface": "Tie two blocks on one surface straight to each other, without a pulley.",
     "angle_range": "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
     "mass_positive": "Give every block a mass above zero.",
+    "volume_range": "Give every body a volume from 0.01 L to 1000 L.",
     "pulley_mass": "Give the pulley a mass of zero or more.",
     "friction_order": "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
     "unknown_surface": "Place the block on a surface.",
@@ -245,7 +255,7 @@ MESSAGES = {
     "pieces_mass": "Give each domino or brick a mass above zero.",
     "pieces_slope": "Stand dominoes or bricks on a surface no steeper than 30°.",
     "pieces_fit": "Keep the dominoes or bricks on their surface, clear of the blocks and of each other.",
-    "seesaw_level": "Start a seesaw level, with its fulcrum along it.",
+    "seesaw_tilt": "Start a seesaw with its fulcrum along it, tilted at most until its low end rests on its ground.",
     "seesaw_mass": "Give the seesaw's plank a mass of zero or more.",
     "seesaw_load": "On a seesaw, put blocks or balls only, with no rope, spring or block on top.",
     "speed_range": "Keep a starting speed under 40 m/s.",
@@ -277,6 +287,18 @@ def is_car(body: Body) -> bool:
 def is_seesaw(surface: Surface) -> bool:
     """A plank on a fulcrum that turns, a seesaw or a lever (see `Surface.pivot`)."""
     return surface.pivot is not None
+
+
+def seesaw_tilt(surface: Surface) -> tuple[float, float]:
+    """How far a seesaw may start tilted, in degrees, as (lowest, highest): highest with its left end down (the plank
+    rising to the right, as a positive angle does), lowest with its right end down, each as far as that end's lower
+    corner coming to rest on the fulcrum's ground (FULCRUM below the pivot, the plank PLANK thick under its top line),
+    and never past SEESAW_TILT."""
+    def side(arm: float) -> float:
+        reach = hypot(arm, PLANK)
+        return SEESAW_TILT if reach <= FULCRUM else min(SEESAW_TILT, degrees(asin(FULCRUM / reach) - atan2(PLANK, arm)))
+    pivot, length = float(surface.pivot), float(surface.length)
+    return -side((1 - pivot) * length), side(pivot * length)
 
 
 def is_moving(body: Body) -> bool:
@@ -358,14 +380,17 @@ def validate_scene(scene: Scene) -> list[ValidationIssue]:
         if not 0 <= surface.muK <= surface.muS <= 1.5:
             issues.append(_issue("friction_order", surface.id))
         if is_seesaw(surface):
-            if float(surface.angleDeg) != 0 or not 0.05 <= float(surface.pivot) <= 0.95:
-                issues.append(_issue("seesaw_level", surface.id))
+            tilt = seesaw_tilt(surface) if 0.05 <= float(surface.pivot) <= 0.95 else None
+            if tilt is None or not tilt[0] - 1e-6 <= float(surface.angleDeg) <= tilt[1] + 1e-6:
+                issues.append(_issue("seesaw_tilt", surface.id))
             if float(surface.mass) < 0:
                 issues.append(_issue("seesaw_mass", surface.id))
 
     for body in scene.bodies:
         if body.mass <= 0:
             issues.append(_issue("mass_positive", body.id))
+        if body.volume is not None and not VOLUME_RANGE[0] <= float(body.volume) <= VOLUME_RANGE[1]:
+            issues.append(_issue("volume_range", body.id))
         if (float(body.vx) ** 2 + float(body.vy) ** 2) ** 0.5 > TOP_SPEED:
             issues.append(_issue("speed_range", body.id))
         elif is_moving(body):

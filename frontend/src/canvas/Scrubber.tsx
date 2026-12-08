@@ -4,11 +4,12 @@ import { ArrowsHorizontal, ArrowsVertical } from "@phosphor-icons/react";
 import { useSceneStore } from "../scene/store";
 import { beginGesture, cancelGesture, endGesture, useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
-import { PENDULUM_REACH, PX_PER_METRE, isPendulum, isSeesaw, isWall } from "../scene/geometry";
-import { PIECE_LIMITS, TOP_SPEED, WIDEST_SWING, swingOf } from "../scene/validate";
+import { PENDULUM_REACH, PX_PER_METRE, isPendulum, isSeesaw, isWall, tiltSeesaw } from "../scene/geometry";
+import { PIECE_LIMITS, SEESAW_TILT, TOP_SPEED, WIDEST_SWING, seesawTilt, swingOf } from "../scene/validate";
 import { alongSurface, canMove, mostPieces, piecesSpot, speedAlong } from "./placement";
+import { VOLUME_RANGE, inFluid, litres } from "../scene/fluids";
 
-export type Kind = "mass" | "pulleyMass" | "angle" | "muS" | "muK" | "force" | "k" | "g" | "speed" | "vx" | "vy" | "swing" | "ropeLength" | "plankMass" | "pivot" | "count" | "rows" | "pieceMass";
+export type Kind = "mass" | "pulleyMass" | "angle" | "muS" | "muK" | "force" | "k" | "g" | "speed" | "vx" | "vy" | "swing" | "ropeLength" | "plankMass" | "pivot" | "tilt" | "count" | "rows" | "pieceMass" | "volume";
 /** A value's symbol and unit, what the screen reader and the tooltip call it, its step and range, and (`perStep`) how many pixels a drag moves it one step. */
 type Spec = { symbol: string; unit: string; label: string; tip: string; step: number; min: number; max: number; digits: number; perStep?: number };
 export const spec: Record<Kind, Spec> = {
@@ -23,9 +24,11 @@ export const spec: Record<Kind, Spec> = {
   ropeLength: { symbol: "L", unit: "m", label: "Pendulum length in metres, from the hook to the ball's centre", tip: "Length, from the hook to the ball's centre", step: .1, min: PENDULUM_REACH.min / PX_PER_METRE, max: PENDULUM_REACH.max / PX_PER_METRE, digits: 1 },
   plankMass: { symbol: "M", unit: "kg", label: "Plank mass in kilograms, 0 for a light plank", tip: "Plank mass: 0 is a light plank", step: .1, min: 0, max: 1000, digits: 1 },
   pivot: { symbol: "d", unit: "m", label: "Pivot distance from the plank's left end in metres", tip: "Pivot, from the plank's left end", step: .1, min: 0, max: 100, digits: 1 },
+  tilt: { symbol: "θ", unit: "°", label: "Starting tilt in degrees, positive with the plank's right end up", tip: "Starting tilt: positive raises its right end, as far as its low end resting on the ground", step: 1, min: -SEESAW_TILT, max: SEESAW_TILT, digits: 0 },
   count: { symbol: "n", unit: "", label: "Number of dominoes", tip: "How many", step: 1, min: 1, max: PIECE_LIMITS.dominoes.count, digits: 0, perStep: 12 },
   rows: { symbol: "n", unit: "", label: "Courses of bricks, one above the other", tip: "How high", step: 1, min: 1, max: PIECE_LIMITS.bricks.rows, digits: 0, perStep: 12 },
   pieceMass: { symbol: "m", unit: "kg", label: "Each piece's mass in kilograms", tip: "Each piece's mass", step: .01, min: .01, max: 10, digits: 2 },
+  volume: { symbol: "V", unit: "L", label: "Volume in litres, which sets how hard the fluid buoys the body up and drags on it", tip: "Volume: the fluid buoys it up by the weight of fluid this big, and drags harder on a bigger body", step: .01, min: VOLUME_RANGE.min, max: VOLUME_RANGE.max, digits: 2 },
 };
 
 /** One value chip of the selected element: its kind and value, and where the element narrows the kind's range or says it its own way. */
@@ -47,6 +50,7 @@ export function writeValue(kind: Kind, id: string | undefined, value: number) {
   }
   if (kind === "mass" || kind === "pulleyMass" || kind === "plankMass" || kind === "pieceMass") store.update(id, { mass: value });
   else if (kind === "angle") store.update(id, { angleDeg: value });
+  else if (kind === "volume") store.update(id, { volume: value });
   else if (kind === "force") store.update(id, { magnitude: value });
   else if (kind === "k") store.update(id, { k: value });
   else if (kind === "vx") store.update(id, { vx: value });
@@ -62,7 +66,12 @@ export function writeValue(kind: Kind, id: string | undefined, value: number) {
       const angle = (kind === "swing" ? value : swingOf(scene, tether) ?? 0) * Math.PI / 180;
       store.update(bob.id, { x: tether.hookX! + reach * Math.sin(angle), y: tether.hookY! + reach * Math.cos(angle) });
     }
-  } else if (kind === "pivot" && surface) store.update(id, { pivot: value * PX_PER_METRE / surface.length });
+  } else if (kind === "tilt" && surface && isSeesaw(surface)) store.update(id, tiltSeesaw(surface, value));
+  else if (kind === "pivot" && surface) {
+    // A tilted plank keeps its tilt about its new pivot, as far as its ground there allows.
+    const pivot = value * PX_PER_METRE / surface.length, moved = { ...surface, pivot };
+    store.update(id, { pivot, ...(isSeesaw(surface) && surface.angleDeg !== 0 ? tiltSeesaw(moved, surface.angleDeg) : {}) });
+  }
   else if (kind === "count" || kind === "rows") {
     const pieces = scene.pieces?.find((item) => item.id === id);
     if (pieces) {
@@ -115,26 +124,28 @@ export function Scrubber({ kind, id, value, style, onCommit, open = false, edita
 }
 
 /**
- * The values the selected element offers, in its cluster: a body's mass (and the friction under a stacked block), and
- * the speed a body free to move starts with (along its surface, or across and up in the air); a surface's angle and
- * friction, a seesaw's plank mass and pivot instead of its angle; a push's F, a spring's k, a pulley's M; a pendulum's
+ * The values the selected element offers, in its cluster: a body's mass (and the friction under a stacked block), its
+ * volume in a fluid, and the speed a body free to move starts with (along its surface, or across and up in the air); a surface's angle and
+ * friction, a seesaw's starting tilt, plank mass and pivot; a push's F, a spring's k, a pulley's M; a pendulum's
  * angle and length; how many dominoes, how long and how high a wall of bricks, and each piece's mass.
  */
 export function scrubberSpecs(scene: Scene, id: string | null): Chip[] {
   if (!id) return [];
   const body = scene.bodies.find((item) => item.id === id), surface = scene.surfaces.find((item) => item.id === id), force = scene.appliedForces.find((item) => item.id === id);
   const spring = scene.springs.find((item) => item.id === id), pulley = scene.pulleys.find((item) => item.id === id), tether = scene.tethers.find((item) => item.id === id), pieces = scene.pieces?.find((item) => item.id === id);
+  // In a fluid every body also has its volume, which sets the fluid's push and drag on it.
+  const volume: Chip[] = body && inFluid(scene) ? [{ kind: "volume", id: body.id, value: litres(body) }] : [];
   // A block on another block also carries the friction between the two.
-  if (body?.onBodyId) return [{ kind: "mass", id, value: body.mass }, { kind: "muS", id, value: body.muS ?? 0 }, { kind: "muK", id, value: body.muK ?? 0 }];
+  if (body?.onBodyId) return [{ kind: "mass", id, value: body.mass }, ...volume, { kind: "muS", id, value: body.muS ?? 0 }, { kind: "muK", id, value: body.muK ?? 0 }];
   if (body) {
     const support = scene.surfaces.find((item) => item.id === body.surfaceId);
     const speed: Chip[] = !canMove(scene, body) ? [] : support ? [{ kind: "speed", id, value: speedAlong(support, body) }] : [{ kind: "vx", id, value: body.vx ?? 0 }, { kind: "vy", id, value: body.vy ?? 0 }];
-    return [{ kind: "mass", id, value: body.mass }, ...speed];
+    return [{ kind: "mass", id, value: body.mass }, ...volume, ...speed];
   }
   if (surface && isSeesaw(surface)) {
-    // Its plank stays level, so it has no angle: its own mass and where its pivot stands along it instead.
-    const metres = surface.length / PX_PER_METRE;
-    return [{ kind: "plankMass", id, value: surface.mass ?? 0 }, { kind: "pivot", id, value: surface.pivot! * metres, min: Math.ceil(.5 * metres) / 10, max: Math.floor(9.5 * metres) / 10 },
+    // Its tilt as it is let go (about its pivot, at most until its low end rests on its ground), its own mass and where its pivot stands along it.
+    const metres = surface.length / PX_PER_METRE, tilt = seesawTilt(surface);
+    return [{ kind: "tilt", id, value: surface.angleDeg, min: tilt.min, max: tilt.max }, { kind: "plankMass", id, value: surface.mass ?? 0 }, { kind: "pivot", id, value: surface.pivot! * metres, min: Math.ceil(.5 * metres) / 10, max: Math.floor(9.5 * metres) / 10 },
       { kind: "muS", id, value: surface.muS }, { kind: "muK", id, value: surface.muK }];
   }
   // A wall has no angle to scrub: its end handle stands it up or tilts it back into a slope.

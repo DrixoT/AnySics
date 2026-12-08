@@ -1,9 +1,11 @@
+from app.fluids import in_fluid
 from app.schemas import Analysis, Finding, Scene, is_heavy, is_round, is_wall
 
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
     "friction": ("friction", "f"), "tension": ("tension", "T"),
     "applied": ("applied force", "F"), "spring": ("spring force", "Fs"),
+    "buoyancy": ("buoyancy", "Fb"), "drag": ("drag", "Fd"),
 }
 
 DIRECTIONS = {
@@ -13,6 +15,8 @@ DIRECTIONS = {
     "tension": "along the rope, away from the block",
     "applied": "the way the hand pushes",
     "spring": "along the spring, back toward its natural length",
+    "buoyancy": "straight up",
+    "drag": "against the way the body moves",
 }
 
 
@@ -25,6 +29,8 @@ def _agent(value: str, scene: Scene) -> str:
         return "Earth"
     if value == "hand":
         return "hand"
+    if value == "fluid":
+        return scene.medium
     if value in {surface.id for surface in scene.surfaces}:
         return "surface"
     if value in {rope.id for rope in scene.ropes} | {tether.id for tether in scene.tethers}:
@@ -47,8 +53,14 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
     if finding.kind == "extra":
         if finding.forceType == "motion":
             explanation = f"Motion is not a force, so no object pushes the {thing} along its path."
+        elif finding.forceType == "air" and in_fluid(scene):
+            explanation = f"The {scene.medium}'s resistance is its drag (Fd), and it drags only on a body moving through it."
         elif finding.forceType == "air":
             explanation = "Air resistance is ignored in this problem."
+        elif finding.forceType == "drag" and in_fluid(scene):
+            explanation = f"The {scene.medium} drags only on a body moving through it, and this {thing} starts at rest."
+        elif finding.forceType in ("drag", "buoyancy"):
+            explanation = "There is no fluid around the bodies here, so nothing buoys them up or drags on them."
         elif finding.forceType == "tension" and (tether := next((t for t in scene.tethers if t.bodyId == finding.bodyId), None)) is not None \
                 and not any(f.exertedBy == tether.id for f in reference.forces):
             post = "hook" if tether.end == "hook" else "post"
@@ -76,6 +88,10 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         explanation = f"Rolling without slipping takes f = {ROLLING[body.shape]}, so f is {value:.1f} N here."
     elif finding.forceType == "normal" and surface is not None and is_wall(surface):
         explanation = f"Only the push presses the {thing} against the wall, so N is {value:.1f} N here."
+    elif finding.forceType == "buoyancy":
+        explanation = f"Fb = ρVg, the weight of the {scene.medium} the {thing} takes the room of, so Fb is {value:.1f} N here."
+    elif finding.forceType == "normal" and surface is not None and in_fluid(scene):
+        explanation = f"In the {scene.medium} the {thing} presses with its weight less its buoyancy, so N is {value:.1f} N here."
     elif finding.forceType == "normal" and surface is not None and surface.angleDeg != 0:
         explanation = f"On a slope N = mg cos θ, not mg, so N is {value:.1f} N here."
     else:

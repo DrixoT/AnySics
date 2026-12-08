@@ -3,7 +3,7 @@ import { presets } from "./presets";
 import { upgradeScene, validScene } from "./validate";
 export { upgradeScene, validScene };
 import { bodyPose } from "./geometry";
-import type { AppliedForce, Body, Pieces, Pulley, Rope, Scene, Spring, Surface, Tether } from "./types";
+import type { AppliedForce, Body, Medium, Pieces, Pulley, Rope, Scene, Spring, Surface, Tether } from "./types";
 import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
 
@@ -28,7 +28,9 @@ type SceneStore = {
   loadScene: (scene: Scene, presetIndex?: number, keepFrame?: boolean) => void; releaseFrame: () => void; add: (kind: ElementKind, element: Element) => void;
   /** Several elements placed together (a pendulum's ball and its rope), one undo step; the last one is selected. */
   addAll: (items: { kind: ElementKind; element: Element }[]) => void;
-  update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
+  update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void;
+  /** Fills the scene with a fluid, or empties it (a vacuum, which a scene stores as no medium at all). */
+  setMedium: (medium: Medium) => void; remove: (id: string) => void;
   applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void;
 };
 
@@ -92,6 +94,11 @@ export const useSceneStore = create<SceneStore>((set) => ({
     logEdit({ action: "update", elementType: key === "bodies" ? "body" : key === "appliedForces" ? "appliedForce" : key === "pieces" ? "pieces" : key.slice(0, -1) });
   },
   setGravity: (gravity) => { if (useSceneStore.getState().scene.g === gravity) return; set((state) => sceneChange(state, { ...state.scene, g: gravity })); logEdit({ action: "update", elementType: "gravity" }); },
+  setMedium: (medium) => {
+    if ((useSceneStore.getState().scene.medium ?? "vacuum") === medium) return;
+    set((state) => { const { medium: _old, ...rest } = state.scene; return sceneChange(state, medium === "vacuum" ? rest : { ...rest, medium }); });
+    logEdit({ action: "update", elementType: "medium", medium });
+  },
   remove: (id) => { const before = useSceneStore.getState().scene, pieces = before.pieces ?? []; const elementType = before.bodies.some((item) => item.id === id) ? "body" : before.surfaces.some((item) => item.id === id) ? "surface" : before.pulleys.some((item) => item.id === id) ? "pulley" : before.ropes.some((item) => item.id === id) ? "rope" : before.springs.some((item) => item.id === id) ? "spring" : before.tethers.some((item) => item.id === id) ? "tether" : pieces.some((item) => item.id === id) ? "pieces" : "appliedForce"; if (![...before.bodies, ...before.surfaces, ...before.pulleys, ...before.ropes, ...before.appliedForces, ...before.springs, ...before.tethers, ...pieces].some((item) => item.id === id)) return; set((state) => {
     const scene = structuredClone(state.scene);
     // A block on top of one that leaves (or whose surface leaves) stays where it is, in the air.

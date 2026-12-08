@@ -30,7 +30,7 @@ export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScen
   return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} bar={bar} />;
 }
 
-const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", motion: "Motion", air: "Air resistance" } as const;
+const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", buoyancy: "Buoyancy", drag: "Drag", motion: "Motion", air: "Air resistance" } as const;
 
 /** Details on demand: a value chip by an AI arrow's head, opened by hovering or tapping the arrow, or focusing its hidden button. */
 function ForceValues({ analyze, size }: { analyze: AnalyzeScene; size: { width: number; height: number } }) {

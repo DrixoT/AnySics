@@ -6,11 +6,12 @@ import type { Analysis } from "./api";
 import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
 import { overlaps } from "./beats";
 import { answerAt, springRun, springSceneAt, type ShownAnalysis } from "./oscillation";
-import { RUN_SECONDS } from "./displacement";
+import { FLUID_RUN_SECONDS, RUN_SECONDS } from "./displacement";
+import { fluidRunOf } from "./drag";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
-export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment;
+export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring" | "force-buoyancy" | "force-drag"; marker?: Segment; vector?: Segment;
   /** Draws its `a` marker or `v` lane but no text: the badge is shown once, on another body tied to this one. */
   hidden?: boolean };
 type Point = { x: number; y: number };
@@ -195,17 +196,19 @@ export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale 
   // A block on a spring oscillates instead: progress reads as RUN_SECONDS per unit, so it may pass 1.
   const run = springRun(scene, answer);
   if (run) return springSceneAt(scene, run, progress * RUN_SECONDS);
-  // Each body at its own acceleration, all stopping together when the first meets a limit.
+  // Each body at its own acceleration, all stopping together when the first meets a limit. A run in a fluid may last
+  // past RUN_SECONDS (its drag slows it), so its progress may pass 1 as a spring's does.
   const moves = movesOf(scene, answer);
   if (!moves.length) return scene;
-  return runSceneAt(scene, moves, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, runEnd(scene, moves, arrowBelowByBody(scene, answer, scale)), answer);
+  const time = (moves.some((move) => move.fluid) ? Math.max(0, progress) : Math.max(0, Math.min(1, progress))) * RUN_SECONDS;
+  return runSceneAt(scene, moves, time, runEnd(scene, moves, arrowBelowByBody(scene, answer, scale)), answer);
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
   const physics = physicsRun(scene);
   if (physics) return physicsSceneAt(scene, physics, physics.duration);
   const run = springRun(scene, answer);
-  return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : 1, scale);
+  return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : FLUID_RUN_SECONDS / RUN_SECONDS, scale);
 }
 
 /** Screen-space unit vector the body actually travels along: the slope for a body on a surface. */
@@ -391,11 +394,12 @@ export function layoutAnalyzeLabels(scene: Scene, answer: ShownAnalysis, scale: 
   for (const segment of segments) {
     // A push's label sits by its free tail, beyond it; any other arrow's by its head.
     const { force } = segment, end = segment.pushed ? segment.start : segment.end, direction = segment.pushed ? { x: -segment.direction.x, y: -segment.direction.y } : segment.direction;
-    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
+    const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs", buoyancy: "Fb", drag: "Fd" } as Record<string, string>)[force.type];
     if (!symbol) continue;
-    // A spring run's answer at an instant (one scale over the run) gives its spring arrow the force of that instant.
-    const live = force.type === "spring" && answer.newtonLength !== undefined ? force.magnitude : undefined;
-    const value = valued.get(segment), text = value !== undefined ? `T = ${value.toFixed(1)} N` : live !== undefined ? `Fs = ${live.toFixed(1)} N` : symbol;
+    // A spring run's answer at an instant (one scale over the run) gives its spring arrow the force of that instant, and a
+    // fluid run's its drag.
+    const live = (force.type === "spring" || force.type === "drag") && answer.newtonLength !== undefined ? force.magnitude : undefined;
+    const value = valued.get(segment), text = value !== undefined ? `T = ${value.toFixed(1)} N` : live !== undefined ? `${symbol} = ${live.toFixed(1)} N` : symbol;
     labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }, segment), kind: value === undefined ? "force" : "tension", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
   for (const { rope, tension } of pulls) {
@@ -449,8 +453,9 @@ export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: 
   if (physicsRun(origin)) return hideCrowded(layoutAnalyzeLabels(origin, answer, scale, overlay).filter((label) => label.kind !== "velocity"));
   // Labels also keep off each moving body's dashed start ghost.
   const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
-  // A spring run's arrows and `a` change length and direction as it swings, so its labels are laid out on the frame at `t`.
-  if (t !== undefined && springRun(origin, answer)) return layoutAnalyzeLabels(scene, answerAt(origin, answer, t), scale, overlay, ghosts);
+  // A spring run's arrows and `a` change length and direction as it swings, and a fluid run's drag grows as its `a`
+  // falls, so their labels are laid out on the frame at `t`.
+  if (t !== undefined && (springRun(origin, answer) || fluidRunOf(origin, answer))) return layoutAnalyzeLabels(scene, answerAt(origin, answer, t), scale, overlay, ghosts);
   const endScene = endSceneForAnswer(origin, answer, scale);
   return hideCrowded(layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);

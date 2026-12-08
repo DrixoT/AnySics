@@ -204,7 +204,7 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
     ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
-    ...scene.surfaces.map((item) => ({ id: item.id, label: isSeesaw(item) ? `Seesaw, pivot ${(item.pivot! * item.length / PX_PER_METRE).toFixed(1)} m from its left end` : "Surface" })),
+    ...scene.surfaces.map((item) => ({ id: item.id, label: isSeesaw(item) ? `Seesaw, pivot ${(item.pivot! * item.length / PX_PER_METRE).toFixed(1)} m from its left end${Math.round(item.angleDeg) ? `, tilted ${Math.abs(Math.round(item.angleDeg))}° with its ${item.angleDeg > 0 ? "right" : "left"} end up` : ""}` : "Surface" })),
     // A pulley with mass says it, as a spring says its k.
     ...scene.pulleys.map((item) => ({ id: item.id, label: isHeavy(item) ? `Pulley, M ${(item.mass ?? 0).toFixed(1)} kg` : "Pulley" })),
     ...scene.ropes.map((item) => ({ id: item.id, label: item.pulleyId === null ? "Rope, tied straight" : "Rope" })),
