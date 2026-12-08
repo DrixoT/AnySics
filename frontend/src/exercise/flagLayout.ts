@@ -9,6 +9,7 @@ export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: numb
 export type FlagArrow = { id: string; start: Point; tip: Point; angleDeg: number };
 export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null };
 export type FlagPosition = Point & { key: string };
+export type FlagObstacle = Point & { radius: number };
 
 export function agentChoicePoints(tip: Point, body: Point, count: number, size: { width: number; height: number }) {
   const outward = Math.atan2(tip.y - body.y, tip.x - body.x);
@@ -28,10 +29,11 @@ function distanceToArrow(point: Point, arrow: FlagArrow) {
 }
 
 /** Screen-space layout: reserve the whole 44px target, including around rotated bodies. */
-export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = []): FlagPosition[] {
+export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = []): FlagPosition[] {
   const placed: FlagPosition[] = [];
   const clear = (point: Point) => point.x >= 22 && point.y >= 22 && point.x <= size.width - 22 && point.y <= size.height - 22
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= 44)
+    && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + 22)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= 28)
     && bodies.every((body) => {
       const rotation = body.rotationDeg * Math.PI / 180, dx = point.x - body.x, dy = point.y - body.y;
