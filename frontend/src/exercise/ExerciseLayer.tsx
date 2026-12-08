@@ -1,6 +1,6 @@
 import { Group, Line } from "react-konva";
-import { useEffect, useMemo, useState } from "react";
-import { Check, Globe, HandGrabbing, HandPointing } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Globe, HandGrabbing, HandPointing } from "@phosphor-icons/react";
 import type { Analysis, Finding, StudentForce } from "../analyze/api";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { forceArrowGeometry, forceColor, forceSymbol } from "../canvas/forces";
@@ -8,6 +8,7 @@ import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { MagnitudeScrubber, StudentArrow } from "./StudentArrow";
 import { ForceRing } from "./ForceRing";
 import { CheckAction } from "./CheckAction";
+import { CheckResult } from "./CheckResult";
 import { PlayedBlocks } from "./PlayedBlocks";
 import { PlayForcesAction } from "./PlayForcesAction";
 import { playedShift, usePlayForces } from "./playForces";
@@ -20,7 +21,7 @@ import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint
 import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
-import { arrowOpacity, blockingFindings, correctForces, feedbackFlags } from "./feedback";
+import { arrowOpacity, blockingFindings, checkCounts, correctForces, feedbackFlags } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
 import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
@@ -34,6 +35,7 @@ function LetteredBlock({ body, size, text }: { body: Body; size: string; text: s
 
 export { exerciseFindingKey } from "./feedback";
 const noFlags: ReturnType<typeof feedbackFlags> = [];
+const noCorrect: StudentForce[] = [];
 
 type Props = {
   scene: Scene;
@@ -142,7 +144,22 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const layout = forceLayout(scene, force, transform);
     return layout ? [{ id: force.id, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg }] : [];
   }), [scene, studentForces, transform]);
-  const correct = checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings) : [];
+  const correct = useMemo(
+    () => checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings) : noCorrect,
+    [checkState, unsupportedCheck, studentForces, findings],
+  );
+  const counts = useMemo(() => checkCounts(studentForces, findings), [studentForces, findings]);
+  const showResult = checkState === "done" && !unsupportedCheck && (counts.correct > 0 || counts.wrong > 0 || counts.optional > 0);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const [resultWidth, setResultWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!showResult || !resultRef.current) { setResultWidth(0); return; }
+    const measure = () => setResultWidth(resultRef.current?.offsetWidth ?? 0);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(resultRef.current);
+    return () => observer.disconnect();
+  }, [showResult, counts.correct, counts.wrong, counts.optional]);
   useEffect(() => { useSceneStore.getState().select(null); }, [agentForceId]);
   const [coach, setCoach] = useState(readCoach);
   useEffect(() => {
@@ -158,8 +175,11 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   // While a play of the student's forces is shown, its blocks and its one line take the stage: flags and coach lines wait.
   const playShown = usePlayForces((state) => state.plan !== null || state.waiting);
   const busyLine = playShown || !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
-  // Every coach line sits beside the Check button, wrapping before the 16px gutter, so it never covers the scene.
-  const coachSpot: React.CSSProperties = { left: size.width / 2 + 44, bottom: 34, maxWidth: Math.min(416, size.width / 2 - 44 - 16) };
+  // Every coach line sits beside the Check button (after the result chip when both show), wrapping before the 16px gutter, so it never covers the scene.
+  const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.optional > 0);
+  const chipWidth = showResult ? (resultWidth || visibleCounts * 40 + 24) : 0;
+  const coachLeft = showResult ? size.width / 2 + 40 + chipWidth + 16 : size.width / 2 + 44;
+  const coachSpot: React.CSSProperties = { left: coachLeft, bottom: showResult ? 24 : 34, maxWidth: Math.min(416, Math.max(120, size.width - coachLeft - 16)) };
   const coachLine: { message: string; style: React.CSSProperties } | null = busyLine ? null
     : ringBodyId ? null
     : !studentForces.length && !coach.added && scene.bodies.length ? { message: "Tap a block to add a force.", style: coachSpot }
@@ -240,18 +260,18 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy) ?? scene.tethers.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
       const radius = length * transform.scale / 2 + 8;
       return <span key={`exercise-ui-${force.id}`}>
-        {force.exertedBy && !correct.some(({ id }) => id === force.id) && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
-        {correct.some(({ id }) => id === force.id) && <span aria-hidden="true" className="exercise-correct pointer-events-none absolute z-20 flex items-center justify-center rounded-full bg-accent text-on-accent" style={{ left: screenStart.x - 9, top: screenStart.y - 9, width: 18, height: 18, animationDelay: `${correct.findIndex(({ id }) => id === force.id) * 60}ms` }}><Check size={12} weight="bold" /></span>}
+        {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
-    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
+    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{findings.some(({ kind }) => kind === "optional") ? `, ${findings.filter(({ kind }) => kind === "optional").length} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}
     {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} axisDeg={studentAxes[workingBodyId] ?? 0} dock={dock} />}
     <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} runCheck={runCheck} centre={size.width / 2} />
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
+    {showResult && <CheckResult ref={resultRef} counts={counts} left={size.width / 2 + 40} />}
   </>;
 }

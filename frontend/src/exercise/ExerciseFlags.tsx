@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { CaretRight, CircleDashed, FlagPennant } from "@phosphor-icons/react";
+import { CaretRight, Check, CircleDashed, FlagPennant } from "@phosphor-icons/react";
+import type { StudentForce } from "../analyze/api";
 import { forceNames } from "../glyphs/forces";
 import { exerciseFindingKey, feedbackMessage, nextFeedbackStep } from "./feedback";
 import type { FeedbackFlag } from "./feedback";
@@ -11,9 +12,11 @@ import type { FlagArrow, FlagBody, FlagObstacle, FlagPosition } from "./flagLayo
 export const missingLabel = (count: number) => `${count} ${count === 1 ? "force" : "forces"} missing on this block`;
 
 type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
+type PlacedCheck = FlagPosition & { forceId: string; exiting?: boolean };
 const noObstacles: FlagObstacle[] = [];
+const noCorrect: StudentForce[] = [];
 
-function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; step: number; size: { width: number; height: number } }) {
+function FlagPopover({ flag, flags, checks, bodies, arrows, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; step: number; size: { width: number; height: number } }) {
   const ref = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 240, height: 80 });
   const maxWidth = Math.min(416, size.width - 32), { width, height } = box, message = feedbackMessage(flag, step);
   useLayoutEffect(() => {
@@ -35,6 +38,7 @@ function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: Placed
     ...arrows.flatMap(({ start, tip }) => Array.from({ length: 7 }, (_, i) => ({ x: start.x + (tip.x - start.x) * i / 6, y: start.y + (tip.y - start.y) * i / 6, r: 10 }))),
     ...bodies.map(({ x, y, halfSize }) => ({ x, y, r: halfSize * 1.42 })),
     ...flags.map(({ x, y }) => ({ x, y, r: 24 })),
+    ...checks.map(({ x, y }) => ({ x, y, r: 15 })),
   ];
   const point = candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
     && obstacles.every((o) => o.x + o.r <= x || o.x - o.r >= x + width || o.y + o.r <= y || o.y - o.r >= y + height))
@@ -51,32 +55,54 @@ function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: Placed
 }
 
 /** `behind`: a picker (the force ring, or the choices of who exerts a force) is open, and its buttons must take the tap where a flag sits under them. */
-export function ExerciseFlags({ flags, bodies, arrows, obstacles = noObstacles, size, activeKey, step, behind = false, onStep }: {
-  flags: FeedbackFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; size: { width: number; height: number };
+export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obstacles = noObstacles, size, activeKey, step, behind = false, onStep }: {
+  flags: FeedbackFlag[]; correct?: StudentForce[]; bodies: FlagBody[]; arrows: FlagArrow[]; size: { width: number; height: number };
   obstacles?: FlagObstacle[];
   activeKey: string | null; step: number; behind?: boolean; onStep: (key: string | null, step: number) => void;
 }) {
-  const [placed, setPlaced] = useState<PlacedFlag[]>([]), [visited, setVisited] = useState<Set<string>>(() => new Set());
+  const [placed, setPlaced] = useState<{ flags: PlacedFlag[]; checks: PlacedCheck[] }>({ flags: [], checks: [] }), [visited, setVisited] = useState<Set<string>>(() => new Set());
   const geometry = useRef({ bodies, arrows, obstacles, size });
   useEffect(() => {
     const unchanged = geometry.current.bodies === bodies && geometry.current.arrows === arrows && geometry.current.obstacles === obstacles && geometry.current.size === size;
     geometry.current = { bodies, arrows, obstacles, size };
     setPlaced((previous) => {
-      const positions = layoutFlags(flags.map((flag) => ({ key: flag.key, bodyId: flag.findings[0].bodyId, studentForceId: flag.findings[0].studentForceId })), bodies, arrows, size, unchanged ? previous : [], obstacles);
-      return [...positions.map((position) => ({ ...flags.find(({ key }) => key === position.key)!, ...position })), ...previous.filter((old) => !flags.some(({ key }) => key === old.key)).map((old) => ({ ...old, exiting: true }))];
+      const flagAnchors = flags.map((flag) => ({ key: flag.key, bodyId: flag.findings[0].bodyId, studentForceId: flag.findings[0].studentForceId }));
+      const checkAnchors = correct.map((force) => ({ key: `correct:${force.id}`, bodyId: force.bodyId, studentForceId: force.id }));
+      // Flags come first in layoutFlags so they keep first choice of position over check marks.
+      const livingFlags = previous.flags.filter((item) => !item.exiting);
+      const allFlagsSurviving = flags.every((flag) => livingFlags.some((old) => old.key === flag.key));
+      const prior = unchanged ? [...livingFlags, ...(allFlagsSurviving ? previous.checks.filter((item) => !item.exiting) : [])] : [];
+      const positions = layoutFlags([...flagAnchors, ...checkAnchors], bodies, arrows, size, prior, obstacles);
+      const byKey = new Map(positions.map((position) => [position.key, position]));
+      return {
+        flags: [
+          ...flags.flatMap((flag) => { const pos = byKey.get(flag.key); return pos ? [{ ...flag, ...pos }] : []; }),
+          ...previous.flags.filter((old) => !flags.some(({ key }) => key === old.key)).map((old) => ({ ...old, exiting: true })),
+        ],
+        checks: [
+          ...correct.flatMap((force) => { const pos = byKey.get(`correct:${force.id}`); return pos ? [{ ...pos, forceId: force.id }] : []; }),
+          ...previous.checks.filter((old) => !correct.some(({ id }) => `correct:${id}` === old.key)).map((old) => ({ ...old, exiting: true })),
+        ],
+      };
     });
-  }, [flags, bodies, arrows, obstacles, size]);
+  }, [flags, correct, bodies, arrows, obstacles, size]);
   useEffect(() => {
-    if (!placed.some((flag) => flag.exiting)) return;
-    const timer = setTimeout(() => setPlaced((current) => current.filter((flag) => !flag.exiting)), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
+    if (!placed.flags.some((flag) => flag.exiting) && !placed.checks.some((check) => check.exiting)) return;
+    const timer = setTimeout(() => setPlaced((current) => ({
+      flags: current.flags.filter((flag) => !flag.exiting),
+      checks: current.checks.filter((check) => !check.exiting),
+    })), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
     return () => clearTimeout(timer);
   }, [placed]);
-  const active = placed.find((flag) => flag.key === activeKey && !flag.exiting), overlay = active && active.findings[0].kind !== "optional" && step === active.steps;
+  const active = placed.flags.find((flag) => flag.key === activeKey && !flag.exiting), overlay = active && active.findings[0].kind !== "optional" && step === active.steps;
+  const activeFlagOrder = new Map(placed.flags.filter((flag) => !flag.exiting).map((flag, index) => [flag.key, index]));
+  const activeCheckOrder = new Map(placed.checks.filter((check) => !check.exiting).map((check, index) => [check.key, activeFlagOrder.size + index]));
   return <>
-    {placed.map((flag) => {
+    {placed.flags.map((flag) => {
       const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length;
+      const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
       return <div key={flag.key} className={`absolute ${behind ? "z-20" : "z-40"} h-11 w-11 -translate-x-1/2 -translate-y-1/2`} hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
-        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} onClick={() => {
+        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
           onStep(next.active ? flag.key : null, next.step);
@@ -87,6 +113,14 @@ export function ExerciseFlags({ flags, bodies, arrows, obstacles = noObstacles, 
         </button>
       </div>;
     })}
-    {active && <FlagPopover flag={active} flags={placed.filter((flag) => !overlay || flag.key === activeKey)} bodies={bodies} arrows={arrows} step={step} size={size} />}
+    {placed.checks.map((check) => {
+      const delay = check.exiting ? undefined : `${(activeCheckOrder.get(check.key) ?? 0) * 60}ms`;
+      return <div key={check.key} aria-hidden="true" hidden={!!overlay} className="pointer-events-none absolute z-20 flex h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 items-center justify-center" style={{ left: check.x, top: check.y }}>
+        <span data-force-id={check.forceId} className={`exercise-correct flex h-[22px] w-[22px] items-center justify-center rounded-full bg-accent text-on-accent ${check.exiting ? "exercise-flag-exit" : ""}`} style={delay ? { animationDelay: delay } : undefined}>
+          <Check size={14} weight="bold" />
+        </span>
+      </div>;
+    })}
+    {active && <FlagPopover flag={active} flags={placed.flags.filter((flag) => !overlay || flag.key === activeKey)} checks={overlay ? [] : placed.checks.filter((check) => !check.exiting)} bodies={bodies} arrows={arrows} step={step} size={size} />}
   </>;
 }

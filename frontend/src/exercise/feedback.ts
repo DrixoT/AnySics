@@ -38,6 +38,17 @@ export function optionalForces(forces: StudentForce[], findings: Finding[]) {
   return forces.filter((force) => findings.some((finding) => finding.kind === "optional" && finding.studentForceId === force.id));
 }
 
+export type CheckCounts = { correct: number; wrong: number; optional: number };
+
+/** Counts shown beside the Check button: correct drawn forces, blocking findings (wrong or missing), and optional findings. */
+export function checkCounts(forces: StudentForce[], findings: Finding[]): CheckCounts {
+  return {
+    correct: correctForces(forces, findings).length,
+    wrong: blockingFindings(findings).length,
+    optional: findings.filter((finding) => finding.kind === "optional").length,
+  };
+}
+
 export function nextFeedbackStep(current: number, sameFlag: boolean, steps = 3) {
   if (!sameFlag) return { active: true, step: 1 };
   if (current >= steps) return { active: false, step: 0 };

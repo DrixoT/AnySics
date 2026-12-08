@@ -149,16 +149,28 @@ AI glow. Shadows are tinted from Ink at low alpha.
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
   and wind glyphs have no symbol.
-- **Flag:** small pennant in Signal colour with a chevron feed-forward.
-  A filled pennant at an arrow head marks a drawn arrow that is wrong
-  (extra, misdirected, wrong agent, wrong size). An outlined pennant at the
-  body marks missing forces, one per body with a `+n` count; its flow is the
-  question once, one explanation per missing force, then the overlay.
-  Arrow flags go question, explanation, overlay. A step-dot row sits under
-  the line. Visited flags turn Muted Ink. On re-check, resolved flags scale
-  and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
-  Flags never overlap each other, a body or an arrowhead, and the line never
-  covers the arrow or body it talks about.
+- **Flag:** after a Check, every drawn arrow carries one verdict mark at its
+  arrowhead, laid out together in one slot family (flags taking first choice
+  of position). A 22px Cobalt disc with a Panel check marks a correct drawn
+  arrow (non-interactive). A filled Signal pennant with a chevron feed-forward
+  marks a drawn arrow that is wrong (extra, misdirected, wrong agent, wrong
+  size), stepping question, explanation, overlay. A Muted Ink dashed circle
+  with a chevron feed-forward marks an optional force (question, explanation).
+  An outlined Signal pennant at the body marks missing forces, one per body
+  with a `+n` count; its flow is the question once, one explanation per
+  missing force, then the overlay. A step-dot row sits under the feedback
+  line. Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
+  staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
+  never overlap each other, a body, an arrowhead or an axes gizmo, and the
+  line never covers the arrow or body it talks about.
+- **Result row:** right of the Check button (12px apart), a 44px Panel chip
+  (8px radius, hairline border) appears once a supported check completes. It
+  shows non-zero counts in Geist Mono tabular figures beside 16px glyphs: a
+  Cobalt check for correct forces, a Signal pennant for wrong or missing
+  findings, and a Muted Ink dashed circle for optional findings, each with a
+  one-word tooltip (`Correct`, `Wrong`, `Optional`). It enters with the same
+  180ms expo-out scale-in; when both show, the coach line starts after the
+  chip.
 - **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
   and its name, bottom-centre with 24px clearance. It opens, in the same
   place, a Panel card (8px radius, at most 640px wide): a three-line text

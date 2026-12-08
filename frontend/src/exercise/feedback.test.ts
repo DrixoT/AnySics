@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { arrowOpacity, blockingFindings, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
+import { arrowOpacity, blockingFindings, checkCounts, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -56,6 +56,34 @@ it("treats optional findings as nonblocking and gives them only a question and e
   expect(nextFeedbackStep(2, true, flag.steps)).toEqual({ active: false, step: 0 });
   expect(correctForces([push], [finding])).toEqual([]);
   expect(optionalForces([push], [finding])).toEqual([push]);
+});
+
+describe("checkCounts", () => {
+  const gravity: StudentForce = { id: "g", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" };
+  const normal: StudentForce = { id: "n", bodyId: "A", type: "normal", angleDeg: 45, exertedBy: "surface" };
+  const push: StudentForce = { id: "p", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
+
+  it("counts correct forces, blocking findings (wrong and missing), and optional findings separately", () => {
+    const findings: Finding[] = [
+      { ...missing("normal"), kind: "misdirected", studentForceId: "n" },
+      missing("friction"),
+      { ...missing("applied"), kind: "optional", studentForceId: "p" },
+    ];
+    expect(checkCounts([gravity, normal, push], findings)).toEqual({ correct: 1, wrong: 2, optional: 1 });
+  });
+
+  it("returns only correct when nothing is wrong or optional", () => {
+    expect(checkCounts([gravity, normal], [])).toEqual({ correct: 2, wrong: 0, optional: 0 });
+  });
+
+  it("counts optional findings alongside all-correct required forces with zero wrong", () => {
+    const optional: Finding = { ...missing("applied"), kind: "optional", studentForceId: "p" };
+    expect(checkCounts([gravity, push], [optional])).toEqual({ correct: 1, wrong: 0, optional: 1 });
+  });
+
+  it("returns zeros when nothing was drawn or found", () => {
+    expect(checkCounts([], [])).toEqual({ correct: 0, wrong: 0, optional: 0 });
+  });
 });
 
 describe("arrow opacity", () => {
