@@ -170,10 +170,14 @@ AI glow. Shadows are tinted from Ink at low alpha.
   explanation per missing force, then the overlay. The hint bubble tries the
   four spots beside its mark first, then falls back to the nearest clear
   spot around it (including left and right of the mark's column), with its
-  pointer on the mark's side. A step-dot row sits under the feedback line.
+  pointer on the mark's side. It covers no arrow, arrow symbol, body, mark,
+  slope, wall or rope, and prefers spots whose pointer reaches the mark
+  without crossing a drawn line; with none, it takes any clear spot. A step-dot row sits under the feedback line.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
-  never overlap each other, another body, an arrowhead or an axes gizmo, and
+  never overlap each other, another body, an arrowhead, an axes gizmo, a
+  surface, a wedge side or a rope, no drawn line ever runs between a mark and
+  the arrowhead it judges, and
   the line never covers the arrow or body it talks about.
 - **Result row:** right of the Check button (12px apart), a 44px Panel chip
   (8px radius, hairline border) appears once a supported check completes. It
@@ -242,16 +246,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
   glyph and its name, left of Check. When a supported check passes with
   nothing blocking, it becomes the primary action (Cobalt fill, on-accent
-  text and glyph) with a single Cobalt pulse (colour change only under
-  reduced motion), returning to its quiet Panel look as soon as a force is
-  edited or a play is shown. It checks first if needed, then plays
+  text and glyph) with a single 400ms Cobalt ring pulse spreading 8px out
+  (colour change only under reduced motion), while Check turns quiet (Panel
+  fill, hairline border, Cobalt glyph), both returning to their usual look
+  as soon as a force is edited or a play is shown. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
   one, else the real force's of that kind, else the block's weight) beside
   the real motion: each block's copy moves by s = ½at² under the student's
   ΣF (solid Ink outline, Ink dots, a ΣF arrow), and a dashed Muted ghost
   moves as the block really does. The run lasts until the furthest block
   has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
-  line above Check then compares the two motions (the same; another way;
+  line, anchored over the Play group with its pointer on Play, then compares the two motions (the same; another way;
   into or off its surface; faster or slower), and a small key with a close
   glyph tells the two blocks apart. Below 960px the key stacks above the
   button, clear of the bottom-left gravity caption. Escape or an edit ends
