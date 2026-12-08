@@ -184,11 +184,11 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
 
   // ΣF = m·a on each body's own x and y axes, written as Σ k·value = 0.
   const equations: Equation[] = bodies.flatMap((body) => (["x", "y"] as const).map((axis) => {
-    const axisLine = body.axisDeg + (axis === "x" ? 0 : 90);
+    const axisLine = body.axisDeg + (axis === "x" ? 0 : 90), originals = reference.forces.filter((item) => item.bodyId === body.bodyId);
     const parts = body.forces.flatMap<Part>((force, index) => {
       const k = Math.cos(rad(force.angleDeg - axisLine));
       if (Math.abs(k) < 1e-9) return [];
-      const original = reference.forces.filter((item) => item.bodyId === body.bodyId)[index], id = unknownIds.get(original) ?? null;
+      const original = originals[index], id = unknownIds.get(original) ?? null;
       const symbol = id ? unknowns.get(id)!.sym : entityNames.get(original)!;
       const text = forceTerm({ symbol }, acute(force.angleDeg, body.axisDeg), axis, body.slopeDeg);
       return [{ k, text, den: text.slice(symbol.length).trim(), unknown: id, known: id ? 0 : force.magnitude }];
@@ -309,6 +309,7 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
       continue;
     }
     // Otherwise the fewest equations that hold as many unknowns are solved together.
+    // ponytail: tries every subset; fine for at most four bodies (12 equations), a real elimination order if scenes grow.
     const live = pool.filter((equation) => open(equation).length);
     let together: { set: Equation[]; ids: string[]; solved: number[] } | null = null;
     for (let size = 2; size <= live.length && !together; size++) for (const set of subsets(live, size)) {
