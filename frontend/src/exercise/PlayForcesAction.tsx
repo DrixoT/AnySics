@@ -50,7 +50,7 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, al
     else { usePlayForces.getState().wait(); runCheck(); }
   };
   return <>
-    <div className="absolute bottom-6 z-30 flex items-center gap-3" style={{ right: centre + 40 }}>
+    <div className="absolute bottom-6 z-30 flex items-center gap-3 max-[959px]:flex-col max-[959px]:items-end" style={{ right: centre + 40 }}>
       {plan && !playing && <div className="flex items-center gap-1 rounded-[8px] border border-hairline bg-panel py-1 pr-1 pl-2 font-sans text-[12px] leading-none text-ink">
         <div aria-hidden="true" className="flex flex-col gap-1">
           <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-[2px] border-2 border-ink bg-panel" />your forces</span>

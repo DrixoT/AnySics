@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Check, ListNumbers, PencilSimple, Warning } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, CaretDown, Check, Equals, ListNumbers, PencilSimple, Warning } from "@phosphor-icons/react";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { fmt, type FreeBody, type FreeBodyForce } from "../analyze/freeBody";
 import { Diagram } from "../analyze/FreeBodyPanel";
@@ -47,7 +47,28 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
   const working = useMemo(() => workingOf(scene, forces, reference, bodyId, axisDeg), [scene, forces, reference, bodyId, axisDeg]);
   const studentAxes = useSceneStore((state) => state.studentAxes);
   const [view, setView] = useState<View>("yours");
+  const scrollRef = useRef<HTMLDivElement>(null), stepsRef = useRef<HTMLOListElement>(null);
+  const [stepsVisible, setStepsVisible] = useState(false), [moreBelow, setMoreBelow] = useState(false);
   const solution = useMemo(() => view === "solution" ? solutionOf(scene, reference, studentAxes) : null, [view, scene, reference, studentAxes]);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [view, bodyId]);
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const update = () => setMoreBelow(root.scrollHeight - root.scrollTop > root.clientHeight + 2);
+    const resize = new ResizeObserver(update), changes = new MutationObserver(update);
+    update();
+    root.addEventListener("scroll", update, { passive: true });
+    resize.observe(root);
+    changes.observe(root, { childList: true, characterData: true, subtree: true });
+    return () => { root.removeEventListener("scroll", update); resize.disconnect(); changes.disconnect(); };
+  }, [view, bodyId, solution?.steps.length, axisDeg, dock.height]);
+  useEffect(() => {
+    const root = scrollRef.current, steps = stepsRef.current;
+    if (!root || !steps || !solution?.steps.length) { setStepsVisible(false); return; }
+    const observer = new IntersectionObserver(([entry]) => setStepsVisible(entry.isIntersecting), { root });
+    observer.observe(steps.firstElementChild ?? steps);
+    return () => observer.disconnect();
+  }, [view, bodyId, solution?.steps.length]);
   const turned = useTurn(axisDeg, false);
   if (!working) return null;
   const body = scene.bodies.find(({ id }) => id === bodyId)!, name = `${bodyName(body)} ${working.label}`;
@@ -70,32 +91,35 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
         {scene.bodies.length > 1 && <div role="group" aria-label="Body" className="flex rounded-[8px] border border-hairline p-0.5">
           {scene.bodies.map((item) => {
             const on = item.id === bodyId;
-            return <button key={item.id} type="button" aria-pressed={on} aria-label={`${bodyName(item)} ${item.label}`} title={`${bodyName(item)} ${item.label}`} onClick={() => onBody(item.id)} className={`${switchButton(on)} w-10 font-mono text-[13px]`}>{item.label}</button>;
+            return <button key={item.id} type="button" aria-pressed={on} aria-label={`${bodyName(item)} ${item.label}`} title={`${bodyName(item)} ${item.label}`} onClick={() => onBody(item.id)} className={`flex h-10 w-10 items-center justify-center rounded-[6px] font-mono text-[13px] transition-colors duration-[var(--dur-ui)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-ink/10 font-semibold text-ink" : "text-muted hover:bg-ink/5 hover:text-ink"}`}>{item.label}</button>;
           })}
         </div>}
       </div>
     </div>
     {/* The body scrolls when the panel meets its dock's height; it takes focus so the keyboard can scroll it too. */}
-    <div tabIndex={0} aria-label={real ? "Solution" : "Working"} className="working-scroll min-h-0 overflow-y-auto px-4 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+    <div ref={scrollRef} tabIndex={0} aria-label={real ? "Solution" : "Working"} className="working-scroll min-h-0 overflow-y-auto px-4 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
       {real && solution && solution.results.length > 0 && <dl aria-label="Results" className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[13px] tabular-nums">
-        {solution.results.map(({ symbol, value, bodyIds }) => <div key={symbol} className={`working-settle flex gap-1.5 ${bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}><dt className="font-semibold">{symbol}</dt><dd>{value}</dd></div>)}
+        {solution.results.filter(({ bodyIds }) => bodyIds.includes(bodyId)).map(({ symbol, value }) => {
+          const unitAt = value.lastIndexOf(" "), number = value.slice(0, unitAt), unit = value.slice(unitAt + 1);
+          return <div key={symbol} className="working-settle flex gap-1.5 text-ink"><dt className="font-semibold">{symbol}</dt><dd>{symbol === "a" && real.directionDeg !== null && <ArrowRight aria-hidden="true" size={12} className="mr-1 inline-block" style={{ transform: `rotate(${real.directionDeg}deg)` }} />}<span>{number} <span className="text-muted">{unit}</span></span>{symbol === "a" && real.directionDeg !== null && <span className="sr-only"> at {real.directionDeg.toFixed(0)}°</span>}</dd></div>;
+        })}
       </dl>}
-      {!dock.compact && <Diagram view={diagram} axisNames={["x", "y"]} accelDeg={(real ? real.directionDeg : working.directionDeg) ?? undefined} label={`${real ? "Solution" : "Working"} diagram of ${described}`} />}
+      {!dock.compact && <Diagram view={diagram} height={real ? 164 : undefined} axisNames={["x", "y"]} accelDeg={(real ? real.directionDeg : working.directionDeg) ?? undefined} label={`${real ? "Solution" : "Working"} diagram of ${described}`} />}
       {real && solution ? <div className="mt-2 flex flex-col gap-2 font-mono text-[12px] leading-snug tabular-nums">
         {real.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
           {/* No force has a part along this axis and nothing moves along it: one line, ΣF = 0. */}
           {row.terms.endsWith("= 0") && row.rhs === "0" ? <div className="flex items-start gap-1.5 text-ink">
             <span className="flex-1">{row.terms}</span>
-            {row.balanced && <Check size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-accent" />}
+            {row.balanced && <Equals size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-muted" />}
           </div> : <>
-            <div className="text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
+            <div className="-indent-3 pl-3 text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
             <div className="flex items-start gap-1.5 pl-3 text-muted">
               <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
-              {row.balanced && <Check size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-accent" />}
+              {row.balanced && <Equals size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-muted" />}
             </div>
           </>}
         </div>)}
-        {solution.derived && solution.steps.length > 0 && <ol aria-label="Solution steps" className="mt-1 flex list-decimal flex-col gap-2 border-t border-hairline pt-3 pl-5 marker:text-muted">
+        {solution.derived && solution.steps.length > 0 && <ol ref={stepsRef} aria-label="Solution steps" className="mt-1 flex list-decimal flex-col gap-2 border-t border-hairline pt-3 pl-5 marker:text-muted">
           {solution.steps.map((step, index) => <li key={`${index}-${step.from}-${shape(step.lines.join())}`} className={`working-settle ${step.bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}>
             <div className="font-sans text-[12px] text-muted">{step.from}</div>
             {step.lines.map((line, lineIndex) => <div key={lineIndex}><Line text={line} /></div>)}
@@ -112,6 +136,8 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
         <div key={shape(working.resultant)} className="working-settle text-ink">{working.resultant}</div>
       </div>}
       <p key={working.note} className="working-settle mt-3 font-sans text-[13px] leading-snug text-muted">{working.note}</p>
+      <div aria-hidden="true" className={`pointer-events-none sticky bottom-0 z-10 -mx-4 -mt-6 h-6 bg-gradient-to-b from-transparent to-panel ${moreBelow ? "" : "invisible"}`} />
+      {!!solution?.derived && solution.steps.length > 0 && !stepsVisible && <div className="sticky bottom-0 z-20 -mx-4 mt-1 flex h-11 justify-end px-4"><button type="button" aria-label="Steps" title="Steps" onClick={() => stepsRef.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })} className="relative h-8 min-w-8 rounded-[8px] border border-hairline bg-panel px-2 text-muted shadow-sm before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"><CaretDown size={14} className="inline" /> {solution.steps.length}</button></div>}
     </div>
   </section>;
 }
