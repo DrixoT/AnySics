@@ -1,5 +1,6 @@
 import { GUTTER } from "../canvas/Feedback";
-import type { FlagArrow, FlagBody, Point } from "./flagLayout";
+import { rectDistance as boxDistance } from "../analyze/labels";
+import { segmentDistance, type FlagArrow, type FlagBody, type Point } from "./flagLayout";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 /** A drawn line the gizmo keeps off, in screen px: a stretch of rope, or a surface (`solid`: the ground under it is off too). */
@@ -16,12 +17,6 @@ export const GIZMO_RADIUS = 36;
  */
 const CORNERS = [[-1, 1], [1, 1], [-1, -1], [1, -1], [0, -1.4], [-1.4, 0], [1.4, 0], [0, 1.4]] as const;
 
-function segmentDistance(point: Point, from: Point, to: Point) {
-  const dx = to.x - from.x, dy = to.y - from.y;
-  const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(point.x - from.x - t * dx, point.y - from.y - t * dy);
-}
-
 function bodyDistance(point: Point, body: FlagBody) {
   const rotation = body.rotationDeg * Math.PI / 180, dx = point.x - body.x, dy = point.y - body.y;
   const x = Math.abs(dx * Math.cos(rotation) + dy * Math.sin(rotation)), y = Math.abs(-dx * Math.sin(rotation) + dy * Math.cos(rotation));
@@ -35,9 +30,7 @@ function underneath(point: Point, line: Line) {
   return point.y > left.y + (right.y - left.y) * (point.x - left.x) / (right.x - left.x);
 }
 
-function rectDistance(point: Point, rect: Rect) {
-  return Math.hypot(Math.max(0, rect.x - point.x, point.x - rect.x - rect.width), Math.max(0, rect.y - point.y, point.y - rect.y - rect.height));
-}
+const rectDistance = (point: Point, rect: Rect) => boxDistance({ ...point, width: 0, height: 0 }, rect);
 
 /**
  * Where each body's axes gizmo sits, in screen px: beside its block at a corner or a side, the first one that stays

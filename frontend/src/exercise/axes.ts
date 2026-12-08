@@ -1,4 +1,4 @@
-import { fmt, terms } from "../analyze/freeBody";
+import { acute, fmt, norm, rad, terms } from "../analyze/freeBody";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { forceSymbol } from "../canvas/forces";
 import { bodyNoun, supportSurface } from "../scene/geometry";
@@ -48,10 +48,7 @@ export type Working = {
   resultant: string; real: { x: number; y: number; size: number }; matches: boolean; aligned: boolean; note: string;
 };
 
-const norm = (deg: number) => ((deg % 360) + 360) % 360;
-const rad = (deg: number) => deg * Math.PI / 180;
-/** The acute angle between a direction's line and the axis line, in whole degrees. */
-export const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
+export { acute };
 
 /** The slope a body rests on, in degrees, or null when it is level, turns on a pivot or has no surface. */
 export function slopeOf(scene: Scene, body: Body) {

@@ -21,6 +21,8 @@ const scene = (key: string) => presets[Number(key) - 1];
 const level = (key: string) => Object.fromEntries(scene(key).bodies.map(({ id }) => [id, 0]));
 const slope = (key: string) => Object.fromEntries(scene(key).bodies.map((body) => [body.id, axisChoices(scene(key), body).at(-1)!.deg]));
 const free = (key: string) => Object.fromEntries(scene(key).bodies.map(({ id }) => [id, 17]));
+const diagonal = (key: string) => Object.fromEntries(scene(key).bodies.map(({ id }) => [id, 45]));
+const number = (text: string) => Number(text.replace("−", "-"));
 const lineCount = (solution: Solution) => solution.steps.reduce((total, { lines }) => total + lines.length, 0);
 
 /** Every value a step gives (`N = … = 16.97 N`) is one of the solver's own numbers for that kind of unknown. */
@@ -32,6 +34,10 @@ function expectSolverNumbers(solution: Solution, reference: Analysis) {
     a: [fmt(reference.acceleration), ...reference.motion.flatMap(({ acceleration }) => acceleration == null ? [] : [fmt(acceleration)])],
   };
   let checked = 0;
+  // Every division written in numbers computes as written.
+  for (const line of solution.steps.flatMap(({ lines }) => lines)) for (const [, over, under, result] of line.matchAll(/(−?\d+\.\d+) \/ (\d+\.\d+) = (−?\d+\.\d\d)/g)) {
+    expect(fmt(number(over) / number(under)), line).toBe(result);
+  }
   for (const { lines } of solution.steps) {
     const match = lines.at(-1)!.match(/^([NfTa])[₀-₉]* = .* = (−?\d+\.\d\d) (N|m\/s²)$/);
     if (!match) continue;
@@ -68,7 +74,7 @@ describe("worked solution", () => {
     expect(solution.steps.at(-1)).toEqual({ from: "static friction", lines: ["f ≤ μs·N: 20.00 ≤ 29.40"], bodyIds: ["b1"] });
   });
 
-  for (const key of ["01", "02", "03", "04", "05", "06"]) for (const [name, axes] of [["level", level], ["slope", slope], ["17°", free]] as const) {
+  for (const key of ["01", "02", "03", "04", "05", "06"]) for (const [name, axes] of [["level", level], ["slope", slope], ["17°", free], ["45°", diagonal]] as const) {
     it(`derives preset ${key} on ${name} axes with the solver's numbers`, () => {
       const solution = solutionOf(scene(key), references[key], axes(key))!;
       expect(solution.derived).toBe(true);

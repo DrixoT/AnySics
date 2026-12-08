@@ -153,7 +153,8 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   );
   const counts = useMemo(() => checkCounts(studentForces, findings), [studentForces, findings]);
   const allCorrect = checkState === "done" && !unsupportedCheck && blockingFindings(findings).length === 0;
-  const showResult = checkState === "done" && !unsupportedCheck && (counts.correct > 0 || counts.wrong > 0 || counts.missing > 0 || counts.optional > 0);
+  const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.missing > 0) + Number(counts.optional > 0);
+  const showResult = checkState === "done" && !unsupportedCheck && visibleCounts > 0;
   const resultRef = useRef<HTMLDivElement>(null);
   const [resultWidth, setResultWidth] = useState(0);
   useLayoutEffect(() => {
@@ -180,7 +181,6 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const playShown = usePlayForces((state) => state.plan !== null || state.waiting);
   const busyLine = playShown || !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
   // Every coach line sits beside the Check button (after the result chip when both show), wrapping before the 16px gutter, so it never covers the scene.
-  const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.missing > 0) + Number(counts.optional > 0);
   const chipWidth = showResult ? (resultWidth || visibleCounts * 40 + 24) : 0;
   const coachLeft = showResult ? size.width / 2 + 40 + chipWidth + 16 : size.width / 2 + 44;
   const coachSpot: React.CSSProperties = { left: coachLeft, bottom: showResult ? 24 : 34, maxWidth: Math.min(416, Math.max(120, size.width - coachLeft - 16)) };

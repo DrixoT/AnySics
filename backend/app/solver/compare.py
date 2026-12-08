@@ -41,7 +41,7 @@ def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Fin
         elif ref.optional:
             findings.append(_finding("optional", student, ref, student.bodyId, student.type))
             continue
-        elif student.magnitude is not None and not ref.optional and (
+        elif student.magnitude is not None and (
             (ref.magnitude == 0 and student.magnitude != 0)
             or (ref.magnitude != 0 and abs(student.magnitude - ref.magnitude) / ref.magnitude > 0.05)
         ):

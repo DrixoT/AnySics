@@ -248,7 +248,10 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
     const value = top.total / Math.abs(k), result = `${fmt(value)} ${unit(unknown)}`;
     if (mine.length === 1 && Math.abs(Math.abs(k) - 1) < 1e-9) return { value, line: `${unknown.sym} = ${top.text}${top.many ? ` = ${top.sum}` : ""} = ${result}` };
     const masses = mine.every((part) => /^m[₀-₉]*$/.test(part.den));
-    return { value, line: `${unknown.sym} = ${top.many ? `(${top.text})` : top.text} / ${bottom.many ? `(${bottom.text})` : bottom.text} = ${fmt(top.total)} / ${fmt(Math.abs(k), masses ? 1 : 2)} = ${result}` };
+    // The division in numbers must compute as written: more digits where two would not, else straight to the result.
+    const division = [2, 3, 4].map((digits) => [fmt(top.total, digits), fmt(Math.abs(k), masses ? 1 : digits)])
+      .find(([over, under]) => fmt(Number(over.replace("−", "-")) / Number(under)) === fmt(value));
+    return { value, line: `${unknown.sym} = ${top.many ? `(${top.text})` : top.text} / ${bottom.many ? `(${bottom.text})` : bottom.text} = ${division ? `${division[0]} / ${division[1]} = ` : ""}${result}` };
   };
   /** An equation in numbers, unknowns on the left: 0.87T − 0.50N − 1.73a = 0.00. */
   const inNumbers = (equation: Equation) => {
@@ -300,6 +303,8 @@ export function solutionOf(scene: Scene, reference: Analysis, axes: Record<strin
         const sign = Math.abs(k1 - k2) < 1e-6 * Math.max(1, Math.abs(k1)) ? -1 : Math.abs(k1 + k2) < 1e-6 * Math.max(1, Math.abs(k1)) ? 1 : 0;
         if (!sign) continue;
         const parts = [...first.parts, ...second.parts.map((part) => ({ ...part, k: part.k * sign }))].filter((part) => part.unknown !== cancel);
+        // Two equations that are one equation (a hanging block's ΣFx and ΣFy on 45° axes) cancel both unknowns at once.
+        if (Math.abs(parts.filter((part) => part.unknown === keep).reduce((total, part) => total + part.k, 0)) < 1e-9) continue;
         combined = { parts, unknown: unknowns.get(keep)!, from: `${named([first])} ${sign > 0 ? "+" : "−"} ${named([second])}, ${unknowns.get(cancel)!.sym} cancels`, bodyIds: [...new Set([...first.bodyIds, ...second.bodyIds])] };
         break;
       }

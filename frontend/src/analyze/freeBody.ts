@@ -64,12 +64,12 @@ export type FreeBody = {
   roll?: FreeBodyRoll;
 };
 
-const rad = (deg: number) => deg * Math.PI / 180;
-const norm = (deg: number) => ((deg % 360) + 360) % 360;
+export const rad = (deg: number) => deg * Math.PI / 180;
+export const norm = (deg: number) => ((deg % 360) + 360) % 360;
 /** A number as it is written in the working: fixed digits, a true minus sign. */
 export const fmt = (value: number, digits = 2) => (Math.abs(value) < 0.005 ? 0 : value).toFixed(digits).replace("-", "−");
 /** The acute angle between a force's line and the axis line, in whole degrees. */
-const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
+export const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
 
 export function terms<T>(forces: T[], pick: (force: T) => { value: number; term: string }) {
   // Positive terms first (T − mg sin θ − f), each group in the answer's order.

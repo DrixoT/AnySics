@@ -115,7 +115,7 @@ export function AxesGizmo({ scene, body, at, centre, deg, linked, hidden }: {
   // The angle is read in the quarter the axes leave open behind them, so it covers neither arrow, their letters nor the block.
   const offset = { x: at.x - centre.x, y: at.y - centre.y }, angleSpot = step(shown + 225, 28);
   return <div aria-hidden={hidden || undefined} className={`axes-gizmo pointer-events-none absolute z-20 ${hidden ? "opacity-0" : "opacity-100"}`} style={{ left: centre.x, top: centre.y }}>
-    <button type="button" tabIndex={hidden ? -1 : 0} aria-label={`Axes of ${name}, x at ${deg}°`} title="Tap to flip the axes, drag to turn them"
+    <button type="button" tabIndex={hidden ? -1 : 0} aria-label={`Axes of ${name}, x at ${deg}°`} aria-description="Enter picks the next axes; left and right arrows turn them, Shift for 1°" aria-keyshortcuts="Enter ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" title="Tap to flip the axes, drag to turn them"
       className={`axes-gizmo-button absolute flex h-16 w-16 touch-none items-center justify-center rounded-full ${tone} ${hidden ? "" : "pointer-events-auto"} ${drag ? "cursor-grabbing" : "cursor-grab"} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[10px] focus-visible:outline-accent`}
       style={{ "--gizmo-x": `${offset.x}px`, "--gizmo-y": `${offset.y}px` } as React.CSSProperties}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown}

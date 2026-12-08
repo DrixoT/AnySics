@@ -81,9 +81,10 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
   const free = ({ x, y }: { x: number; y: number }) => obstacles.every((o) => o.x + o.r <= x || o.x - o.r >= x + width || o.y + o.r <= y || o.y - o.r >= y + height);
   // A clear sightline first; a mark enclosed by lines (inside a wedge) may have none, so then any spot that hides nothing.
   // A sightline only wins beside the mark; farther out, the nearest clear spot wins and a leader ties it back.
-  const point = candidates.find((spot) => inside(spot) && free(spot) && inSight(spot) && boxDist(spot) <= 48)
+  // Distance first: it is the cheap test, and it ends the scan of the far grid early.
+  const point = candidates.find((spot) => boxDist(spot) <= 48 && inside(spot) && free(spot) && inSight(spot))
     ?? candidates.find((spot) => inside(spot) && free(spot))
-    ?? candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
+    ?? candidates.find(({ x, y }) => inside({ x, y })
       && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
   if (!point) return null;
   const dx = Math.max(0, point.x - flag.x, flag.x - point.x - width), dy = Math.max(0, point.y - flag.y, flag.y - point.y - height);

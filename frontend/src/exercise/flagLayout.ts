@@ -26,11 +26,13 @@ export function agentChoicePoints(tip: Point, body: Point, count: number, size: 
   return points.map(({ x, y }) => ({ x: x + dx, y: y + dy }));
 }
 
-function distanceToArrow(point: Point, arrow: FlagArrow) {
-  const dx = arrow.tip.x - arrow.start.x, dy = arrow.tip.y - arrow.start.y;
-  const t = Math.max(0, Math.min(1, ((point.x - arrow.start.x) * dx + (point.y - arrow.start.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(point.x - arrow.start.x - t * dx, point.y - arrow.start.y - t * dy);
+/** Distance from a point to a line segment. */
+export function segmentDistance(point: Point, from: Point, to: Point) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(point.x - from.x - t * dx, point.y - from.y - t * dy);
 }
+const distanceToArrow = (point: Point, arrow: FlagArrow) => segmentDistance(point, arrow.start, arrow.tip);
 
 const CORNER_OUT = 14 / Math.SQRT2;
 
@@ -49,7 +51,7 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
     && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
-    && segments.every(({ from, to }) => distanceToArrow(point, { id: "", start: from, tip: to, angleDeg: 0 }) >= half + 4 && (!tie || !crosses(point, tie, from, to)))
+    && segments.every(({ from, to }) => segmentDistance(point, from, to) >= half + 4 && (!tie || !crosses(point, tie, from, to)))
     // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
     && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {
