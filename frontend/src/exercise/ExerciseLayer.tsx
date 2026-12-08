@@ -277,12 +277,12 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
-    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
+    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.wrong > 0 ? `, ${counts.wrong} wrong` : ""}{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}
     {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} axisDeg={studentAxes[workingBodyId] ?? 0} dock={dock} />}
     <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} allCorrect={allCorrect} runCheck={runCheck} centre={size.width / 2} />
-    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
+    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} quiet={allCorrect} /></div>
     {showResult && <CheckResult ref={resultRef} counts={counts} allCorrect={allCorrect} left={size.width / 2 + 40} />}
   </>;
 }

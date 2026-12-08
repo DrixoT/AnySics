@@ -51,24 +51,23 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
   const [stepsVisible, setStepsVisible] = useState(false), [moreBelow, setMoreBelow] = useState(false);
   const solution = useMemo(() => view === "solution" ? solutionOf(scene, reference, studentAxes) : null, [view, scene, reference, studentAxes]);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [view, bodyId]);
+  // Read live on every scroll, resize and change, so a late layout (turning the axes rewrites the steps) never leaves a stale state.
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
-    const update = () => setMoreBelow(root.scrollHeight - root.scrollTop > root.clientHeight + 2);
+    const update = () => {
+      setMoreBelow(root.scrollHeight - root.scrollTop > root.clientHeight + 2);
+      // The steps count as seen once the first one clears the 56px the Steps button takes at the bottom.
+      const steps = stepsRef.current;
+      setStepsVisible(!steps || steps.getBoundingClientRect().top < root.getBoundingClientRect().bottom - 56);
+    };
     const resize = new ResizeObserver(update), changes = new MutationObserver(update);
     update();
     root.addEventListener("scroll", update, { passive: true });
     resize.observe(root);
     changes.observe(root, { childList: true, characterData: true, subtree: true });
     return () => { root.removeEventListener("scroll", update); resize.disconnect(); changes.disconnect(); };
-  }, [view, bodyId, solution?.steps.length, axisDeg, dock.height]);
-  useEffect(() => {
-    const root = scrollRef.current, steps = stepsRef.current;
-    if (!root || !steps || !solution?.steps.length) { setStepsVisible(false); return; }
-    const observer = new IntersectionObserver(([entry]) => setStepsVisible(entry.isIntersecting), { root });
-    observer.observe(steps.firstElementChild ?? steps);
-    return () => observer.disconnect();
-  }, [view, bodyId, solution?.steps.length]);
+  }, [view, bodyId, solution, axisDeg, dock.height]);
   const turned = useTurn(axisDeg, false);
   if (!working) return null;
   const body = scene.bodies.find(({ id }) => id === bodyId)!, name = `${bodyName(body)} ${working.label}`;
@@ -83,7 +82,7 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
   const choose = (next: View) => { if (next === view) return; setView(next); logEvent("working", { view: next }); };
   return <section aria-label={`Working of ${working.noun} ${working.label}`} style={{ left: dock.x, top: dock.y, maxHeight: dock.height, transformOrigin: dock.x > 100 ? "top right" : "top left" }} className="working-panel absolute z-30 flex w-[320px] flex-col overflow-hidden rounded-[8px] border border-hairline bg-panel pt-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
     <div className="relative z-10 -mt-1.5 -mb-1 flex shrink-0 items-center justify-between gap-2 px-4">
-      <h2 className="font-sans text-[14px] font-semibold">{name} <span className="font-mono font-normal text-muted">{working.mass.toFixed(1)} kg</span></h2>
+      <h2 className="font-sans text-[14px] font-semibold">{name}<span className="ml-1.5 font-mono font-normal text-muted">{working.mass.toFixed(1)} kg</span></h2>
       <div className="-mr-1 flex gap-1.5">
         <div role="group" aria-label="View" className="flex rounded-[8px] border border-hairline p-0.5">
           {VIEWS.map(({ key, label, Icon }) => <button key={key} type="button" aria-pressed={view === key} aria-label={label} title={label} onClick={() => choose(key)} className={`${switchButton(view === key)} w-9`}><Icon size={18} /></button>)}
@@ -110,24 +109,24 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
           {/* No force has a part along this axis and nothing moves along it: one line, ΣF = 0. */}
           {row.terms.endsWith("= 0") && row.rhs === "0" ? <div className="flex items-start gap-1.5 text-ink">
             <span className="flex-1">{row.terms}</span>
-            {row.balanced && <Equals size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-muted" />}
+            {row.balanced && <span title="Both sides agree" className="mt-0.5 shrink-0"><Equals size={14} weight="bold" aria-label="balanced" className="text-muted" /></span>}
           </div> : <>
             <div className="-indent-3 pl-3 text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
             <div className="flex items-start gap-1.5 pl-3 text-muted">
               <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
-              {row.balanced && <Equals size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-muted" />}
+              {row.balanced && <span title="Both sides agree" className="mt-0.5 shrink-0"><Equals size={14} weight="bold" aria-label="balanced" className="text-muted" /></span>}
             </div>
           </>}
         </div>)}
         {solution.derived && solution.steps.length > 0 && <ol ref={stepsRef} aria-label="Solution steps" className="mt-1 flex list-decimal flex-col gap-2 border-t border-hairline pt-3 pl-5 marker:text-muted">
           {solution.steps.map((step, index) => <li key={`${index}-${step.from}-${shape(step.lines.join())}`} className={`working-settle ${step.bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}>
             <div className="font-sans text-[12px] text-muted">{step.from}</div>
-            {step.lines.map((line, lineIndex) => <div key={lineIndex}><Line text={line} /></div>)}
+            {step.lines.map((line, lineIndex) => <div key={lineIndex} className="-indent-3 pl-3"><Line text={line} /></div>)}
           </li>)}
         </ol>}
       </div> : <div className="mt-2 flex flex-col gap-2 font-mono text-[12px] leading-snug tabular-nums">
         {working.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
-          <div className="text-ink"><Line text={`${row.terms} = m·a${row.axis}`} /></div>
+          <div className="-indent-3 pl-3 text-ink"><Line text={`${row.terms} = m·a${row.axis}`} /></div>
           <div className="flex items-start gap-1.5 pl-3 text-muted">
             <span className="flex-1"><Line text={row.sum} /><br /><Line text={row.accel} />{!row.agrees && <><br />real a{row.axis} = {fmt(row.real)} m/s²</>}</span>
             {row.agrees ? <Check size={14} weight="bold" aria-label="matches the real motion" className="mt-0.5 shrink-0 text-accent" /> : <Warning size={14} weight="bold" aria-label="differs from the real motion" className="mt-0.5 shrink-0 text-signal" />}

@@ -179,7 +179,7 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   await expect(chip.locator('[data-count="wrong"]')).toHaveText("1");
   await expect(chip.locator('[data-count="missing"]')).toHaveText("3");
   await expect(chip.locator('[data-count="optional"]')).toHaveText("1");
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 4 forces correct, 3 missing, 1 optional");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 4 forces correct, 1 wrong, 3 missing, 1 optional");
 
   // Chip's four counts match what the canvas shows.
   await expect(page.locator(".exercise-correct")).toHaveCount(2);
@@ -255,11 +255,15 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   await expect(chip.locator('[data-count="optional"]')).toHaveCount(0);
   await expect(chip).toHaveAttribute("data-all-correct", "true");
   await expect(playBtn).toHaveAttribute("data-primary", "true");
-  // Primary look matches the Check button's accent fill (polled across its color transition).
+  // Play takes the accent fill and Check steps back to the Panel fill, so one filled action says what comes next
+  // (polled across the colour transitions).
   await expect.poll(() => page.evaluate(() => {
     const play = document.querySelector<HTMLElement>('button[title*="Play the motion"]');
     const check = document.querySelector<HTMLElement>('button[aria-label="Check"]');
-    return play && check && getComputedStyle(play).backgroundColor === getComputedStyle(check).backgroundColor;
+    const probe = document.createElement("div");
+    probe.style.background = "var(--accent)"; document.body.append(probe);
+    const accent = getComputedStyle(probe).backgroundColor; probe.remove();
+    return !!play && !!check && getComputedStyle(play).backgroundColor === accent && getComputedStyle(check).backgroundColor !== accent;
   })).toBe(true);
 
   // Starting a play returns Play my forces to its quiet look.

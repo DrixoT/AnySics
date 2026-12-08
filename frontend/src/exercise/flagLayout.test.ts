@@ -57,6 +57,23 @@ describe("layoutFlags", () => {
     }
   });
 
+  it("never puts a drawn line between a mark and the arrowhead it judges", () => {
+    const size = { width: 1280, height: 600 }, free = layoutFlags(flags, bodies, arrows, size);
+    // A wall just past each arrow-anchored mark's natural spot, between it and its arrowhead.
+    const segments = free.flatMap((point) => {
+      const tip = arrows.find(({ id }) => id === flags.find(({ key }) => key === point.key)?.studentForceId)?.tip;
+      if (!tip) return [];
+      const mid = { x: (point.x + tip.x) / 2, y: (point.y + tip.y) / 2 }, dx = point.y - tip.y, dy = tip.x - point.x, n = Math.hypot(dx, dy) || 1;
+      return [{ from: { x: mid.x - dx / n * 30, y: mid.y - dy / n * 30 }, to: { x: mid.x + dx / n * 30, y: mid.y + dy / n * 30 } }];
+    });
+    expect(segments.length).toBeGreaterThan(0);
+    const side = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    for (const point of layoutFlags(flags, bodies, arrows, size, [], [], segments)) {
+      const tip = arrows.find(({ id }) => id === flags.find(({ key }) => key === point.key)?.studentForceId)?.tip;
+      if (tip) for (const { from, to } of segments) expect(side(point, tip, from) * side(point, tip, to) < 0 && side(from, to, point) * side(from, to, tip) < 0).toBe(false);
+    }
+  });
+
   it("retains surviving positions after findings are removed or reordered", () => {
     const size = { width: 768, height: 600 }, original = layoutFlags(flags, bodies, arrows, size);
     const remaining = flags.slice(1).reverse();

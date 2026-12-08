@@ -3,7 +3,8 @@ import { Check, CircleDashed, FlagPennant } from "@phosphor-icons/react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import type { CheckCounts } from "./feedback";
 
-/** The one-row verdict beside Check: non-zero counts for correct, wrong, missing, and optional findings. */
+/** The one-row verdict beside Check: non-zero counts for correct, wrong, missing, and optional findings. Hidden from
+ * screen readers because the Exercise layer's "Check result" status line announces the same four counts. */
 export function CheckResult({ counts, allCorrect = false, left, ref }: { counts: CheckCounts; allCorrect?: boolean; left: number; ref?: Ref<HTMLDivElement> }) {
   const correctIcon = allCorrect
     ? <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-accent text-on-accent"><Check size={10} weight="bold" /></span>

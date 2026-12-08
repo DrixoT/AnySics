@@ -143,7 +143,7 @@ button { cursor: pointer; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 .feedback-popover::before { content: ""; position: absolute; left: -5px; top: 18px; width: 8px; height: 8px; background: var(--panel); border-left: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); transform: rotate(45deg); }
 .feedback-pointer-up::before { left: 18px; top: -5px; border: 0; border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); transform: rotate(45deg); }
-.feedback-pointer-down::before { left: calc(50% - 4px); top: auto; bottom: -5px; border: 0; border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); transform: rotate(45deg); }
+.feedback-pointer-down::before { left: var(--caret-x, calc(50% - 4px)); top: auto; bottom: -5px; border: 0; border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); transform: rotate(45deg); }
 .feedback-pointer-right::before { left: auto; right: -5px; border: 0; border-top: 1px solid var(--hairline); border-right: 1px solid var(--hairline); }
 @keyframes force-ring-in { from { opacity: 0; scale: .92; } to { opacity: 1; scale: 1; } }
 .force-ring-button { opacity: 0; animation: force-ring-in 140ms var(--ease-out-expo) forwards; }

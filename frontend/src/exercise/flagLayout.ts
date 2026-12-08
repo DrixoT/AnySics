@@ -33,16 +33,23 @@ function distanceToArrow(point: Point, arrow: FlagArrow) {
 }
 
 const CORNER_OUT = 14 / Math.SQRT2;
+
+/** Whether segments ab and cd cross (touching ends do not count). */
+export function crosses(a: Point, b: Point, c: Point, d: Point) {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
 const CORNERS: readonly [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
 
 /** Screen-space layout: reserve each mark's whole size (a flag's 44px target, a check's 22px disc), including around rotated bodies. */
 export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = [], segments: FlagSegment[] = []): FlagPosition[] {
   const placed: (FlagPosition & { half: number })[] = [];
-  const clear = (point: Point, half: number, ownBodyId?: string) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
+  // `tie`: the arrowhead a mark judges; no drawn line may cut between them, or the mark reads as judging that line.
+  const clear = (point: Point, half: number, ownBodyId?: string, tie?: Point) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
     && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
-    && segments.every(({ from, to }) => distanceToArrow(point, { id: "", start: from, tip: to, angleDeg: 0 }) >= half + 4)
+    && segments.every(({ from, to }) => distanceToArrow(point, { id: "", start: from, tip: to, angleDeg: 0 }) >= half + 4 && (!tie || !crosses(point, tie, from, to)))
     // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
     && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {
@@ -54,7 +61,8 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
   // Keep surviving flags in place before searching for spaces for new ones.
   for (const flag of flags) {
     const old = previous.find(({ key }) => key === flag.key), half = flag.half ?? 22, ownBodyId = flag.studentForceId ? undefined : flag.bodyId;
-    if (old && clear(old, half, ownBodyId)) placed.push({ key: old.key, x: old.x, y: old.y, half });
+    const tie = arrows.find(({ id }) => id === flag.studentForceId)?.tip;
+    if (old && clear(old, half, ownBodyId, tie)) placed.push({ key: old.key, x: old.x, y: old.y, half });
   }
   for (const flag of flags) {
     if (placed.some(({ key }) => key === flag.key)) continue;
@@ -79,11 +87,11 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
       const anchor = arrow && offset ? { x: arrow.tip.x + offset.x, y: arrow.tip.y + offset.y }
         : { x: body.x + Math.sin(rotation) * (body.halfSize + 48), y: body.y - Math.cos(rotation) * (body.halfSize + 48) };
       const origin = { x: Math.max(half, Math.min(size.width - half, anchor.x)), y: Math.max(half, Math.min(size.height - half, anchor.y)) };
-      point = clear(origin, half, ownBodyId) ? origin : undefined;
+      point = clear(origin, half, ownBodyId, arrow?.tip) ? origin : undefined;
       for (let radius = 8; !point && radius <= Math.hypot(size.width, size.height); radius += 8) {
         for (let angle = 0; angle < 360; angle += 15) {
           const candidate = { x: origin.x + Math.sin(angle * Math.PI / 180) * radius, y: origin.y - Math.cos(angle * Math.PI / 180) * radius };
-          if (clear(candidate, half, ownBodyId)) { point = candidate; break; }
+          if (clear(candidate, half, ownBodyId, arrow?.tip)) { point = candidate; break; }
         }
       }
     }
