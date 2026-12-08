@@ -240,10 +240,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   labelled `x` and `y` in Geist Mono 12px, inside a 64px round target
   (Fitts: a large target right where the eye already is, beside the
   block). It sits at the block's lower-left, else the next free corner,
+  else straight above, left, right or below it a little further out
+  (a block on a slope with N, f and mg drawn has no free corner),
   clear of every body, arrow, surface (and the ground under it), rope,
   the undo and redo, the bottom action row and the working panel. Muted
   Ink at rest, Ink once turned, Cobalt while turning (with the angle in
-  mono beside it) and while its working is shown. A tap flips between
+  mono in the quarter the axes leave open behind them) and while its
+  working is shown. A tap flips between
   the two presets, level and along the slope (Hick: two choices); with
   only the level one it nudges a few degrees and back. Dragging either
   arrow turns the axes freely, snapping to the presets with one faint
