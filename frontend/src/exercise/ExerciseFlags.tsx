@@ -76,8 +76,11 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
     const near = { x: Math.max(x, Math.min(x + width, flag.x)), y: Math.max(y, Math.min(y + height, flag.y)) };
     return segments.every(({ from, to }) => !crosses(flag, near, from, to));
   };
-  const point = candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
-    && obstacles.every((o) => o.x + o.r <= x || o.x - o.r >= x + width || o.y + o.r <= y || o.y - o.r >= y + height) && inSight({ x, y }))
+  const inside = ({ x, y }: { x: number; y: number }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16;
+  const free = ({ x, y }: { x: number; y: number }) => obstacles.every((o) => o.x + o.r <= x || o.x - o.r >= x + width || o.y + o.r <= y || o.y - o.r >= y + height);
+  // A clear sightline first; a mark enclosed by lines (inside a wedge) may have none, so then any spot that hides nothing.
+  const point = candidates.find((spot) => inside(spot) && free(spot) && inSight(spot))
+    ?? candidates.find((spot) => inside(spot) && free(spot))
     ?? candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
       && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
   if (!point) return null;
