@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Globe, HandGrabbing, HandPointing } from "@phosphor-icons/react";
 import type { Analysis, Finding, StudentForce } from "../analyze/api";
 import { ForceArrow } from "../canvas/ForceArrow";
-import { forceArrowGeometry, forceColor, forceSymbol } from "../canvas/forces";
+import { forceArrowGeometry, forceColor, forceLabelBox, forceSymbol } from "../canvas/forces";
 import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { MagnitudeScrubber, StudentArrow } from "./StudentArrow";
 import { ForceRing } from "./ForceRing";
@@ -142,7 +142,10 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   }), [scene, transform]);
   const arrows = useMemo(() => studentForces.flatMap((force) => {
     const layout = forceLayout(scene, force, transform);
-    return layout ? [{ id: force.id, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg }] : [];
+    if (!layout) return [];
+    // Where the arrow's symbol is painted, in screen px, so a check mark never sits on it.
+    const symbol = forceSymbol(force.type), box = symbol ? forceLabelBox(layout.start.x, layout.start.y, force.angleDeg, layout.length, symbol) : null, corner = box && transform.worldToScreen(box.x, box.y);
+    return [{ id: force.id, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg, ...(box && corner ? { label: { ...corner, width: box.width * transform.scale, height: box.height * transform.scale } } : {}) }];
   }), [scene, studentForces, transform]);
   const correct = useMemo(
     () => checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings) : noCorrect,

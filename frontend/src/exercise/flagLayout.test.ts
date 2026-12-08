@@ -77,6 +77,20 @@ describe("layoutFlags", () => {
     const check = together.find(({ key }) => key === "correct:b")!;
     expect(Math.hypot(check.x - flagOnly[0].x, check.y - flagOnly[0].y)).toBeGreaterThanOrEqual(44);
   });
+
+  it("sets a 22px check mark closer to its arrowhead than a 44px flag, clear of the arrow and of a flag", () => {
+    const size = { width: 768, height: 600 }, tip = arrows[2].tip, far = (point: { x: number; y: number }) => Math.hypot(point.x - tip.x, point.y - tip.y);
+    const [flag] = layoutFlags([{ key: "B:extra:c", bodyId: "B", studentForceId: "c" }], bodies, arrows, size);
+    const [check] = layoutFlags([{ key: "correct:c", bodyId: "B", studentForceId: "c", half: 11 }], bodies, arrows, size);
+    expect(far(check)).toBeLessThan(far(flag));
+    expect(far(check)).toBeLessThanOrEqual(26);
+    expect(far(check)).toBeGreaterThanOrEqual(17);
+    const label = { x: tip.x, y: tip.y + 10, width: 20, height: 20 }, labelled = arrows.map((arrow) => arrow.id === "c" ? { ...arrow, label } : arrow);
+    const [beside] = layoutFlags([{ key: "correct:c", bodyId: "B", studentForceId: "c", half: 11 }], bodies, labelled, size);
+    expect(Math.hypot(Math.max(0, label.x - beside.x, beside.x - label.x - label.width), Math.max(0, label.y - beside.y, beside.y - label.y - label.height))).toBeGreaterThanOrEqual(13);
+    const both = layoutFlags([{ key: "A:extra:a", bodyId: "A", studentForceId: "a" }, { key: "correct:b", bodyId: "A", studentForceId: "b", half: 11 }], bodies, arrows, size);
+    expect(Math.hypot(both[0].x - both[1].x, both[0].y - both[1].y)).toBeGreaterThanOrEqual(33);
+  });
 });
 
 it("keeps the agent arc's targets separate at canvas edges", () => {

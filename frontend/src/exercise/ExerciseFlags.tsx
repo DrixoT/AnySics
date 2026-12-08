@@ -67,7 +67,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
     geometry.current = { bodies, arrows, obstacles, size };
     setPlaced((previous) => {
       const flagAnchors = flags.map((flag) => ({ key: flag.key, bodyId: flag.findings[0].bodyId, studentForceId: flag.findings[0].studentForceId }));
-      const checkAnchors = correct.map((force) => ({ key: `correct:${force.id}`, bodyId: force.bodyId, studentForceId: force.id }));
+      const checkAnchors = correct.map((force) => ({ key: `correct:${force.id}`, bodyId: force.bodyId, studentForceId: force.id, half: 11 }));
       // Flags come first in layoutFlags so they keep first choice of position over check marks.
       const livingFlags = previous.flags.filter((item) => !item.exiting);
       const allFlagsSurviving = flags.every((flag) => livingFlags.some((old) => old.key === flag.key));

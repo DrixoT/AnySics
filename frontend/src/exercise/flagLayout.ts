@@ -6,8 +6,10 @@ import { rectDistance } from "../analyze/labels";
 
 export type Point = { x: number; y: number };
 export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: number };
-export type FlagArrow = { id: string; start: Point; tip: Point; angleDeg: number };
-export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null };
+/** `label`: the box the arrow's symbol is painted in, in screen px. */
+export type FlagArrow = { id: string; start: Point; tip: Point; angleDeg: number; label?: Point & { width: number; height: number } };
+/** `half`: half the mark's size in px. A flag is a 44px target (22, the default); a check mark is a 22px disc (11) and sits closer to its arrowhead. */
+export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null; half?: number };
 export type FlagPosition = Point & { key: string };
 export type FlagObstacle = Point & { radius: number };
 
@@ -28,42 +30,44 @@ function distanceToArrow(point: Point, arrow: FlagArrow) {
   return Math.hypot(point.x - arrow.start.x - t * dx, point.y - arrow.start.y - t * dy);
 }
 
-/** Screen-space layout: reserve the whole 44px target, including around rotated bodies. */
+/** Screen-space layout: reserve each mark's whole size (a flag's 44px target, a check's 22px disc), including around rotated bodies. */
 export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = []): FlagPosition[] {
-  const placed: FlagPosition[] = [];
-  const clear = (point: Point) => point.x >= 22 && point.y >= 22 && point.x <= size.width - 22 && point.y <= size.height - 22
-    && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= 44)
-    && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + 22)
-    && arrows.every((arrow) => distanceToArrow(point, arrow) >= 28)
+  const placed: (FlagPosition & { half: number })[] = [];
+  const clear = (point: Point, half: number) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
+    && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
+    && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
+    && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
+    // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
+    && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {
       const rotation = body.rotationDeg * Math.PI / 180, dx = point.x - body.x, dy = point.y - body.y;
       const x = Math.abs(dx * Math.cos(rotation) + dy * Math.sin(rotation)), y = Math.abs(-dx * Math.sin(rotation) + dy * Math.cos(rotation));
-      return Math.hypot(Math.max(0, x - body.halfSize), Math.max(0, y - body.halfSize)) >= 24;
+      return Math.hypot(Math.max(0, x - body.halfSize), Math.max(0, y - body.halfSize)) >= half + 2;
     });
   // Keep surviving flags in place before searching for spaces for new ones.
   for (const flag of flags) {
-    const old = previous.find(({ key }) => key === flag.key);
-    if (old && clear(old)) placed.push({ key: old.key, x: old.x, y: old.y });
+    const old = previous.find(({ key }) => key === flag.key), half = flag.half ?? 22;
+    if (old && clear(old, half)) placed.push({ key: old.key, x: old.x, y: old.y, half });
   }
   for (const flag of flags) {
     if (placed.some(({ key }) => key === flag.key)) continue;
     const body = bodies.find(({ id }) => id === flag.bodyId), arrow = arrows.find(({ id }) => id === flag.studentForceId);
     if (!body) continue;
-    const rotation = body.rotationDeg * Math.PI / 180, offset = arrow && flagOffset(arrow.angleDeg);
+    const half = flag.half ?? 22, rotation = body.rotationDeg * Math.PI / 180, offset = arrow && flagOffset(arrow.angleDeg, half * 2 + 2);
     const anchor = arrow && offset ? { x: arrow.tip.x + offset.x, y: arrow.tip.y + offset.y }
       : { x: body.x + Math.sin(rotation) * (body.halfSize + 48), y: body.y - Math.cos(rotation) * (body.halfSize + 48) };
-    const origin = { x: Math.max(22, Math.min(size.width - 22, anchor.x)), y: Math.max(22, Math.min(size.height - 22, anchor.y)) };
-    let point: Point | undefined = clear(origin) ? origin : undefined;
+    const origin = { x: Math.max(half, Math.min(size.width - half, anchor.x)), y: Math.max(half, Math.min(size.height - half, anchor.y)) };
+    let point: Point | undefined = clear(origin, half) ? origin : undefined;
     for (let radius = 8; !point && radius <= Math.hypot(size.width, size.height); radius += 8) {
       for (let angle = 0; angle < 360; angle += 15) {
         const candidate = { x: origin.x + Math.sin(angle * Math.PI / 180) * radius, y: origin.y - Math.cos(angle * Math.PI / 180) * radius };
-        if (clear(candidate)) { point = candidate; break; }
+        if (clear(candidate, half)) { point = candidate; break; }
       }
     }
     // shortcut: an occupied canvas omits unsafe targets, add overflow UI if dense scenes become supported.
-    if (point) placed.push({ key: flag.key, ...point });
+    if (point) placed.push({ key: flag.key, ...point, half });
   }
-  return placed;
+  return placed.map(({ key, x, y }) => ({ key, x, y }));
 }
 
 /**
