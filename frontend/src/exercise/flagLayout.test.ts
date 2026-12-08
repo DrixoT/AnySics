@@ -31,10 +31,12 @@ describe("layoutFlags", () => {
       expect(point.y).toBeGreaterThanOrEqual(22);
       expect(point.y).toBeLessThanOrEqual(578);
       for (const other of points.filter((other) => other.key !== point.key)) expect(Math.hypot(point.x - other.x, point.y - other.y)).toBeGreaterThanOrEqual(40);
+      const anchor = flags.find(({ key }) => key === point.key)!;
       for (const body of bodies) {
         const angle = body.rotationDeg * Math.PI / 180, dx = point.x - body.x, dy = point.y - body.y;
         const x = dx * Math.cos(angle) + dy * Math.sin(angle), y = -dx * Math.sin(angle) + dy * Math.cos(angle);
-        expect(Math.hypot(Math.max(0, Math.abs(x) - body.halfSize), Math.max(0, Math.abs(y) - body.halfSize))).toBeGreaterThanOrEqual(22);
+        const minGap = !anchor.studentForceId && anchor.bodyId === body.id ? 12 : 22;
+        expect(Math.hypot(Math.max(0, Math.abs(x) - body.halfSize), Math.max(0, Math.abs(y) - body.halfSize))).toBeGreaterThanOrEqual(minGap);
       }
       for (const arrow of arrows) {
         expect(Math.hypot(point.x - arrow.tip.x, point.y - arrow.tip.y)).toBeGreaterThanOrEqual(28);
@@ -58,7 +60,44 @@ describe("layoutFlags", () => {
     expect(points).toHaveLength(1);
     expect(points[0].x).toBeGreaterThanOrEqual(22);
     expect(points[0].y).toBeGreaterThanOrEqual(22);
-    expect(Math.hypot(Math.max(0, Math.abs(points[0].x - 24) - 28), Math.max(0, Math.abs(points[0].y - 24) - 28))).toBeGreaterThanOrEqual(22);
+    expect(Math.hypot(Math.max(0, Math.abs(points[0].x - 24) - 28), Math.max(0, Math.abs(points[0].y - 24) - 28))).toBeGreaterThanOrEqual(12);
+  });
+
+  it("anchors a missing-forces flag 14px outside the corner farthest from its block's arrows", () => {
+    const slopeBlock: FlagBody = { id: "A", x: 360, y: 280, halfSize: 34, rotationDeg: -30 };
+    const slopeArrows: FlagArrow[] = [
+      // Normal (120°), friction (30°), gravity (270°), and applied (0°) on block A.
+      { id: "n", bodyId: "A", start: { x: 343, y: 251 }, tip: { x: 303, y: 181 }, angleDeg: 120 },
+      { id: "f", bodyId: "A", start: { x: 389, y: 263 }, tip: { x: 459, y: 223 }, angleDeg: 30 },
+      { id: "mg", bodyId: "A", start: { x: 360, y: 319 }, tip: { x: 360, y: 399 }, angleDeg: 270 },
+      { id: "F", bodyId: "A", start: { x: 399, y: 280 }, tip: { x: 479, y: 280 }, angleDeg: 0 },
+      // An arrow on another block should not affect which corner block A picks.
+      { id: "other", bodyId: "B", start: { x: 260, y: 260 }, tip: { x: 200, y: 260 }, angleDeg: 180 },
+    ];
+    const [point] = layoutFlags([{ key: "A:missing", bodyId: "A", studentForceId: null }], [slopeBlock], slopeArrows, { width: 1280, height: 720 });
+    const rad = slopeBlock.rotationDeg * Math.PI / 180, dx = point.x - slopeBlock.x, dy = point.y - slopeBlock.y;
+    const lx = dx * Math.cos(rad) + dy * Math.sin(rad), ly = -dx * Math.sin(rad) + dy * Math.cos(rad);
+    // Sits at the block's upper-left corner, 14px radially outward from the corner and well clear of N's arrowhead.
+    expect(Math.hypot(Math.max(0, Math.abs(lx) - slopeBlock.halfSize), Math.max(0, Math.abs(ly) - slopeBlock.halfSize))).toBeCloseTo(14, 1);
+    expect(lx).toBeLessThan(0);
+    expect(ly).toBeLessThan(0);
+    expect(Math.hypot(point.x - slopeArrows[0].tip.x, point.y - slopeArrows[0].tip.y)).toBeGreaterThanOrEqual(40);
+  });
+
+  it("keeps a corner-anchored missing-forces flag at the usual distance from other blocks and falls back when corners are blocked", () => {
+    const a: FlagBody = { id: "A", x: 300, y: 300, halfSize: 30, rotationDeg: 0 };
+    const b: FlagBody = { id: "B", x: 372, y: 260, halfSize: 30, rotationDeg: 0 };
+    const [point] = layoutFlags([{ key: "A:missing", bodyId: "A", studentForceId: null }], [a, b], [], { width: 768, height: 600 });
+    // Top-right corner of A would intrude on B, so another clear corner is picked while keeping >= 24px from B.
+    expect(Math.hypot(Math.max(0, Math.abs(point.x - b.x) - b.halfSize), Math.max(0, Math.abs(point.y - b.y) - b.halfSize))).toBeGreaterThanOrEqual(24);
+    expect(Math.hypot(Math.max(0, Math.abs(point.x - a.x) - a.halfSize), Math.max(0, Math.abs(point.y - a.y) - a.halfSize))).toBeCloseTo(14, 1);
+
+    // Block all four corners with gizmo obstacles: falls back to the spiral search.
+    const reach = a.halfSize + 14 / Math.SQRT2;
+    const obstacles = [[1, -1], [-1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({ x: a.x + sx * reach, y: a.y + sy * reach, radius: 32 }));
+    const [fallback] = layoutFlags([{ key: "A:missing", bodyId: "A", studentForceId: null }], [a], [], { width: 768, height: 600 }, [], obstacles);
+    expect(fallback).toBeDefined();
+    for (const obstacle of obstacles) expect(Math.hypot(fallback.x - obstacle.x, fallback.y - obstacle.y)).toBeGreaterThanOrEqual(54);
   });
 
   it("keeps flag targets outside round gizmo obstacles", () => {

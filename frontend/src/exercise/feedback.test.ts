@@ -63,26 +63,28 @@ describe("checkCounts", () => {
   const normal: StudentForce = { id: "n", bodyId: "A", type: "normal", angleDeg: 45, exertedBy: "surface" };
   const push: StudentForce = { id: "p", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
 
-  it("counts correct forces, blocking findings (wrong and missing), and optional findings separately", () => {
+  it("counts correct, wrong drawn, missing, and optional findings separately", () => {
     const findings: Finding[] = [
       { ...missing("normal"), kind: "misdirected", studentForceId: "n" },
       missing("friction"),
+      missing("tension", "B"),
+      missing("gravity", "B"),
       { ...missing("applied"), kind: "optional", studentForceId: "p" },
     ];
-    expect(checkCounts([gravity, normal, push], findings)).toEqual({ correct: 1, wrong: 2, optional: 1 });
+    expect(checkCounts([gravity, normal, push], findings)).toEqual({ correct: 1, wrong: 1, missing: 3, optional: 1 });
   });
 
-  it("returns only correct when nothing is wrong or optional", () => {
-    expect(checkCounts([gravity, normal], [])).toEqual({ correct: 2, wrong: 0, optional: 0 });
+  it("returns only correct when nothing is wrong, missing, or optional", () => {
+    expect(checkCounts([gravity, normal], [])).toEqual({ correct: 2, wrong: 0, missing: 0, optional: 0 });
   });
 
-  it("counts optional findings alongside all-correct required forces with zero wrong", () => {
+  it("counts optional findings alongside all-correct required forces with zero wrong and missing", () => {
     const optional: Finding = { ...missing("applied"), kind: "optional", studentForceId: "p" };
-    expect(checkCounts([gravity, push], [optional])).toEqual({ correct: 1, wrong: 0, optional: 1 });
+    expect(checkCounts([gravity, push], [optional])).toEqual({ correct: 1, wrong: 0, missing: 0, optional: 1 });
   });
 
   it("returns zeros when nothing was drawn or found", () => {
-    expect(checkCounts([], [])).toEqual({ correct: 0, wrong: 0, optional: 0 });
+    expect(checkCounts([], [])).toEqual({ correct: 0, wrong: 0, missing: 0, optional: 0 });
   });
 });
 

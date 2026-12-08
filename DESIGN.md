@@ -151,26 +151,41 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and wind glyphs have no symbol.
 - **Flag:** after a Check, every drawn arrow carries one verdict mark at its
   arrowhead, laid out together in one slot family (flags taking first choice
-  of position). A 22px Cobalt disc with a Panel check marks a correct drawn
-  arrow (non-interactive). A filled Signal pennant with a chevron feed-forward
-  marks a drawn arrow that is wrong (extra, misdirected, wrong agent, wrong
-  size), stepping question, explanation, overlay. A Muted Ink dashed circle
-  with a chevron feed-forward marks an optional force (question, explanation).
-  An outlined Signal pennant at the body marks missing forces, one per body
-  with a `+n` count; its flow is the question once, one explanation per
-  missing force, then the overlay. A step-dot row sits under the feedback
-  line. Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
+  of position). A 22px Cobalt disc with a Panel check sits 24px off the tip
+  of a correct drawn arrow (non-interactive, no leader). A filled Signal
+  pennant with a chevron feed-forward marks a drawn arrow that is wrong
+  (extra, misdirected, wrong agent, wrong size), stepping question,
+  explanation, overlay. A Muted Ink dashed circle with a chevron
+  feed-forward marks an optional force (question, explanation). Each wrong
+  pennant and optional circle tied to a drawn arrow connects to its
+  arrowhead tip with a 1px leader in the mark's colour at 60% opacity,
+  stopping 14px short of the mark's centre; the leader sits under the marks,
+  enters, leaves, mutes and hides during overlays with its mark. An outlined
+  Signal pennant anchored like a badge at a corner of its body marks missing
+  forces, one per body, always showing `+1`, `+2`, …; it starts at the four
+  corners pushed 14px outward in the body's rotation, taking the clear
+  corner farthest from that body's drawn arrows (hugging its own block
+  without entering the mass label while keeping clear of other blocks) and
+  falling back to the spiral search; its flow is the question once, one
+  explanation per missing force, then the overlay. The hint bubble tries the
+  four spots beside its mark first, then falls back to the nearest clear
+  spot around it (including left and right of the mark's column), with its
+  pointer on the mark's side. A step-dot row sits under the feedback line.
+  Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
-  never overlap each other, a body, an arrowhead or an axes gizmo, and the
-  line never covers the arrow or body it talks about.
+  never overlap each other, another body, an arrowhead or an axes gizmo, and
+  the line never covers the arrow or body it talks about.
 - **Result row:** right of the Check button (12px apart), a 44px Panel chip
   (8px radius, hairline border) appears once a supported check completes. It
-  shows non-zero counts in Geist Mono tabular figures beside 16px glyphs: a
-  Cobalt check for correct forces, a Signal pennant for wrong or missing
-  findings, and a Muted Ink dashed circle for optional findings, each with a
-  one-word tooltip (`Correct`, `Wrong`, `Optional`). It enters with the same
-  180ms expo-out scale-in; when both show, the coach line starts after the
-  chip.
+  shows non-zero counts in Geist Mono tabular figures beside 16px glyphs, in
+  order: a Cobalt check for correct drawn forces, a filled Signal pennant
+  for wrong drawn forces, an outlined Signal pennant for missing forces (the
+  same total as the `+n` badges), and a Muted Ink dashed circle for optional
+  findings, each with a one-word tooltip (`Correct`, `Wrong`, `Missing`,
+  `Optional`). When a supported check finishes with nothing blocking, the
+  chip's border turns Cobalt and its correct glyph becomes the same 16px
+  filled Cobalt disc with a Panel check. It enters with the same 180ms
+  expo-out scale-in; when both show, the coach line starts after the chip.
 - **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
   and its name, bottom-centre with 24px clearance. It opens, in the same
   place, a Panel card (8px radius, at most 640px wide): a three-line text
@@ -225,7 +240,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
   description (edits included) and goes on undo, on a preset or another
   description, or from its close glyph.
 - **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
-  glyph and its name, left of Check. It checks first if needed, then plays
+  glyph and its name, left of Check. When a supported check passes with
+  nothing blocking, it becomes the primary action (Cobalt fill, on-accent
+  text and glyph) with a single Cobalt pulse (colour change only under
+  reduced motion), returning to its quiet Panel look as soon as a force is
+  edited or a play is shown. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
   one, else the real force's of that kind, else the block's weight) beside
   the real motion: each block's copy moves by s = ½at² under the student's

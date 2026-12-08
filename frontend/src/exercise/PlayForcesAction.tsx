@@ -13,8 +13,8 @@ import { planPlay, usePlayForces } from "./playForces";
  * the real motion; pressed before a check, it checks first and plays once the solver's answer is back. After the play
  * one line says how the two motions compare, and a small key tells the two blocks apart.
  */
-export function PlayForcesAction({ scene, reference, checkState, unsupported, runCheck, centre }: {
-  scene: Scene; reference: Analysis | null; checkState: "idle" | "checking" | "done" | "error"; unsupported: boolean; runCheck: () => void; centre: number;
+export function PlayForcesAction({ scene, reference, checkState, unsupported, allCorrect = false, runCheck, centre }: {
+  scene: Scene; reference: Analysis | null; checkState: "idle" | "checking" | "done" | "error"; unsupported: boolean; allCorrect?: boolean; runCheck: () => void; centre: number;
 }) {
   const plan = usePlayForces((state) => state.plan), playing = usePlayForces((state) => state.playing), waiting = usePlayForces((state) => state.waiting);
   const hasForces = useSceneStore((state) => state.studentForces.length > 0);
@@ -43,6 +43,7 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, ru
 
   if (!hasForces) return null;
   const busy = playing || waiting || checkState === "checking";
+  const primary = allCorrect && !plan && !waiting;
   const onClick = () => {
     if (busy) return;
     if (ready && reference) play(reference);
@@ -57,8 +58,9 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, ru
         </div>
         <button type="button" aria-label="Close the play" title="Close the play" onClick={() => usePlayForces.getState().clear()} className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-muted hover:bg-ink/5 hover:text-ink"><X size={14} /></button>
       </div>}
-      <button type="button" onClick={onClick} aria-disabled={busy} aria-busy={busy} title="Play the motion your forces would give, beside the real one" className="flex h-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-sans text-[14px] text-ink shadow-sm transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:opacity-60">
-        <Play size={18} weight="fill" className="text-accent" />Play my forces
+      <button type="button" onClick={onClick} aria-disabled={busy} aria-busy={busy} data-primary={primary ? "true" : undefined} title="Play the motion your forces would give, beside the real one" className={`relative flex h-11 items-center gap-2 rounded-[8px] border px-3 font-sans text-[14px] shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:opacity-60 ${primary ? "border-accent bg-accent text-on-accent" : "border-hairline bg-panel text-ink hover:border-accent"}`}>
+        {primary && <span aria-hidden="true" className="force-pulse pointer-events-none absolute inset-0 rounded-[8px] border-2 border-accent" />}
+        <Play size={18} weight="fill" className={primary ? "text-on-accent" : "text-accent"} />Play my forces
       </button>
     </div>
     {plan && !playing && <div role="status" aria-label="Play result"><ActionFeedback issue={{ code: "play", message: plan.verdict }} /></div>}

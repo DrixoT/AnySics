@@ -18,7 +18,7 @@ test("marks an optional applied force and keeps its flag clear of axes", async (
   const optional = page.getByRole("button", { name: "Optional: Applied force" });
   await expect(optional).toBeVisible();
   await expect(page.getByRole("button", { name: "Flag: Applied force" })).toHaveCount(0);
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("0 of 1 forces correct, 1 optional");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("0 of 1 forces correct, 3 missing, 1 optional");
 
   const centres = await page.evaluate(() => {
     const flags = [...document.querySelectorAll<HTMLButtonElement>(".exercise-flag")].map((button) => {
@@ -70,12 +70,13 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
   await addForce("Applied force", "Hand", "ArrowRight", 3);
   await page.getByRole("button", { name: "Check" }).click();
 
-  // Result chip shows 1 correct, 2 wrong/missing (misdirected Normal + missing Friction), 1 optional.
+  // Result chip shows 1 correct, 1 wrong (misdirected Normal), 1 missing (Friction), 1 optional.
   const chip = page.locator("[data-check-result]");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("aria-hidden", "true");
   await expect(chip.locator('[data-count="correct"]')).toHaveText("1");
-  await expect(chip.locator('[data-count="wrong"]')).toHaveText("2");
+  await expect(chip.locator('[data-count="wrong"]')).toHaveText("1");
+  await expect(chip.locator('[data-count="missing"]')).toHaveText("1");
   await expect(chip.locator('[data-count="optional"]')).toHaveText("1");
 
   // Wait for staggered marks to finish scaling in, then verify counts and non-overlap geometry.
@@ -135,7 +136,133 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
 
   await expect(chip.locator('[data-count="correct"]')).toHaveText("3");
   await expect(chip.locator('[data-count="wrong"]')).toHaveCount(0);
+  await expect(chip.locator('[data-count="missing"]')).toHaveCount(0);
   await expect(chip.locator('[data-count="optional"]')).toHaveCount(0);
+  await expect(chip).toHaveAttribute("data-all-correct", "true");
   await expect(page.locator(".exercise-correct")).toHaveCount(3);
   await expect(page.locator(".exercise-flag")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Play my forces" })).toHaveAttribute("data-primary", "true");
+});
+
+test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and all-correct promotes Play", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 3", exact: true }).click();
+  await page.getByRole("radio", { name: "Exercise" }).click();
+
+  const addForce = async (blockLabel: string, forceName: string, agentName: string, key?: "ArrowLeft" | "ArrowRight", steps = 0) => {
+    const block = page.getByRole("button", { name: `Block ${blockLabel}`, exact: true });
+    await block.focus();
+    await block.press("Enter");
+    await page.getByRole("button", { name: forceName, exact: true }).click();
+    await page.locator(`[data-agent-choice][aria-label="${agentName}"]`).click();
+    if (key && steps > 0) {
+      await page.getByRole("button", { name: new RegExp(`^${forceName}, `) }).last().focus();
+      for (let i = 0; i < steps; i++) await page.keyboard.press(key);
+    }
+  };
+
+  // Mixed check on Preset 3: on slope block A, Weight (270°) and Normal (120°) are correct, Friction (30°) is wrong,
+  // Applied (0°) is optional, and Tension is missing (+1); on hanging block B, Weight and Tension are missing (+2).
+  await addForce("A", "Weight", "Earth", "ArrowRight", 27);
+  await addForce("A", "Normal force", "Surface", "ArrowLeft", 15);
+  await addForce("A", "Friction", "Surface", "ArrowRight", 3);
+  await addForce("A", "Applied force", "Hand", "ArrowRight", 9);
+  await page.getByRole("button", { name: "Check" }).click();
+
+  const chip = page.locator("[data-check-result]");
+  await expect(chip).toBeVisible();
+  await expect(chip.locator('[data-count="correct"]')).toHaveText("2");
+  await expect(chip.locator('[data-count="wrong"]')).toHaveText("1");
+  await expect(chip.locator('[data-count="missing"]')).toHaveText("3");
+  await expect(chip.locator('[data-count="optional"]')).toHaveText("1");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 4 forces correct, 3 missing, 1 optional");
+
+  // Chip's four counts match what the canvas shows.
+  await expect(page.locator(".exercise-correct")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Flag: / })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Optional: / })).toHaveCount(1);
+  const slopeMissing = page.getByRole("button", { name: "1 force missing on this block" });
+  const hangingMissing = page.getByRole("button", { name: "2 forces missing on this block" });
+  await expect(slopeMissing).toBeVisible();
+  await expect(hangingMissing).toBeVisible();
+  await expect(slopeMissing).toHaveText("+1");
+  await expect(hangingMissing).toHaveText("+2");
+
+  // Wrong flag (and optional flag) have 1px leaders from arrowhead tip to mark.
+  await expect(page.locator("[data-flag-leader]")).toHaveCount(2);
+
+  // Missing pennant of the slope block sits at least 40px from the normal force's arrowhead.
+  const missingDistance = await page.evaluate(() => {
+    type KonvaNode = { text?: () => string; closed?: () => boolean; points?: () => number[]; getParent?: () => { find: (s: string) => KonvaNode[] }; getAbsoluteTransform: () => { point: (p: { x: number; y: number }) => { x: number; y: number } } };
+    const stage = (window as unknown as { Konva: { stages: { find: (s: string) => KonvaNode[]; container: () => HTMLElement }[] } }).Konva.stages[0];
+    const rect = stage.container().getBoundingClientRect();
+    const label = stage.find("Text").find((node) => node.text?.() === "N");
+    const head = label?.getParent?.().find("Line").find((line) => line.closed?.());
+    const pts = head?.points?.();
+    if (!head || !pts) return null;
+    const tip = head.getAbsoluteTransform().point({ x: pts[0], y: pts[1] });
+    const tipPage = { x: rect.left + tip.x, y: rect.top + tip.y };
+    const btn = document.querySelector<HTMLElement>('button[aria-label="1 force missing on this block"]');
+    if (!btn) return null;
+    const r = btn.getBoundingClientRect();
+    return Math.hypot(r.left + r.width / 2 - tipPage.x, r.top + r.height / 2 - tipPage.y);
+  });
+  expect(missingDistance).not.toBeNull();
+  expect(missingDistance!).toBeGreaterThanOrEqual(40);
+
+  // Tooltip for Missing count.
+  await chip.locator('[data-count="missing"]').hover();
+  await expect(page.locator('[data-slot="tooltip-content"]').first()).toHaveText("Missing");
+
+  // At 768 wide, opening the optional hint bubble places it within 120px of its mark.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.waitForTimeout(400);
+  const optional = page.getByRole("button", { name: "Optional: Applied force" });
+  await optional.click();
+  const bubble = page.locator("[data-feedback]");
+  await expect(bubble).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const flag = document.querySelector<HTMLElement>('button[aria-label="Optional: Applied force"]')?.getBoundingClientRect();
+    const pop = document.querySelector<HTMLElement>("[data-feedback]")?.getBoundingClientRect();
+    if (!flag || !pop) return Infinity;
+    const fx = flag.left + flag.width / 2, fy = flag.top + flag.height / 2;
+    return Math.hypot(Math.max(0, pop.left - fx, fx - pop.right), Math.max(0, pop.top - fy, fy - pop.bottom));
+  })).toBeLessThanOrEqual(120);
+
+  // Play my forces is quiet while findings block.
+  const playBtn = page.getByRole("button", { name: "Play my forces" });
+  await expect(playBtn).not.toHaveAttribute("data-primary", "true");
+
+  // Fix every force for an all-correct check: Friction to 210° (36 × ArrowLeft from 30°), remove Applied, add Tension on A (30°) and Weight (270°) + Tension (90°) on B.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: /^Friction, / }).focus();
+  for (let i = 0; i < 36; i++) await page.keyboard.press("ArrowLeft");
+  await page.getByRole("button", { name: /^Applied force, / }).focus();
+  await page.keyboard.press("Backspace");
+  await addForce("A", "Tension", "Rope", "ArrowRight", 3);
+  await addForce("B", "Weight", "Earth", "ArrowRight", 27);
+  await addForce("B", "Tension", "Rope", "ArrowLeft", 9);
+  await page.getByRole("button", { name: "Check" }).click();
+
+  await expect(chip.locator('[data-count="correct"]')).toHaveText("6");
+  await expect(chip.locator('[data-count="wrong"]')).toHaveCount(0);
+  await expect(chip.locator('[data-count="missing"]')).toHaveCount(0);
+  await expect(chip.locator('[data-count="optional"]')).toHaveCount(0);
+  await expect(chip).toHaveAttribute("data-all-correct", "true");
+  await expect(playBtn).toHaveAttribute("data-primary", "true");
+  // Primary look matches the Check button's accent fill (polled across its color transition).
+  await expect.poll(() => page.evaluate(() => {
+    const play = document.querySelector<HTMLElement>('button[title*="Play the motion"]');
+    const check = document.querySelector<HTMLElement>('button[aria-label="Check"]');
+    return play && check && getComputedStyle(play).backgroundColor === getComputedStyle(check).backgroundColor;
+  })).toBe(true);
+
+  // Starting a play returns Play my forces to its quiet look.
+  await playBtn.click();
+  await expect(playBtn).not.toHaveAttribute("data-primary", "true");
 });
