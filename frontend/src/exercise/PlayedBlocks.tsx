@@ -21,7 +21,10 @@ export function PlayedBlocks({ scene, tokens, scale }: { scene: Scene; tokens: T
       if (!body) return null;
       const pose = bodyPose(scene, body);
       const at = (accel: Vec, time: number) => { const { dx, dy } = playedShift(accel, time); return { x: pose.x + dx, y: pose.y + dy }; };
-      const trail = (accel: Vec) => Array.from({ length: TRAIL_STEPS }, (_, index) => (index + 1) * plan.seconds / TRAIL_STEPS).filter((time) => time <= t + 1e-9).map((time) => at(accel, time));
+      // Dots inside the block's own square would run through its mass label; the trail starts where the block ends.
+      const rad = pose.rotationDeg * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+      const clear = ({ x, y }: { x: number; y: number }) => Math.max(Math.abs((x - pose.x) * cos + (y - pose.y) * sin), Math.abs((y - pose.y) * cos - (x - pose.x) * sin)) > half + 4 / scale;
+      const trail = (accel: Vec) => Array.from({ length: TRAIL_STEPS }, (_, index) => (index + 1) * plan.seconds / TRAIL_STEPS).filter((time) => time <= t + 1e-9).map((time) => at(accel, time)).filter(clear);
       const realNow = at(real, t), mineNow = at(mine, t);
       const force = Math.hypot(net.x, net.y), arrow = 52 / scale;
       return <Group key={bodyId}>

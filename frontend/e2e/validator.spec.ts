@@ -38,10 +38,14 @@ test("marks an optional applied force and keeps its flag clear of axes", async (
 
   await optional.click();
   await expect(page.locator("[data-feedback]")).toContainText("Does anything push this block here?");
-  await expect(page.locator('[data-feedback] [role="img"]')).toHaveAccessibleName("Step 1 of 2");
+  await expect(page.locator('[data-feedback] [role="group"]')).toHaveAccessibleName("Step 1 of 2");
   await optional.click();
   await expect(page.locator("[data-feedback]")).toContainText("Nothing pushes this block in this scene, so this push (F) is optional.");
-  await expect(page.locator('[data-feedback] [role="img"]')).toHaveAccessibleName("Step 2 of 2");
+  await expect(page.locator('[data-feedback] [role="group"]')).toHaveAccessibleName("Step 2 of 2");
+  // The step dots move between the steps directly.
+  await page.locator("[data-feedback]").getByRole("button", { name: "Step 1" }).click();
+  await expect(page.locator("[data-feedback]")).toContainText("Does anything push this block here?");
+  await expect(page.locator('[data-feedback] [role="group"]')).toHaveAccessibleName("Step 1 of 2");
 });
 
 test("shows one mark per arrow head, counts in the result chip, and keeps every mark clear", async ({ page }) => {

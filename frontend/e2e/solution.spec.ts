@@ -39,6 +39,8 @@ test("solution: the solver's answer worked on the student's axes, shorter along 
   await expect(steps).toBeInViewport();
   await expect(stepsButton).toHaveCount(0);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  // Let the smooth scroll to the steps land before switching blocks.
+  await expect.poll(() => scroll.evaluate((element) => new Promise((done) => { const top = element.scrollTop; setTimeout(() => done(element.scrollTop === top), 150); }))).toBe(true);
   const level = (await steps.innerText()).length;
 
   await panel.getByRole("button", { name: "Block B", exact: true }).click();

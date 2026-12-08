@@ -17,7 +17,7 @@ const noObstacles: FlagObstacle[] = [];
 const noSegments: FlagSegment[] = [];
 const noCorrect: StudentForce[] = [];
 
-function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; segments: FlagSegment[]; step: number; size: { width: number; height: number } }) {
+function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size, onPick }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; segments: FlagSegment[]; step: number; size: { width: number; height: number }; onPick: (step: number) => void }) {
   const ref = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 240, height: 80 });
   const maxWidth = Math.min(416, size.width - 32), { width, height } = box, message = feedbackMessage(flag, step);
   useLayoutEffect(() => {
@@ -89,8 +89,10 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
   const pointer = dy >= dx ? (point.y + height / 2 <= flag.y ? "down" : "up") : (point.x + width / 2 >= flag.x ? "left" : "right");
   return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x - 4))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 20, flag.y - point.y - 4))}px` } as CSSProperties}>
     {message && <div>{message}</div>}
-    <div role="img" aria-label={`Step ${step} of ${flag.steps}`} className="mt-2 flex justify-center gap-2">
-      {Array.from({ length: flag.steps }, (_, index) => <span key={index} aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />)}
+    <div role="group" aria-label={`Step ${step} of ${flag.steps}`} className="mt-0.5 -mb-1.5 flex justify-center">
+      {Array.from({ length: flag.steps }, (_, index) => <button key={index} type="button" aria-label={`Step ${index + 1}`} aria-current={index + 1 === step ? "step" : undefined} onClick={() => onPick(index + 1)} className="group flex h-6 w-6 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full transition-transform duration-[var(--dur-ui)] group-hover:scale-150 ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />
+      </button>)}
     </div>
   </div>;
 }
@@ -175,6 +177,9 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
         </span>
       </div>;
     })}
-    {active && <FlagPopover flag={active} flags={placed.flags.filter((flag) => !overlay || flag.key === activeKey)} checks={overlay ? [] : placed.checks.filter((check) => !check.exiting)} bodies={bodies} arrows={arrows} segments={segments} step={step} size={size} />}
+    {active && <FlagPopover flag={active} flags={placed.flags.filter((flag) => !overlay || flag.key === activeKey)} checks={overlay ? [] : placed.checks.filter((check) => !check.exiting)} bodies={bodies} arrows={arrows} segments={segments} step={step} size={size} onPick={(next) => {
+      if (next === active.steps) setVisited((current) => new Set([...current, ...active.findings.map(exerciseFindingKey)]));
+      onStep(active.key, next);
+    }} />}
   </>;
 }

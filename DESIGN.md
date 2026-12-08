@@ -172,7 +172,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   spot around it (including left and right of the mark's column), with its
   pointer on the mark's side. It covers no arrow, arrow symbol, body, mark,
   slope, wall or rope, and prefers spots whose pointer reaches the mark
-  without crossing a drawn line; with none, it takes any clear spot. A step-dot row sits under the feedback line.
+  without crossing a drawn line; with none, it takes any clear spot. A row of step dots sits under the feedback line, each a 24px target that opens its step.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
   never overlap each other, another body, an arrowhead, an axes gizmo, a
@@ -309,7 +309,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   list), one-word tooltips, the same 40px-high targets. Solution draws the
   body selector in a quiet Ink tint, leaving Cobalt for the view switch. Its
   solver's real forces on the same x and y, both rows with the solver's
-  numbers (= m·ax or = 0, the sum, m·a, a Muted equals glyph when they
+  numbers (= m·ax or = 0, the sum, m·a, a Muted check when they
   balance), and only the unknowns acting on the open body, with symbols in
   Ink, units in Muted Ink, and its real acceleration direction beside `a`.
   The Solution diagram is 164px high; Yours keeps the 208px diagram. Equation
