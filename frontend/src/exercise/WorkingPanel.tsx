@@ -83,11 +83,17 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
       {!dock.compact && <Diagram view={diagram} axisNames={["x", "y"]} accelDeg={(real ? real.directionDeg : working.directionDeg) ?? undefined} label={`${real ? "Solution" : "Working"} diagram of ${described}`} />}
       {real && solution ? <div className="mt-2 flex flex-col gap-2 font-mono text-[12px] leading-snug tabular-nums">
         {real.rows.map((row) => <div key={`${row.axis}-${shape(row.terms)}`} className="working-settle">
-          <div className="text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
-          <div className="flex items-start gap-1.5 pl-3 text-muted">
-            <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
+          {/* No force has a part along this axis and nothing moves along it: one line, ΣF = 0. */}
+          {row.terms.endsWith("= 0") && row.rhs === "0" ? <div className="flex items-start gap-1.5 text-ink">
+            <span className="flex-1">{row.terms}</span>
             {row.balanced && <Check size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-accent" />}
-          </div>
+          </div> : <>
+            <div className="text-ink"><Line text={`${row.terms} = ${row.rhs}`} /></div>
+            <div className="flex items-start gap-1.5 pl-3 text-muted">
+              <span className="flex-1"><Line text={row.sum} />{row.rhs !== "0" && <><br /><Line text={`m·a${row.axis} = ${row.product}`} /></>}</span>
+              {row.balanced && <Check size={14} weight="bold" aria-label="balanced" className="mt-0.5 shrink-0 text-accent" />}
+            </div>
+          </>}
         </div>)}
         {solution.derived && solution.steps.length > 0 && <ol aria-label="Solution steps" className="mt-1 flex list-decimal flex-col gap-2 border-t border-hairline pt-3 pl-5 marker:text-muted">
           {solution.steps.map((step, index) => <li key={`${index}-${step.from}-${shape(step.lines.join())}`} className={`working-settle ${step.bodyIds.includes(bodyId) ? "text-ink" : "text-muted"}`}>
