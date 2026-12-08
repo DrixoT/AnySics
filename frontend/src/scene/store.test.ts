@@ -148,6 +148,6 @@ it("does not resurrect arrows on a removed body from exercise history", () => {
   const store = useSceneStore.getState(), scene = presets[0];
   store.loadScene(scene);
   store.remove(scene.bodies[0].id);
-  store.applyForcesSnapshot([{ id: "removed", bodyId: scene.bodies[0].id, type: "gravity", exertedBy: "earth", angleDeg: 270 }]);
+  store.applyExerciseSnapshot({ forces: [{ id: "removed", bodyId: scene.bodies[0].id, type: "gravity", exertedBy: "earth", angleDeg: 270 }], axes: {} });
   expect(useSceneStore.getState().studentForces).toEqual([]);
 });

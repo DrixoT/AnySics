@@ -29,7 +29,7 @@ type SceneStore = {
   /** Several elements placed together (a pendulum's ball and its rope), one undo step; the last one is selected. */
   addAll: (items: { kind: ElementKind; element: Element }[]) => void;
   update: (id: string, patch: Partial<Element>) => void; setGravity: (gravity: number) => void; remove: (id: string) => void;
-  applySceneSnapshot: (scene: Scene) => void; applyForcesSnapshot: (forces: StudentForce[]) => void; applyExerciseSnapshot: (snapshot: { forces: StudentForce[]; axes: Record<string, number> }) => void;
+  applySceneSnapshot: (scene: Scene) => void; applyExerciseSnapshot: (snapshot: { forces: StudentForce[]; axes: Record<string, number> }) => void;
 };
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -68,8 +68,13 @@ export const useSceneStore = create<SceneStore>((set) => ({
   setStudentAxis: (bodyId, angleDeg) => { const state = useSceneStore.getState(); if (!state.scene.bodies.some((body) => body.id === bodyId)) return; const normalized = ((Math.round(angleDeg) % 360) + 360) % 360, current = state.studentAxes[bodyId] ?? 0; if (normalized === current) return; set((currentState) => { const studentAxes = { ...currentState.studentAxes }; if (normalized === 0) delete studentAxes[bodyId]; else studentAxes[bodyId] = normalized; return { studentAxes }; }); logEdit({ action: "update", elementType: "axes" }); },
   selectStudentForce: (id) => set({ selectedStudentForceId: id }), setCheckState: (checkState) => set({ checkState }), setFindings: (findings) => set({ findings, checkState: "done", feedbackStep: 0 }), setFeedbackStep: (feedbackStep) => set({ feedbackStep }), resetExercise: () => set((state) => ({ studentForces: [], studentAxes: {}, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })),
   applySceneSnapshot: (scene) => { set((state) => ({ ...sceneChange(state, scene), selectionId: null, tool: null })); logEdit({ action: "undo", elementType: "scene" }); },
-  applyForcesSnapshot: (forces) => { set((state) => ({ studentForces: forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); logEdit({ action: "undo", elementType: "forces" }); },
-  applyExerciseSnapshot: (snapshot) => { set((state) => { const studentForces = snapshot.forces.length === snapshot.forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)).length ? snapshot.forces : snapshot.forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentAxes = Object.fromEntries(Object.entries(snapshot.axes).filter(([bodyId]) => state.scene.bodies.some((body) => body.id === bodyId))); return { studentForces, studentAxes, studentForcesRevision: snapshot.forces === state.studentForces ? state.studentForcesRevision : state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 }; }); logEdit({ action: "undo", elementType: "exercise" }); },
+  applyExerciseSnapshot: (snapshot) => { set((state) => {
+    const bodies = new Set(state.scene.bodies.map(({ id }) => id));
+    const availableForces = snapshot.forces.filter((force) => bodies.has(force.bodyId)), studentForces = availableForces.length === snapshot.forces.length ? snapshot.forces : availableForces;
+    const availableAxes = Object.fromEntries(Object.entries(snapshot.axes).filter(([bodyId]) => bodies.has(bodyId))), studentAxes = Object.keys(availableAxes).length === Object.keys(snapshot.axes).length ? snapshot.axes : availableAxes;
+    if (studentForces === state.studentForces) return { studentAxes };
+    return { studentForces, studentAxes, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle" as const, feedbackStep: 0 };
+  }); logEdit({ action: "undo", elementType: "exercise" }); },
   loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentAxes: {}, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
   releaseFrame: () => set((state) => state.keptEpoch === null ? state : { keptEpoch: null }),
   add: (kind, element) => useSceneStore.getState().addAll([{ kind, element }]),
