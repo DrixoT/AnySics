@@ -101,7 +101,7 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
       {real && solution && solution.results.length > 0 && <dl aria-label="Results" className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[13px] tabular-nums">
         {solution.results.filter(({ bodyIds }) => bodyIds.includes(bodyId)).map(({ symbol, value }) => {
           const unitAt = value.lastIndexOf(" "), number = value.slice(0, unitAt), unit = value.slice(unitAt + 1);
-          return <div key={symbol} className="working-settle flex gap-1.5 text-ink"><dt className="font-semibold">{symbol}</dt><dd>{symbol === "a" && real.directionDeg !== null && <ArrowRight aria-hidden="true" size={12} className="mr-1 inline-block" style={{ transform: `rotate(${real.directionDeg}deg)` }} />}<span>{number} <span className="text-muted">{unit}</span></span>{symbol === "a" && real.directionDeg !== null && <span className="sr-only"> at {real.directionDeg.toFixed(0)}°</span>}</dd></div>;
+          return <div key={symbol} className="working-settle flex gap-1.5 text-ink"><dt className="font-semibold">{symbol}</dt><dd>{symbol === "a" && real.directionDeg !== null && <ArrowRight aria-hidden="true" size={12} className="mr-1 inline-block" style={{ transform: `rotate(${-real.directionDeg}deg)` }} />}<span>{number} <span className="text-muted">{unit}</span></span>{symbol === "a" && real.directionDeg !== null && <span className="sr-only"> at {real.directionDeg.toFixed(0)}°</span>}</dd></div>;
         })}
       </dl>}
       {!dock.compact && <Diagram view={diagram} height={real ? 164 : undefined} axisNames={["x", "y"]} accelDeg={(real ? real.directionDeg : working.directionDeg) ?? undefined} label={`${real ? "Solution" : "Working"} diagram of ${described}`} />}
