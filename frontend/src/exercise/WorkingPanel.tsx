@@ -57,9 +57,9 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
     if (!root) return;
     const update = () => {
       setMoreBelow(root.scrollHeight - root.scrollTop > root.clientHeight + 2);
-      // The steps count as seen once the first one clears the 56px the Steps button takes at the bottom.
+      // The button leaves as soon as the steps' top rule reaches the panel, so it never sits on a step's text.
       const steps = stepsRef.current;
-      setStepsVisible(!steps || steps.getBoundingClientRect().top < root.getBoundingClientRect().bottom - 56);
+      setStepsVisible(!steps || steps.getBoundingClientRect().top < root.getBoundingClientRect().bottom - 8);
     };
     const resize = new ResizeObserver(update), changes = new MutationObserver(update);
     update();
