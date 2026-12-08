@@ -37,7 +37,7 @@ test("marks an optional applied force and keeps its flag clear of axes", async (
   }
 
   await optional.click();
-  await expect(page.locator("[data-feedback]")).toContainText("Does anything push this block here?");
+  await expect(page.locator("[data-feedback]")).toContainText("Must a push (F) act here?");
   await expect(page.locator('[data-feedback] [role="group"]')).toHaveAccessibleName("Step 1 of 2");
   await optional.click();
   await expect(page.locator("[data-feedback]")).toContainText("No push is given in this scene, so F is your choice: keep it to add a push, or remove it.");
@@ -48,7 +48,7 @@ test("marks an optional applied force and keeps its flag clear of axes", async (
   if (!dot) throw new Error("no step dot");
   expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"), [dot.x + dot.width / 2, dot.y + dot.height / 2])).toBe("Step 1");
   await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
-  await expect(page.locator("[data-feedback]")).toContainText("Does anything push this block here?");
+  await expect(page.locator("[data-feedback]")).toContainText("Must a push (F) act here?");
   await expect(page.locator('[data-feedback] [role="group"]')).toHaveAccessibleName("Step 1 of 2");
 });
 

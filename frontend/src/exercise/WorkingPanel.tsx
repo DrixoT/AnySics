@@ -80,7 +80,7 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
   };
   const described = `${name}: ${drawn.map(({ symbol }) => symbol).join(", ") || "no forces"}; x at ${working.axisDeg}°, y at ${(working.axisDeg + 90) % 360}°`;
   const choose = (next: View) => { if (next === view) return; setView(next); logEvent("working", { view: next }); };
-  return <section aria-label={`Working of ${working.noun} ${working.label}`} style={{ left: dock.x, top: dock.y, maxHeight: dock.height, transformOrigin: dock.x > 100 ? "top right" : "top left" }} className="working-panel absolute z-30 flex w-[320px] flex-col overflow-hidden rounded-[8px] border border-hairline bg-panel pt-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
+  return <section aria-label={`Working of ${working.noun} ${working.label}`} style={{ left: dock.x, top: dock.y, maxHeight: dock.height, transformOrigin: dock.x > 100 ? "top right" : "top left" }} className="working-panel absolute z-30 flex w-[320px] flex-col overflow-hidden rounded-[8px] border border-hairline bg-panel pt-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)] dark:shadow-[0_12px_32px_rgb(0_0_0/0.4)]">
     <div className="relative z-10 -mt-1.5 -mb-1 flex shrink-0 items-center justify-between gap-2 px-4">
       <h2 className="font-sans text-[14px] font-semibold">{name}<span className="ml-1.5 font-mono font-normal text-muted">{working.mass.toFixed(1)} kg</span></h2>
       <div className="-mr-1 flex gap-1.5">

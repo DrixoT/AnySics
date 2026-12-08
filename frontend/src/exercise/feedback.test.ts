@@ -48,7 +48,7 @@ it("only rewards arrows without a finding, including unlinked findings of the sa
 
 it("treats optional findings as nonblocking and gives them only a question and explanation", () => {
   const push: StudentForce = { id: "push", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
-  const finding: Finding = { ...missing("applied"), kind: "optional", studentForceId: "push", question: "Does anything push this block here?", explanation: "This push is optional." };
+  const finding: Finding = { ...missing("applied"), kind: "optional", studentForceId: "push", question: "Must a push (F) act here?", explanation: "This push is optional." };
   const [flag] = feedbackFlags([finding]);
   expect(blockingFindings([finding])).toEqual([]);
   expect(flag.steps).toBe(2);

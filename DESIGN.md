@@ -174,7 +174,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   slope, wall or rope, and prefers spots whose pointer reaches the mark
   without crossing a drawn line; with none, it takes any clear spot. A row of step dots sits under the feedback line, each a 24px target that opens its step.
   When the bubble sits farther from its mark than a beside spot, it drops its caret and a 1px dashed Muted
-  leader runs from its edge to the mark. The open mark carries a 2px Cobalt ring just around its glyph.
+  leader runs from its edge to the mark. The open mark carries a 2px Ink ring just around its glyph and drops its chevron.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
   never overlap each other, another body, an arrowhead, an axes gizmo, a
