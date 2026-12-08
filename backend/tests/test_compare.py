@@ -36,7 +36,7 @@ def test_applied_force_without_a_scene_push_is_optional():
     assert finding.kind == "optional" and finding.studentForceId == "sf1"
     assert templates([finding], reference(), b1_scene())[0] == {
         "question": "Does anything push this block here?",
-        "explanation": "Nothing pushes this block in this scene, so this push (F) is optional.",
+        "explanation": "No push is given in this scene, so F is your choice: keep it to add a push, or remove it.",
     }
 
 

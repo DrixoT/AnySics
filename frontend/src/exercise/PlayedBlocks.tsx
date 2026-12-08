@@ -29,9 +29,10 @@ export function PlayedBlocks({ scene, tokens, scale }: { scene: Scene; tokens: T
       const force = Math.hypot(net.x, net.y), arrow = 52 / scale;
       return <Group key={bodyId}>
         {trail(real).map((point, index) => <Circle key={`real-dot-${index}`} x={point.x} y={point.y} radius={3 / scale} fill={tokens.muted} opacity={.6} />)}
-        <Rect x={realNow.x} y={realNow.y} offsetX={half} offsetY={half} width={BODY_SIZE} height={BODY_SIZE} rotation={pose.rotationDeg} cornerRadius={4} stroke={tokens.muted} strokeWidth={1.5 / scale} dash={[6 / scale, 4 / scale]} />
         {trail(mine).map((point, index) => <Circle key={`mine-dot-${index}`} x={point.x} y={point.y} radius={3.5 / scale} fill={tokens.ink} stroke={tokens.panel} strokeWidth={1 / scale} />)}
-        <Rect x={mineNow.x} y={mineNow.y} offsetX={half} offsetY={half} width={BODY_SIZE} height={BODY_SIZE} rotation={pose.rotationDeg} cornerRadius={4} stroke={tokens.ink} strokeWidth={2 / scale} fill={tokens.panel} opacity={.88} />
+        {/* The played block is opaque, so no symbol it lands on shows through; the real motion's dashed outline rides on top, visible even where the two coincide. */}
+        <Rect x={mineNow.x} y={mineNow.y} offsetX={half} offsetY={half} width={BODY_SIZE} height={BODY_SIZE} rotation={pose.rotationDeg} cornerRadius={4} stroke={tokens.ink} strokeWidth={2 / scale} fill={tokens.panel} />
+        <Rect x={realNow.x} y={realNow.y} offsetX={half} offsetY={half} width={BODY_SIZE} height={BODY_SIZE} rotation={pose.rotationDeg} cornerRadius={4} stroke={tokens.muted} strokeWidth={1.5 / scale} dash={[6 / scale, 4 / scale]} />
         {force > 1e-6 && <>
           <Arrow points={[mineNow.x, mineNow.y, mineNow.x + net.x / force * arrow, mineNow.y - net.y / force * arrow]} stroke={tokens.ink} fill={tokens.ink} strokeWidth={2.5 / scale} pointerLength={9 / scale} pointerWidth={9 / scale} lineCap="round" />
           <Text x={mineNow.x + net.x / force * (arrow + 14 / scale) - 12 / scale} y={mineNow.y - net.y / force * (arrow + 14 / scale) - 7 / scale} text="ΣF" fontFamily="Geist Mono Variable" fontSize={13 / scale} fill={tokens.ink} />

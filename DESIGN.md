@@ -173,6 +173,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   pointer on the mark's side. It covers no arrow, arrow symbol, body, mark,
   slope, wall or rope, and prefers spots whose pointer reaches the mark
   without crossing a drawn line; with none, it takes any clear spot. A row of step dots sits under the feedback line, each a 24px target that opens its step.
+  When the bubble sits farther from its mark than a beside spot, it drops its caret and a 1px dashed Muted
+  leader runs from its edge to the mark. The open mark carries a 2px Cobalt ring just around its glyph.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
   never overlap each other, another body, an arrowhead, an axes gizmo, a
@@ -253,7 +255,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   the student's own forces taken literally (their size where they typed
   one, else the real force's of that kind, else the block's weight) beside
   the real motion: each block's copy moves by s = ½at² under the student's
-  ΣF (solid Ink outline, Ink dots, a ΣF arrow), and a dashed Muted ghost
+  ΣF (opaque Panel fill, solid Ink outline, Ink dots, a ΣF arrow; dots inside the
+  block's own square are skipped), and a dashed Muted ghost drawn over it
   moves as the block really does. The run lasts until the furthest block
   has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
   line, anchored over the Play group with its pointer on Play, then compares the two motions (the same; another way;

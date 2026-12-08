@@ -86,15 +86,23 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
       && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
   if (!point) return null;
   const dx = Math.max(0, point.x - flag.x, flag.x - point.x - width), dy = Math.max(0, point.y - flag.y, flag.y - point.y - height);
-  const pointer = dy >= dx ? (point.y + height / 2 <= flag.y ? "down" : "up") : (point.x + width / 2 >= flag.x ? "left" : "right");
-  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x - 4))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 20, flag.y - point.y - 4))}px` } as CSSProperties}>
+  // Farther than a beside-spot (32px), a caret would point at whatever lies between: a dashed leader runs to the mark instead.
+  const far = Math.hypot(dx, dy) > 48, near = { x: Math.max(point.x, Math.min(point.x + width, flag.x)), y: Math.max(point.y, Math.min(point.y + height, flag.y)) };
+  const gap = Math.hypot(flag.x - near.x, flag.y - near.y) || 1;
+  const pointer = far ? "none" : dy >= dx ? (point.y + height / 2 <= flag.y ? "down" : "up") : (point.x + width / 2 >= flag.x ? "left" : "right");
+  return <>
+  {far && <svg aria-hidden="true" className="exercise-feedback-leader pointer-events-none absolute left-0 top-0 z-30 overflow-visible text-muted" width={1} height={1}>
+    <line x1={near.x} y1={near.y} x2={flag.x - (flag.x - near.x) / gap * 26} y2={flag.y - (flag.y - near.y) / gap * 26} stroke="currentColor" strokeWidth={1} strokeDasharray="3 3" strokeLinecap="round" />
+  </svg>}
+  <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x - 4))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 20, flag.y - point.y - 4))}px` } as CSSProperties}>
     {message && <div>{message}</div>}
     <div role="group" aria-label={`Step ${step} of ${flag.steps}`} className="mt-0.5 -mb-1.5 flex justify-center">
-      {Array.from({ length: flag.steps }, (_, index) => <button key={index} type="button" aria-label={`Step ${index + 1}`} aria-current={index + 1 === step ? "step" : undefined} onClick={() => onPick(index + 1)} className="group flex h-6 w-6 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+      {Array.from({ length: flag.steps }, (_, index) => <button key={index} type="button" aria-label={`Step ${index + 1}`} aria-current={index + 1 === step ? "step" : undefined} onClick={() => onPick(index + 1)} className="group pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
         <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full transition-transform duration-[var(--dur-ui)] group-hover:scale-150 ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />
       </button>)}
     </div>
-  </div>;
+  </div>
+  </>;
 }
 
 /** `behind`: a picker (the force ring, or the choices of who exerts a force) is open, and its buttons must take the tap where a flag sits under them. */
@@ -158,7 +166,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
       const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length;
       const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
       return <div key={flag.key} className={`absolute ${behind ? "z-20" : "z-40"} h-11 w-11 -translate-x-1/2 -translate-y-1/2`} hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
-        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional ? "bg-panel/90" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
+        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full aria-expanded:after:pointer-events-none aria-expanded:after:absolute aria-expanded:after:inset-[5px] aria-expanded:after:rounded-full aria-expanded:after:ring-2 aria-expanded:after:ring-accent aria-expanded:after:content-[''] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional ? "bg-panel/90" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
           onStep(next.active ? flag.key : null, next.step);
