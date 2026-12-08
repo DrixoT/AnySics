@@ -66,11 +66,11 @@ export type FreeBody = {
 
 const rad = (deg: number) => deg * Math.PI / 180;
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
-const fmt = (value: number, digits = 2) => (Math.abs(value) < 0.005 ? 0 : value).toFixed(digits);
+export const fmt = (value: number, digits = 2) => (Math.abs(value) < 0.005 ? 0 : value).toFixed(digits);
 /** The acute angle between a force's line and the axis line, in whole degrees. */
 const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
 
-function terms(forces: FreeBodyForce[], pick: (force: FreeBodyForce) => { value: number; term: string }) {
+export function terms(forces: FreeBodyForce[], pick: (force: FreeBodyForce) => { value: number; term: string }) {
   // Positive terms first (T − mg sin θ − f), each group in the answer's order.
   const picked = forces.map(pick).filter(({ value }) => Math.abs(value) >= 0.005);
   const parts = [...picked.filter(({ value }) => value > 0), ...picked.filter(({ value }) => value < 0)];
