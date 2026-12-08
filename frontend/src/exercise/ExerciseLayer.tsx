@@ -228,7 +228,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const points = agentChoicePoints(layout.tip, screenBody, choices.length, size);
       return <>
         {choices.map((choice, index) => {
-          return <button key={choice.key} type="button" aria-label={choice.label} title={choice.label} className={buttonClass} style={{ left: points[index].x, top: points[index].y }} onPointerEnter={() => useSceneStore.getState().select(choice.key)} onPointerLeave={() => useSceneStore.getState().select(null)} onFocus={() => useSceneStore.getState().select(choice.key)} onBlur={() => useSceneStore.getState().select(null)} onClick={() => choose(choice.key)}>{choice.icon}</button>;
+          return <button key={choice.key} type="button" data-agent-choice aria-label={choice.label} title={choice.label} className={buttonClass} style={{ left: points[index].x, top: points[index].y }} onPointerEnter={() => useSceneStore.getState().select(choice.key)} onPointerLeave={() => useSceneStore.getState().select(null)} onFocus={() => useSceneStore.getState().select(choice.key)} onBlur={() => useSceneStore.getState().select(null)} onClick={() => choose(choice.key)}>{choice.icon}</button>;
         })}
       </>;
     })()}
@@ -244,7 +244,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
-    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
+    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}

@@ -49,9 +49,10 @@ function FlagPopover({ flag, flags, bodies, arrows, step, size }: { flag: Placed
   </div>;
 }
 
-export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, onStep }: {
+/** `behind`: a picker (the force ring, or the choices of who exerts a force) is open, and its buttons must take the tap where a flag sits under them. */
+export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, behind = false, onStep }: {
   flags: FeedbackFlag[]; bodies: FlagBody[]; arrows: FlagArrow[]; size: { width: number; height: number };
-  activeKey: string | null; step: number; onStep: (key: string | null, step: number) => void;
+  activeKey: string | null; step: number; behind?: boolean; onStep: (key: string | null, step: number) => void;
 }) {
   const [placed, setPlaced] = useState<PlacedFlag[]>([]), [visited, setVisited] = useState<Set<string>>(() => new Set());
   const geometry = useRef({ bodies, arrows, size });
@@ -72,7 +73,7 @@ export function ExerciseFlags({ flags, bodies, arrows, size, activeKey, step, on
   return <>
     {placed.map((flag) => {
       const missing = flag.findings[0].kind === "missing", count = flag.findings.length;
-      return <div key={flag.key} className="absolute z-40 h-11 w-11 -translate-x-1/2 -translate-y-1/2" hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
+      return <div key={flag.key} className={`absolute ${behind ? "z-20" : "z-40"} h-11 w-11 -translate-x-1/2 -translate-y-1/2`} hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
         <button type="button" aria-label={missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));

@@ -217,6 +217,47 @@ test("axes: choose, play, read the working", async ({ page }) => {
   await expect(page.getByRole("status", { name: "Play result" })).toContainText("Your forces");
 });
 
+test("after a check, a flag never takes the tap meant for the force ring or for who exerts a force", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 3", exact: true }).click();
+  await page.getByRole("radio", { name: "Exercise" }).click();
+  const block = (label: string) => page.locator(`#stage-host .canvas-element-button[aria-label="Block ${label}"]`);
+  // What a real tap at the centre of each of these buttons lands on.
+  const covered = (selector: string) => page.evaluate((query) => [...document.querySelectorAll<HTMLElement>(query)].flatMap((button) => {
+    const box = button.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest("button");
+    return top === button ? [] : [`${button.getAttribute("aria-label")} is under ${top?.getAttribute("aria-label") ?? "something else"}`];
+  }), selector);
+  // Four forces at their first aim on block A, none on block B: the check flags all four and block B's missing forces.
+  for (const name of ["Weight", "Normal force", "Friction", "Tension"]) {
+    await block("A").focus();
+    await block("A").press("Enter");
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("button", { name: "2 forces missing on this block" })).toBeVisible();
+  // The flag over block B sits where the ring's Weight button opens: the ring's buttons take the tap.
+  await block("B").focus();
+  await block("B").press("Enter");
+  await expect(page.getByRole("group", { name: "Forces" })).toBeVisible();
+  // (Polled: the ring's buttons fly out from its centre first.)
+  await expect.poll(() => covered("[data-force-ring] button")).toEqual([]);
+  await page.keyboard.press("Escape");
+  // A flagged arrow's own choices open among the flags beside it.
+  await page.getByRole("button", { name: /^Weight, / }).focus();
+  await expect(page.locator("[data-agent-choice]")).toHaveCount(4);
+  await expect.poll(() => covered("[data-agent-choice]")).toEqual([]);
+  await page.keyboard.press("Escape");
+  await block("B").focus();
+  await block("B").press("Enter");
+  await expect.poll(() => covered("[data-force-ring] button")).toEqual([]);
+  await page.getByRole("button", { name: "Weight", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Weight, / })).toHaveCount(2);
+});
+
 test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); localStorage.setItem("anysics.guide.seen", "1"); });
