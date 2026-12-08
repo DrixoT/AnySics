@@ -162,6 +162,7 @@ ANALYSIS_SYSTEM = (
 )
 HINT_SYSTEM = (
     "The solver has already established that the student is wrong about each listed force. Do not contradict it. "
+    "An optional finding is not a mistake and must not be worded as one. "
     "The user message holds the scene (same conventions as the solver: y up, angles in degrees counter-clockwise "
     "from +x), the solver's correct forces, and the findings. "
     "Answer with JSON in the required format: one hint per finding, each with one question and one explanation, in "

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { arrowOpacity, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, OVERLAY_LINE } from "./feedback";
+import { arrowOpacity, blockingFindings, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -44,6 +44,18 @@ it("only rewards arrows without a finding, including unlinked findings of the sa
     { id: "gravity-B", bodyId: "B", type: "gravity", angleDeg: 270, exertedBy: "earth" },
   ];
   expect(correctForces(forces, [missing("normal"), { ...missing("gravity"), kind: "wrong_agent", studentForceId: "gravity" }])).toEqual([forces[2]]);
+});
+
+it("treats optional findings as nonblocking and gives them only a question and explanation", () => {
+  const push: StudentForce = { id: "push", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
+  const finding: Finding = { ...missing("applied"), kind: "optional", studentForceId: "push", question: "Does anything push this block here?", explanation: "This push is optional." };
+  const [flag] = feedbackFlags([finding]);
+  expect(blockingFindings([finding])).toEqual([]);
+  expect(flag.steps).toBe(2);
+  expect([1, 2, 3].map((step) => feedbackMessage(flag, step))).toEqual([finding.question, finding.explanation, null]);
+  expect(nextFeedbackStep(2, true, flag.steps)).toEqual({ active: false, step: 0 });
+  expect(correctForces([push], [finding])).toEqual([]);
+  expect(optionalForces([push], [finding])).toEqual([push]);
 });
 
 describe("arrow opacity", () => {

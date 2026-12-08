@@ -60,6 +60,11 @@ describe("layoutFlags", () => {
     expect(points[0].y).toBeGreaterThanOrEqual(22);
     expect(Math.hypot(Math.max(0, Math.abs(points[0].x - 24) - 28), Math.max(0, Math.abs(points[0].y - 24) - 28))).toBeGreaterThanOrEqual(22);
   });
+
+  it("keeps flag targets outside round gizmo obstacles", () => {
+    const point = layoutFlags([{ key: "missing", bodyId: "A", studentForceId: null }], [bodies[0]], [], { width: 768, height: 600 }, [], [{ x: 350, y: 120, radius: 32 }])[0];
+    expect(Math.hypot(point.x - 350, point.y - 120)).toBeGreaterThanOrEqual(54);
+  });
 });
 
 it("keeps the agent arc's targets separate at canvas edges", () => {

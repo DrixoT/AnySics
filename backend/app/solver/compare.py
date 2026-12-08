@@ -27,7 +27,9 @@ def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Fin
     for student in student_forces:
         candidates = [ref for ref in unmatched if ref.bodyId == student.bodyId and ref.type == student.type]
         if student.type in {"motion", "air"} or not candidates:
-            findings.append(_finding("extra", student, None, student.bodyId, student.type))
+            has_applied_reference = any(ref.bodyId == student.bodyId and ref.type == "applied" for ref in reference.forces)
+            kind = "optional" if student.type == "applied" and not has_applied_reference else "extra"
+            findings.append(_finding(kind, student, None, student.bodyId, student.type))
             continue
         ref = next((item for item in candidates if item.exertedBy == student.exertedBy), None) \
             or min(candidates, key=lambda item: _angle_difference(student.angleDeg, item.angleDeg))
@@ -46,6 +48,8 @@ def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Fin
         findings.append(_finding(kind, student, ref, student.bodyId, student.type))
 
     for ref in unmatched:
-        if not ref.optional:
+        if ref.optional:
+            findings.append(_finding("optional", None, ref, ref.bodyId, ref.type))
+        else:
             findings.append(_finding("missing", None, ref, ref.bodyId, ref.type))
     return findings

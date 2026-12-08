@@ -329,7 +329,7 @@ def test_open_forces_are_never_missing():
     ))
     required = [f for f in reference.forces if not f.optional]
     student = [StudentForce(id=f"s{i}", bodyId=f.bodyId, type=f.type, exertedBy=f.exertedBy, angleDeg=f.angleDeg) for i, f in enumerate(required)]
-    assert compare(reference, student) == []
+    assert {finding.kind for finding in compare(reference, student)} == {"optional"}
 
 
 # -- walls --------------------------------------------------------------------------------------------------------------

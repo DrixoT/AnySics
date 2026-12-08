@@ -56,6 +56,10 @@ def phrase_template(finding: Finding, reference: Analysis, scene: Scene) -> dict
         else:
             explanation = f"No {name} acts on this {thing} here."
         return {"question": "What object is exerting this force?", "explanation": explanation}
+    if finding.kind == "optional":
+        if finding.studentForceId:
+            return {"question": f"Does anything push this {thing} here?", "explanation": f"Nothing pushes this {thing} in this scene, so this push (F) is optional."}
+        return {"question": f"Could one more force act on this {thing}?", "explanation": f"A {name} ({sym}) may act here, but Newton's laws leave its size open."}
     if finding.kind == "misdirected":
         direction = "along the surface, against the way its contact point would slide" if rolls and finding.forceType == "friction" \
             else DIRECTIONS.get(finding.forceType, "another way")

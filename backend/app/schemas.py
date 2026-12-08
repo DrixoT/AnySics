@@ -184,7 +184,7 @@ class StudentForce(SchemaModel):
 
 
 class Finding(SchemaModel):
-    kind: Literal["missing", "extra", "misdirected", "wrong_agent", "wrong_magnitude"]
+    kind: Literal["missing", "extra", "optional", "misdirected", "wrong_agent", "wrong_magnitude"]
     bodyId: StrictStr
     forceType: StrictStr
     studentForceId: StrictStr | None
