@@ -28,6 +28,13 @@ describe("axes gizmo layout", () => {
     expect(gizmoSpots([block("a", 500, 400)], [], [slope], [], size).a).toEqual({ x: 500 - reach, y: 400 - reach });
   });
 
+  it("goes straight above a block on a slope whose normal, friction and weight take every corner", () => {
+    const slope = { from: { x: 100, y: 689 }, to: { x: 900, y: 227 }, solid: true };
+    const arrow = (id: string, angleDeg: number) => { const r = angleDeg * Math.PI / 180, at = (d: number) => ({ x: 500 + Math.cos(r) * d, y: 400 - Math.sin(r) * d }); return { id, start: at(52), tip: at(132), angleDeg }; };
+    const spot = gizmoSpots([{ id: "a", x: 500, y: 400, halfSize: 50, rotationDeg: -30 }], [arrow("n", 120), arrow("f", 30), arrow("w", 270)], [slope], [], size).a;
+    expect(spot).toEqual({ x: 500, y: 400 - 1.4 * 80 });
+  });
+
   it("docks the working panel where it covers no body, dropping the diagram only when it must", () => {
     const wide = { width: 1280, height: 800 };
     expect(workingDock([{ x: 600, y: 400, r: 40 }], wide)).toMatchObject({ x: 1280 - 16 - PANEL.width, y: 16, compact: false });

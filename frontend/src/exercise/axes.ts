@@ -97,7 +97,7 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const aligned = realSize >= STILL ? closeToAxis(realDirection) : closeToAxis(surface ? surface.angleDeg : 90);
   const alongX = [axisDeg, axisDeg + 180].some((axis) => lineDistance(realDirection, axis) <= 1);
   const note = realSize >= STILL
-    ? aligned ? `The motion lies along ${alongX ? "x" : "y"}, so ΣF${alongX ? "y" : "x"} = 0: one equation gives a.` : "On these axes the motion has an x part and a y part: both equations carry a."
+    ? aligned ? `The real motion lies along ${alongX ? "x" : "y"}, so ΣF${alongX ? "y" : "x"} = 0: one equation gives a.` : "On these axes the real motion has an x part and a y part: both equations carry a."
     : aligned ? "Nothing moves, so ΣFx = 0 and ΣFy = 0." : "Nothing moves, so ΣFx = 0 and ΣFy = 0. Axes along the surface give shorter sums.";
   return { bodyId, label: body.label, noun: bodyNoun(body), mass, axisDeg, slopeDeg, forces: played, rows, size, directionDeg, resultant, real: { x: realX, y: realY, size: realSize }, matches: agrees(playedBody.mine, playedBody.real), aligned, note };
 }
