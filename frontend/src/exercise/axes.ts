@@ -50,9 +50,17 @@ export type Working = {
 
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
 const rad = (deg: number) => deg * Math.PI / 180;
-const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
+/** The acute angle between a direction's line and the axis line, in whole degrees. */
+export const acute = (forceDeg: number, axisDeg: number) => { const d = norm(forceDeg - axisDeg) % 180; return Math.round(Math.min(d, 180 - d)); };
 
-function forceTerm(force: WorkingForce, angle: number, axis: "x" | "y", slopeDeg: number | null) {
+/** The slope a body rests on, in degrees, or null when it is level, turns on a pivot or has no surface. */
+export function slopeOf(scene: Scene, body: Body) {
+  const surface = supportSurface(scene, body), slope = surface && surface.pivot == null ? surface.angleDeg : null;
+  return slope && Math.abs(slope % 180) !== 0 ? slope : null;
+}
+
+/** How a component reads in an equation: the bare symbol on an axis, sin θ or cos θ at the slope's angle, else its angle. */
+export function forceTerm(force: { symbol: string }, angle: number, axis: "x" | "y", slopeDeg: number | null) {
   if (angle === 0 || angle === 90) return force.symbol;
   const line = slopeDeg === null ? null : norm(slopeDeg) % 180;
   const theta = line === null ? null : Math.round(Math.min(line, 180 - line));
@@ -68,8 +76,7 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const body = scene.bodies.find(({ id }) => id === bodyId);
   if (!body || !reference.supported) return null;
   axisDeg = norm(axisDeg);
-  const surface = supportSurface(scene, body), slope = surface && surface.pivot == null ? surface.angleDeg : null;
-  const slopeDeg = slope && Math.abs(slope % 180) !== 0 ? slope : null;
+  const surface = supportSurface(scene, body), slopeDeg = slopeOf(scene, body);
   const played = forces.filter((force) => force.bodyId === bodyId).map<WorkingForce>((force) => {
     // Whole degrees, as the arrow is labelled: the terms name the same angle the numbers are worked from.
     const magnitude = playedSize(force, body, reference, scene.g), angle = norm(Math.round(force.angleDeg)), difference = rad(angle - axisDeg);
