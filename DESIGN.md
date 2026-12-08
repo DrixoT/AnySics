@@ -235,6 +235,35 @@ AI glow. Shadows are tinted from Ink at low alpha.
   (the AI's answer then breaks Newton's second law). Escape or its close
   glyph ends it; a new answer closes it. Before it is first opened, a
   one-time note in the same corner says it exists.
+- **Axes gizmo:** in Exercise, beside each body, the x and y axes the
+  student resolves its forces on: two 28px arrows from one origin,
+  labelled `x` and `y` in Geist Mono 12px, inside a 64px round target
+  (Fitts: a large target right where the eye already is, beside the
+  block). It sits at the block's lower-left, else the next free corner,
+  clear of every body, arrow, surface (and the ground under it), rope,
+  the undo and redo, the bottom action row and the working panel. Muted
+  Ink at rest, Ink once turned, Cobalt while turning (with the angle in
+  mono beside it) and while its working is shown. A tap flips between
+  the two presets, level and along the slope (Hick: two choices); with
+  only the level one it nudges a few degrees and back. Dragging either
+  arrow turns the axes freely, snapping to the presets with one faint
+  Cobalt ring; arrow keys turn them 5° (1° with Shift). Each tap, key
+  or drag is one undo step; Escape mid-drag puts them back. Turns ease
+  over 400ms expo-out the short way round. Hidden while the body's
+  force ring or agent buttons are open.
+- **Working panel:** while a play of the student's forces is on screen,
+  a 320px Panel card with the student's working for one body: its name
+  and mass (a segmented switch of letters when there are two bodies),
+  the free-body diagram on the student's x and y axes (dashed hairlines,
+  dashed parts of any force along neither, the student's `a` in Cobalt),
+  then ΣFx = … = m·ax and ΣFy = … = m·ay with their numbers, a Cobalt
+  tick when a row matches the real motion and a Signal warning with the
+  real value when it does not, the resultant `a`, and one muted sentence
+  on what the axes did. It docks top right, else top left under the undo
+  and redo, without the diagram if it must, so it covers no body, played
+  copy or arrowhead; it leaves with the play. Turning the gizmo turns the
+  diagram's axes with it, and a row whose terms change settles in with a
+  short fade.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.

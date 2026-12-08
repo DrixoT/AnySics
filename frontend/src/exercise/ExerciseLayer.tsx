@@ -10,7 +10,10 @@ import { ForceRing } from "./ForceRing";
 import { CheckAction } from "./CheckAction";
 import { PlayedBlocks } from "./PlayedBlocks";
 import { PlayForcesAction } from "./PlayForcesAction";
-import { usePlayForces } from "./playForces";
+import { playedShift, usePlayForces, type PlayPlan } from "./playForces";
+import { AxesGizmo } from "./AxesGizmo";
+import { gizmoSpots, workingDock } from "./axesLayout";
+import { WorkingPanel, defaultWorkingBody } from "./WorkingPanel";
 import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
 import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, isRound, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
@@ -167,6 +170,33 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = checkState === "done" && findings.length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The working is read from the answer the play was made from: undoing a turn of the axes clears the check, not the play.
+  const plan = usePlayForces((state) => state.plan), studentAxes = useSceneStore((state) => state.studentAxes);
+  const [played, setPlayed] = useState<{ plan: PlayPlan; reference: Analysis } | null>(null), [workingPick, setWorkingPick] = useState<string | null>(null);
+  useEffect(() => { if (plan && reference) setPlayed((last) => last?.plan === plan ? last : { plan, reference }); }, [plan, reference]);
+  useEffect(() => { setWorkingPick(null); }, [plan]);
+  const playedReference = plan && played?.plan === plan ? played.reference : null;
+  const workingBodyId = plan && playedReference ? (workingPick && plan.bodies.some(({ bodyId }) => bodyId === workingPick) ? workingPick : defaultWorkingBody(plan, studentForces)) : null;
+  // The panel docks where it covers no body, none of the played copies (from where they start to where the play ends) and no arrowhead of the student's.
+  const dock = useMemo(() => {
+    if (!plan) return null;
+    const boxes = plan.bodies.flatMap(({ bodyId, mine, real }) => {
+      const body = scene.bodies.find(({ id }) => id === bodyId);
+      if (!body) return [];
+      const pose = bodyPose(scene, body), r = BODY_SIZE * transform.scale * Math.SQRT1_2;
+      return [{ dx: 0, dy: 0 }, playedShift(mine, plan.seconds), playedShift(real, plan.seconds)].map(({ dx, dy }) => ({ ...transform.worldToScreen(pose.x + dx, pose.y + dy), r }));
+    });
+    return workingDock([...boxes, ...arrows.map(({ tip }) => ({ ...tip, r: 16 }))], size);
+  }, [plan, scene, transform, size, arrows]);
+  // Each gizmo keeps clear of the undo and redo, the bottom action row and, while it is open, the working panel.
+  const lines = useMemo(() => {
+    const segments = (points: number[]) => points.slice(0, -2).flatMap((_, index) => index % 2 ? [] : [{ from: transform.worldToScreen(points[index], points[index + 1]), to: transform.worldToScreen(points[index + 2], points[index + 3]) }]);
+    return [...scene.surfaces.flatMap((surface) => { const end = surfaceEnd(surface); return segments([surface.x, surface.y, end.x, end.y]).map((line) => ({ ...line, solid: true })); }), ...scene.ropes.flatMap((rope) => segments(ropePath(scene, rope)))];
+  }, [scene, transform]);
+  const spots = useMemo(() => gizmoSpots(bodies.map(({ id, x, y, halfSize, rotationDeg }) => ({ id, x, y, halfSize, rotationDeg })), arrows, lines, [
+    { x: 16, y: 16, width: 92, height: 46 }, { x: 0, y: size.height - 80, width: size.width, height: 80 },
+    ...(workingBodyId && dock ? [dock] : []),
+  ], size), [bodies, arrows, lines, size, workingBodyId, dock]);
   return <>
     <PushHands scene={scene} transform={transform} />
     {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
@@ -218,6 +248,8 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} bodies={bodies} arrows={arrows} size={size} activeKey={feedbackFindingId} step={feedbackStep} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
+    {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}
+    {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} axisDeg={studentAxes[workingBodyId] ?? 0} dock={dock} />}
     <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} runCheck={runCheck} centre={size.width / 2} />
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
   </>;
