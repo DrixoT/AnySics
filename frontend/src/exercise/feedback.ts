@@ -38,13 +38,14 @@ export function optionalForces(forces: StudentForce[], findings: Finding[]) {
   return forces.filter((force) => findings.some((finding) => finding.kind === "optional" && finding.studentForceId === force.id));
 }
 
-export type CheckCounts = { correct: number; wrong: number; optional: number };
+export type CheckCounts = { correct: number; wrong: number; missing: number; optional: number };
 
-/** Counts shown beside the Check button: correct drawn forces, blocking findings (wrong or missing), and optional findings. */
+/** Counts shown beside the Check button: correct drawn forces, wrong drawn forces, missing forces, and optional findings. */
 export function checkCounts(forces: StudentForce[], findings: Finding[]): CheckCounts {
   return {
     correct: correctForces(forces, findings).length,
-    wrong: blockingFindings(findings).length,
+    wrong: findings.filter((finding) => finding.kind !== "optional" && finding.kind !== "missing").length,
+    missing: findings.filter((finding) => finding.kind === "missing").length,
     optional: findings.filter((finding) => finding.kind === "optional").length,
   };
 }

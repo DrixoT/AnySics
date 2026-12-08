@@ -21,22 +21,48 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, step, size }: { flag
   const maxWidth = Math.min(416, size.width - 32), { width, height } = box, message = feedbackMessage(flag, step);
   useLayoutEffect(() => {
     if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) => setBox({ width: entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width, height: entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height }));
+    const measure = () => {
+      if (!ref.current) return;
+      const w = ref.current.offsetWidth, h = ref.current.offsetHeight;
+      setBox((prev) => prev.width === w && prev.height === h ? prev : { width: w, height: h });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, []);
+  }, [message, maxWidth]);
   const clampX = (x: number) => Math.max(16, Math.min(size.width - width - 16, x));
-  const candidates = [
+  const clampY = (y: number) => Math.max(16, Math.min(size.height - height - 16, y));
+  const primary = [
     { x: clampX(flag.x - width / 2), y: flag.y - height - 32 },
     { x: clampX(flag.x - width / 2), y: flag.y + 32 },
-    { x: flag.x + 32, y: flag.y - height / 2 },
-    { x: flag.x - width - 32, y: flag.y - height / 2 },
+    { x: flag.x + 32, y: clampY(flag.y - height / 2) },
+    { x: flag.x - width - 32, y: clampY(flag.y - height / 2) },
   ];
-  for (let y = 16; y + height <= size.height - 16; y += 24) candidates.push({ x: clampX(flag.x - width / 2), y });
+  const columns = new Set([
+    clampX(flag.x - width / 2),
+    clampX(flag.x - width + 24),
+    clampX(flag.x - 24),
+    clampX(flag.x - width - 32),
+    clampX(flag.x + 32),
+    16,
+    clampX(size.width - width - 16),
+  ]);
+  for (let x = 16; x + width <= size.width - 16; x += 24) columns.add(x);
+  const rows = new Set([clampY(flag.y - height - 32), clampY(flag.y + 32), clampY(flag.y - height / 2)]);
+  for (let y = 16; y + height <= size.height - 16; y += 16) rows.add(y);
+  const fallback: { x: number; y: number }[] = [];
+  for (const x of columns) for (const y of rows) fallback.push({ x, y });
+  const boxDist = ({ x, y }: { x: number; y: number }) => Math.hypot(Math.max(0, x - flag.x, flag.x - x - width), Math.max(0, y - flag.y, flag.y - y - height));
+  fallback.sort((a, b) => boxDist(a) - boxDist(b));
+  const candidates = [...primary, ...fallback];
   // The line must never hide the arrow or body it talks about: sample every arrow and body box as obstacles.
   const obstacles = [
     ...arrows.flatMap(({ start, tip }) => Array.from({ length: 7 }, (_, i) => ({ x: start.x + (tip.x - start.x) * i / 6, y: start.y + (tip.y - start.y) * i / 6, r: 10 }))),
-    ...bodies.map(({ x, y, halfSize }) => ({ x, y, r: halfSize * 1.42 })),
+    ...bodies.map(({ x, y, halfSize, rotationDeg }) => {
+      const rad = rotationDeg * Math.PI / 180;
+      return { x, y, r: halfSize * (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))) + 4 };
+    }),
     ...flags.map(({ x, y }) => ({ x, y, r: 24 })),
     ...checks.map(({ x, y }) => ({ x, y, r: 15 })),
   ];
@@ -45,8 +71,9 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, step, size }: { flag
     ?? candidates.find(({ x, y }) => x >= 16 && y >= 16 && x + width <= size.width - 16 && y + height <= size.height - 16
       && flags.every((other) => other.x + 24 <= x || other.x - 24 >= x + width || other.y + 24 <= y || other.y - 24 >= y + height));
   if (!point) return null;
-  const pointer = point.y + height <= flag.y ? "down" : point.y >= flag.y ? "up" : point.x > flag.x ? "left" : "right";
-  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 16, flag.y - point.y))}px` } as CSSProperties}>
+  const dx = Math.max(0, point.x - flag.x, flag.x - point.x - width), dy = Math.max(0, point.y - flag.y, flag.y - point.y - height);
+  const pointer = dy >= dx ? (point.y + height / 2 <= flag.y ? "down" : "up") : (point.x + width / 2 >= flag.x ? "left" : "right");
+  return <div ref={ref} role="status" data-feedback data-pointer={pointer} className="exercise-feedback feedback-popover absolute z-30 rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm" style={{ left: point.x, top: point.y, width: "max-content", maxWidth, "--flag-pointer-x": `${Math.max(16, Math.min(width - 24, flag.x - point.x - 4))}px`, "--flag-pointer-y": `${Math.max(16, Math.min(height - 20, flag.y - point.y - 4))}px` } as CSSProperties}>
     {message && <div>{message}</div>}
     <div role="img" aria-label={`Step ${step} of ${flag.steps}`} className="mt-2 flex justify-center gap-2">
       {Array.from({ length: flag.steps }, (_, index) => <span key={index} aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${index + 1 === step ? "bg-accent" : "bg-hairline"}`} />)}
@@ -98,6 +125,19 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
   const activeFlagOrder = new Map(placed.flags.filter((flag) => !flag.exiting).map((flag, index) => [flag.key, index]));
   const activeCheckOrder = new Map(placed.checks.filter((check) => !check.exiting).map((check, index) => [check.key, activeFlagOrder.size + index]));
   return <>
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible">
+      {placed.flags.map((flag) => {
+        const forceId = flag.findings[0].studentForceId;
+        if (!forceId || (overlay && flag.key !== activeKey)) return null;
+        const arrow = arrows.find(({ id }) => id === forceId);
+        if (!arrow) return null;
+        const dx = flag.x - arrow.tip.x, dy = flag.y - arrow.tip.y, dist = Math.hypot(dx, dy);
+        if (dist <= 14) return null;
+        const optional = flag.findings[0].kind === "optional", muted = optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding)));
+        const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
+        return <line key={`leader-${flag.key}`} data-flag-leader={forceId} x1={arrow.tip.x} y1={arrow.tip.y} x2={flag.x - dx / dist * 14} y2={flag.y - dy / dist * 14} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} strokeLinecap="round" className={`exercise-leader ${flag.exiting ? "exercise-leader-exit" : ""} ${muted ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} />;
+      })}
+    </svg>
     {placed.flags.map((flag) => {
       const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length;
       const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
@@ -108,7 +148,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
           onStep(next.active ? flag.key : null, next.step);
         }}>
           {optional ? <CircleDashed size={26} /> : <FlagPennant size={26} weight={missing ? "regular" : "fill"} />}
-          {missing && count >= 2 && <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums">+{count}<svg aria-hidden="true" width="8" height="6" viewBox="0 0 8 6" className="ml-px"><path d="M0.5 3h6M4.5 1l2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}
+          {missing && <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums">+{count}</span>}
           <CaretRight className="absolute right-0 top-1" size={12} weight="bold" />
         </button>
       </div>;

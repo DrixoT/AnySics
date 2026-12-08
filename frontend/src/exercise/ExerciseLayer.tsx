@@ -145,14 +145,15 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     if (!layout) return [];
     // Where the arrow's symbol is painted, in screen px, so a check mark never sits on it.
     const symbol = forceSymbol(force.type), box = symbol ? forceLabelBox(layout.start.x, layout.start.y, force.angleDeg, layout.length, symbol) : null, corner = box && transform.worldToScreen(box.x, box.y);
-    return [{ id: force.id, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg, ...(box && corner ? { label: { ...corner, width: box.width * transform.scale, height: box.height * transform.scale } } : {}) }];
+    return [{ id: force.id, bodyId: force.bodyId, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg, ...(box && corner ? { label: { ...corner, width: box.width * transform.scale, height: box.height * transform.scale } } : {}) }];
   }), [scene, studentForces, transform]);
   const correct = useMemo(
     () => checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings) : noCorrect,
     [checkState, unsupportedCheck, studentForces, findings],
   );
   const counts = useMemo(() => checkCounts(studentForces, findings), [studentForces, findings]);
-  const showResult = checkState === "done" && !unsupportedCheck && (counts.correct > 0 || counts.wrong > 0 || counts.optional > 0);
+  const allCorrect = checkState === "done" && !unsupportedCheck && blockingFindings(findings).length === 0;
+  const showResult = checkState === "done" && !unsupportedCheck && (counts.correct > 0 || counts.wrong > 0 || counts.missing > 0 || counts.optional > 0);
   const resultRef = useRef<HTMLDivElement>(null);
   const [resultWidth, setResultWidth] = useState(0);
   useLayoutEffect(() => {
@@ -162,7 +163,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const observer = new ResizeObserver(measure);
     observer.observe(resultRef.current);
     return () => observer.disconnect();
-  }, [showResult, counts.correct, counts.wrong, counts.optional]);
+  }, [showResult, counts.correct, counts.wrong, counts.missing, counts.optional]);
   useEffect(() => { useSceneStore.getState().select(null); }, [agentForceId]);
   const [coach, setCoach] = useState(readCoach);
   useEffect(() => {
@@ -179,7 +180,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const playShown = usePlayForces((state) => state.plan !== null || state.waiting);
   const busyLine = playShown || !!feedbackFindingId || checkState === "error" || (checkState === "done" && unsupportedCheck);
   // Every coach line sits beside the Check button (after the result chip when both show), wrapping before the 16px gutter, so it never covers the scene.
-  const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.optional > 0);
+  const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.missing > 0) + Number(counts.optional > 0);
   const chipWidth = showResult ? (resultWidth || visibleCounts * 40 + 24) : 0;
   const coachLeft = showResult ? size.width / 2 + 40 + chipWidth + 16 : size.width / 2 + 44;
   const coachSpot: React.CSSProperties = { left: coachLeft, bottom: showResult ? 24 : 34, maxWidth: Math.min(416, Math.max(120, size.width - coachLeft - 16)) };
@@ -192,7 +193,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     : blockingFindings(findings).length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: coachSpot }
     : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const pulseForces = checkState === "done" && blockingFindings(findings).length === 0 && !unsupportedCheck && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pulseForces = allCorrect && !reduceMotion;
   // The working is read from the answer the play was made from; turning the axes, or undoing a turn, keeps both.
   const plan = usePlayForces((state) => state.plan), studentAxes = useSceneStore((state) => state.studentAxes);
   const [workingPick, setWorkingPick] = useState<string | null>(null);
@@ -269,12 +270,12 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
-    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{findings.some(({ kind }) => kind === "optional") ? `, ${findings.filter(({ kind }) => kind === "optional").length} optional` : ""}</div>}
+    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}
     {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} axisDeg={studentAxes[workingBodyId] ?? 0} dock={dock} />}
-    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} runCheck={runCheck} centre={size.width / 2} />
+    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} allCorrect={allCorrect} runCheck={runCheck} centre={size.width / 2} />
     <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} /></div>
-    {showResult && <CheckResult ref={resultRef} counts={counts} left={size.width / 2 + 40} />}
+    {showResult && <CheckResult ref={resultRef} counts={counts} allCorrect={allCorrect} left={size.width / 2 + 40} />}
   </>;
 }
