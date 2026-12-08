@@ -7,11 +7,17 @@ university students. The canvas is the interface. It reads like a clean
 sheet of graph paper on a lab bench: calm, precise, a little warm, and
 inviting enough that a 17-year-old wants to drag a block onto it.
 
-There is almost no text. Controls are glyphs that look like the thing they
-create. The only words painted on screen are the wordmark "AnySics", a
-single feedback line when the student did something, a one-word tooltip on
-hover or focus, and physics notation exactly as it appears in a textbook
-(m, θ, μs, μk, g, F, N, f, T, a, mg, numbers with units).
+There is little text. Controls are glyphs that look like the thing they
+create, each with its name in small type: under the tool glyphs (Block,
+Surface, Pulley, Rope, Spring, Push) and beside the mode glyphs (Build,
+Exercise, Analyze), so nothing has to be found by hovering. The other words
+painted on screen are the wordmark "AnySics", a single feedback line when
+the student did something, a short how-to tooltip on hover or focus, the
+first-run guide and its help button, the Describe and Sketch buttons and,
+once opened, the student's own words or drawing (and Sketch's Pen and Text
+tool names) and the notes on what the AI assumed, and
+physics notation exactly as it appears in a textbook (m, θ, μs, μk, g, F,
+N, f, T, a, mg, numbers with units).
 
 - Density: 3, Art Gallery Airy. One canvas, very few controls.
 - Variance: 5, Offset Asymmetric. Rail flush left, primary action
@@ -21,13 +27,16 @@ hover or focus, and physics notation exactly as it appears in a textbook
 
 Laws applied everywhere:
 
-- Fitts: one 56px primary action per mode in a fixed bottom-centre slot.
+- Fitts: one action per mode in a fixed bottom-centre slot: Describe and
+  Sketch side by side in Build, the 56px primary action in Exercise and Analyze.
   The tool rail is flush with the left edge and the mode switch flush with
   the top edge, so both are edge targets. Contextual controls open where
   the pointer already is. Minimum hit area 44px.
-- Hick: top bar has exactly five controls. Five tool glyphs. Seven force
-  glyphs in a radial ring. Six preset thumbnails. No inspector panel, no
-  settings page, no nested menus.
+- Hick: the top bar holds the mode switch and four glyph buttons
+  (presets, theme, key, help). Eleven tool glyphs in two groups a hairline
+  apart (six that build a textbook setup, five that the physics engine
+  plays out). Seven force glyphs in a radial ring. Eight preset thumbnails. No inspector panel, no settings
+  page, no nested menus.
 
 ## 2. Color Palette & Roles
 
@@ -89,19 +98,47 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 - **Top bar:** 56px tall, Panel fill, hairline bottom border, flush to
   the top edge. Left: wordmark. Centre: mode switch. Right: presets,
-  theme, key glyphs. Nothing else.
-- **Mode switch:** segmented group of three 44px icon buttons (Build:
-  cube with a plus; Exercise: an arrow being drawn; Analyze: a play
-  triangle). Active segment in Cobalt fill with Panel-coloured glyph.
-- **Tool rail:** 72px wide, Panel fill, flush to the left edge, five 56px
-  glyph buttons stacked: block (filled square), surface (horizontal bar
-  with hatching; dragging its end handle tilts it into an incline), pulley
-  (wheel with axle), rope (curve with two end dots), applied force (arrow
-  with a small hand at its tail). The glyphs are the same vector shapes the
-  canvas draws. The rail exists only in Build: in Exercise and Analyze it
-  slides out (width 72 to 0, 280ms expo-out, inert) and the camera eases
-  the diagram into the space; it slides back in Build. Dragging a glyph onto
-  the canvas shows the real element as a dashed ghost with its snap target.
+  theme, key and help glyphs. Nothing else.
+- **First-run guide:** on a first visit, and from the help glyph, seven
+  cards walk the student through the work in order: welcome, build (the
+  rail), presets, Describe (its card sits above the button), Exercise,
+  Analyze, help. The screen dims except the
+  step's target, which keeps a 2px Cobalt ring; the card (Panel fill, 12px
+  radius, 340px, Geist 16px title and 14px body) sits beside it with step
+  dots, Back and Next or Done. Escape or the close glyph ends it, and it is
+  remembered as seen.
+- **Mode switch:** segmented group of three 112px buttons, each a glyph
+  and its name in Geist 14px (Build: cube; Exercise: a pencil drawing;
+  Analyze: a play triangle). Active segment in Cobalt fill with
+  Panel-coloured glyph and name. The tooltip says what the mode is for.
+- **Tool rail:** 72px wide, Panel fill, flush to the left edge, eleven
+  56px by 60px buttons stacked in two groups with a 40px Hairline between
+  them, each a glyph over its name in Geist 11px; the tooltip says how to
+  use the tool. The first six build a textbook setup: block (filled square;
+  once placed, selecting it offers the shape picker), surface (horizontal
+  bar with hatching; dragging its end handle tilts it into an incline, or
+  near straight up or down stands it up as a wall; dragged within 16px of
+  another surface's end, its start joins it, and its end joins another's
+  start the same way), pulley (wheel with axle; once placed, selecting it
+  offers its mass M), rope (curve with two end dots; a block clicked twice
+  is tied to a post), spring (a zigzag from a post), applied force (arrow
+  with a small hand at its tail). The other five are setups the physics
+  engine plays out in Analyze: car (a cabin on two wheels; placed driving
+  at 5 m/s along its surface, or to the right in the air), pendulum (a
+  stand with a ball on a rope; placed 3 m long, pulled out 30° to the
+  right, its ball where the pointer is), seesaw (a plank on a fulcrum; a
+  10 m plank pivoted in its middle), dominoes (a row on end, the first
+  tipping; six on the nearest surface that holds them, fewer on a short
+  one) and bricks (a wall in courses; three long and four high). Dominoes
+  and bricks stand only on a surface that is not a wall or a seesaw and no
+  steeper than 30°, at the nearest place clear of what stands there. The
+  glyphs are the same vector shapes the canvas draws. The rail exists only
+  in Build: in Exercise and Analyze it slides out (width 72 to 0, 280ms
+  expo-out, inert) and the camera eases the diagram into the space; it
+  slides back in Build. Dragging a glyph onto the canvas shows the real
+  element as a dashed ghost with its snap target; where it cannot go (a
+  fifth body, dominoes in the air) the ghost is Signal, nothing is placed
+  and the feedback line says why.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes replay or retry by state.
@@ -122,21 +159,147 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
   Flags never overlap each other, a body or an arrowhead, and the line never
   covers the arrow or body it talks about.
+- **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
+  and its name, bottom-centre with 24px clearance. It opens, in the same
+  place, a Panel card (8px radius, at most 640px wide): a three-line text
+  box in Geist 14px on Paper whose placeholder is a sample problem, a
+  close glyph and a 44px Cobalt send button (arrow) to its right, and one
+  Muted line under it ("Enter draws it on the board. Undo brings back
+  what was there."). Enter sends, Shift+Enter breaks the line, Escape
+  closes. While the AI works the text dims, the send button becomes a
+  stop square and a skeleton bar replaces the line. The AI writes a
+  sketch (what rests on what, what is tied to what, which way each slope
+  rises); the backend lays it out by fixed rules and the scene replaces
+  the board as one undo step, the camera easing to it. The board goes
+  along, so "make the slope 45°" changes the scene already there. A text
+  it cannot draw leaves the board alone and puts the reason on the line,
+  in Signal.
+- **Sketch:** in Build, a 44px Panel button with a Cobalt scribble glyph
+  and its name, right of Describe (8px apart). It makes the board the
+  page: the diagram steps back to 25% opacity, the rail to 40% (inert),
+  the canvas's other controls go away, and the pen draws 3px round strokes
+  in Ink right on the board. The ink is kept in board units, so it stays
+  where it was drawn. A Panel bar sits at the canvas's top centre (at most
+  760px wide, 16px from the top, 8px radius): a Pen / Text tool toggle
+  (Cobalt when on), undo and clear glyphs, an optional one-line caption on
+  Paper, a 44px Cobalt send button (arrow) and a close glyph; under them
+  one Muted line saying how a drawing is read (a line is a surface, an
+  upright one a wall, a box a block, a circle on a line a ball, with a dot
+  in it a cylinder and a circle in it a ring, any other circle a pulley,
+  an arrow from a block a push, a line from a block to its surface's end
+  (or the ceiling) a rope tied there, a zigzag a spring, Text writes values, and
+  a mass written in a pulley is its own). Text puts a small field where the board is
+  clicked; Enter places the value in Geist 18px. Ctrl+Z takes back the
+  last stroke or value (not the board's last edit), Escape closes; the
+  drawing stays for the next opening. Sending crops the board to the
+  drawing and sends it black on white as a PNG (at its size on screen, at
+  most 1568px on its long side), with its strokes, its typed values and
+  where it sits on the board. The AI reads it into the same sketch as
+  Describe and says where each surface, block, pulley and spring was
+  drawn; written values win over what the drawing shows. The backend
+  builds the scene there: each surface run fits its drawn ends, the blocks
+  sit along it where they were drawn, pulleys at their surface's end or
+  where drawn, hanging blocks at their drawn height. So the board lands
+  right under the ink, as one undo step with the notes card, and the ink
+  fades out over it. A drawing never changes the board: it is always a
+  new situation. While the AI works, the send button becomes a stop
+  square and a skeleton bar replaces the line; a drawing it cannot read
+  keeps Sketch open and puts the reason on the line, in Signal.
+- **Describe notes:** after a described scene lands, a 320px Panel card
+  at the canvas's top right lists, one line each, what the AI assumed
+  (Cobalt question glyph), left out (Signal eye-slash glyph) or drew more
+  simply (Muted glyph). A line about an element selects it, so its value
+  chips open beside it. The card stays while the board comes from that
+  description (edits included) and goes on undo, on a preset or another
+  description, or from its close glyph.
+- **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
+  glyph and its name, left of Check. It checks first if needed, then plays
+  the student's own forces taken literally (their size where they typed
+  one, else the real force's of that kind, else the block's weight) beside
+  the real motion: each block's copy moves by s = ½at² under the student's
+  ΣF (solid Ink outline, Ink dots, a ΣF arrow), and a dashed Muted ghost
+  moves as the block really does. The run lasts until the furthest block
+  has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
+  line above Check then compares the two motions (the same; another way;
+  into or off its surface; faster or slower), and a small key with a close
+  glyph tells the two blocks apart. Escape or an edit ends the play.
+- **Free-body view:** in Analyze, once an answer is shown, clicking a
+  block (or Enter on it) opens a 320px Panel card at the canvas's top left
+  and highlights the block. It draws the block alone with its forces from
+  the centre (length by size, force colours, symbols), the ∥ axis along
+  its motion (else up its surface) and the ⊥ axis across it as dashed
+  hairlines, the dashed parts of any force that lies along neither, and
+  the dashed Cobalt `a`. Under it, in Geist Mono, ΣF∥ = … = m·a and ΣF⊥ =
+  … = 0 (one vertical ΣF for a hanging block) with the answer's numbers
+  and a Cobalt tick when they add up, a Signal warning when they do not
+  (the AI's answer then breaks Newton's second law). Escape or its close
+  glyph ends it; a new answer closes it. Before it is first opened, a
+  one-time note in the same corner says it exists.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.
-- **Tooltip:** one word, Geist 12px, Ink fill with Panel text, appears on
-  hover and keyboard focus after 300ms.
+- **Tooltip:** a few words (a name, or how to use a tool), Geist 12px, Ink
+  fill with Panel text, appears on hover and keyboard focus after 300ms. A
+  tool held down or dragged from the rail keeps its tooltip shut.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
-- **Key gate:** centred card on a blurred canvas: key glyph, masked input
-  (`sk-ant-…` placeholder), arrow-right submit button, external-link glyph.
-  The one feedback line slot holds a Muted lock-glyph trust line ("The AI
-  uses your key, and it stays in this browser.") until a failure replaces
-  it in Signal.
+- **Key gate:** never blocks the app. Build and Exercise need no key (Check's
+  findings come from the solver, its hints fall back to the written ones).
+  The card opens when Analyze gets a 401 from the backend (no key anywhere,
+  or one Anthropic refused) and runs that Analyze again once a key is
+  accepted; the top bar's key glyph opens it too, and Escape, the close
+  glyph or a click outside dismiss it. Centred card on a blurred canvas: key
+  glyph, masked input (`sk-ant-…` placeholder), arrow-right submit button,
+  one sentence on why Analyze needs a key, a "Get a key in Anthropic
+  Console" link, and the feedback line slot with a Muted lock-glyph trust
+  line ("The AI uses your key, and it stays in this browser.") until a
+  failure replaces it in Signal.
+- **Regime strip:** in Build, under the selected element's values, one
+  144px Panel card describes the value last hovered or focused (else the
+  first that can tip the scene: m, θ, μs, F or k; μk never changes the
+  regime). Across the value's range (all of θ and μs; a mass, push or
+  stiffness up to a range that doubles past the value, mass and k on a log
+  scale), a bar shows where the solver says the scene stays at rest
+  (hatched, Friction colour) and where it moves (Ink for the first way,
+  Cobalt for the second), an Ink triangle marks the current value, each
+  change carries its value in Mono 10px, and a small key names the states
+  ("at rest", "moves down the slope"). It is computed by the backend's
+  solver (`POST /api/regimes`), so it always agrees with Analyze, and it
+  is not asked again while the value itself is dragged. A scene with a
+  body already moving shows no strip: the solver's regimes are for a scene
+  let go from rest.
 - **Selection cluster:** the selected element's scrubbers plus a 44px
   delete button, placed beside it on the side away from its surface and
-  clear of ropes and the pulley.
+  clear of ropes and the pulley. A pulley's own cluster, and a pendulum's,
+  takes the side the rest of the scene leaves clear, and the pulley's `μ 0`
+  chip moves off the wheel's upper right when the cluster or a rope is
+  there. The scrubbers by element: a body's m (with the μs and μk under a
+  stacked block) and, for a body free to move (no rope or rope to a post
+  holds it, it hangs from no spring, it sits on nothing and carries
+  nothing; a spring to a post along its surface may hold it), its
+  starting speed: v
+  along its surface (negative runs back toward the surface's start), or vx
+  and vy in the air; a surface's θ, μs and μk, a seesaw's plank mass M and
+  pivot d (metres from its left end) in place of θ; a push's F, a spring's
+  k, a pulley's M; a pendulum's θ (from straight down, at most 80°) and L
+  (from the hook to the ball's centre, 1.2 m to 6 m), on its rope; a row of
+  dominoes' n, a wall's n with a Muted horizontal arrow (how long) and n
+  with a vertical one (how high), and each piece's m. A count moves one
+  step per 12px of drag, and as a row grows it moves along its surface to
+  stay clear of what stands beside it.
+- **Shape picker:** in the cluster of a body that stands alone (not on a
+  block, carrying none, with no spring), above delete: a 144px segmented
+  group of four glyphs drawn with the canvas's own marks (Block, Ball,
+  Cylinder, Ring), the chosen one in Cobalt. The tooltip says what each
+  does (Block: slides; Ball: rolls, I = 2/5 m r²). A change is one undo
+  step, and the scene's values stay as they were.
+- **Post end picker:** in the cluster of a rope tied to a post on a
+  surface, above delete: a 144px segmented pair of glyphs, the block tied
+  to a post at either end of its surface, tilted as the surface is; the
+  post's end in Cobalt. The tooltip names the end (left or right on a
+  level surface, bottom or top on a slope or a wall). An end with a block
+  or a pulley in the way, or with no room before the block, is disabled
+  and its tooltip says why. A change is one undo step.
 - **Failure lines:** a failed request shows one plain line centred just
   above the primary action, pointing down at it; the action becomes retry.
 - **Loaders:** skeleton blocks matching the control's footprint. No
@@ -146,11 +309,68 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 - Bodies: Ink-stroked rounded squares (2px stroke, 4px radius) with a
   light Panel fill. The mass value sits inside in mono: `2.0 kg`.
+- Round bodies (a ball, a cylinder, a ring, which roll): an Ink circle as
+  wide as a block, with the same stroke, fill and shadow. A ball has a
+  short Muted shine at its upper left; a cylinder, a Muted rim just inside
+  its edge (a disc seen end on); a ring, a thick rim tinted Muted around a
+  hollow centre. A short Ink tick at the top of the rim turns with the
+  body as it rolls (by its travel over its radius) or as it slips (by the
+  turn kinetic friction gives it), and the mass value stays upright, a
+  size smaller so it clears the marks. Their ghosts in Analyze are dashed
+  circles, and the net-pull gauge stands down while one rests on a rough
+  surface, since it rolls under any pull (and while a rope to a post can
+  hold a block, since the rope takes what friction cannot).
 - Surfaces: 3px Ink line with short 45° hatching underneath, the
   textbook ground symbol. Inclines are a filled right triangle with the
-  same hatching on the base and a θ arc at the base corner.
-- Pulley: circle with axle dot and a short bracket to its mount.
+  same hatching on the base and a θ arc at the base corner. A wall (a
+  surface stood upright at 90° or -90°) is the same line standing, hatched
+  on the side away from its blocks, with no wedge, θ arc or θ chip; the
+  blocks against it are drawn upright, a push into it is drawn as a push
+  onto the block, and a pulley on top of it has the larger wheel so the
+  block hanging from it clears the wall.
+- Pulley: circle with axle dot and a short bracket to its mount. A pulley
+  with mass (its M scrubber above 0 kg; 0 is massless) is a solid disc the
+  rope turns: the wheel is tinted Muted, its mass sits inside in mono in
+  place of the axle dot, and a short Ink tick on its bottom rim turns with
+  the rope in Analyze (by the rope's run over its radius). While it turns,
+  each block's tension arrow carries that side's own value, since the rope
+  pulls the two sides differently.
 - Rope: 2px Muted Ink line, straight segments over the pulley.
+- Rope to a post: the same 2px Muted line from a fixed post to the
+  block's near face, at the block's centre height. The post is a
+  spring's: a 3px Ink line one block high standing on the surface's end,
+  hatched in Hairline on its far side; a hook is a bar one block wide
+  over a hanging block, hatched above, the rope running straight down to
+  the block's top. The rope only pulls: friction holds what it can and
+  the rope takes the rest, its value sitting on its block's tension arrow.
+  When the block moves toward the post in Analyze the rope goes slack and
+  sags (toward the surface, never through it), and the block stops just
+  short of the post.
+- Car: as wide as a block, a chassis with a cabin facing the way it
+  starts, on two Ink wheels whose spokes turn as they roll; its mass sits
+  on the chassis. It never stacks, hangs from a spring or changes shape.
+  A spring from a post along its surface may hold it (new on a car, it is
+  stiff for its mass: 2 N/m a kilogram, at most 2000 N/m), and it keeps its
+  speed, so it drives off stretching or squeezing the spring.
+- Pendulum: a ball on a 2px Muted rope from a small hook ring at the end
+  of a stand's arm: a 3px Ink post on a hatched foot, standing clear of
+  the widest swing. In Build a Cobalt handle on the hook (shown while the
+  rope or the ball is hovered or selected) carries the whole pendulum, and
+  dragging the ball swings it, at most 80° out, its rope 1.2 m to 6 m.
+- Seesaw: a plank on a triangular fulcrum that stands on a hatched ground
+  of its own, 64 below the plank. In Build it stays level: its end handle
+  only makes it longer or shorter, its fulcrum standing where it stands,
+  and a Cobalt handle at its pivot slides along it.
+- Dominoes and bricks: small Panel boxes outlined in Ink at 1.5px;
+  dominoes 10 by 52 with a Muted line across the middle, 34 apart; bricks
+  36 by 18 in courses. A row slides along its surface when dragged (its
+  whole span takes the pointer, gaps included) and settles a hand's
+  breadth clear of the blocks and rows beside it.
+- Starting velocity: in Build, a body that starts moving carries a 2px
+  dashed Cobalt arrow from its edge the way it moves, longer the faster
+  (8px per m/s, from 28 to 120), with a mono `v` at its head.
+- Joined surfaces: a surface whose start meets another's end runs on from
+  it, and in Analyze the physics engine rounds the valley between them.
 - Force arrows: 3px stroke in force colour, filled triangular head, symbol
   in mono next to the head. Length proportional to magnitude in Analyze.
 - AI answer arrows carry a small Cobalt diamond at their tail.
@@ -170,15 +390,29 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - Acceleration: a 44px dashed Cobalt arrow with an open head beside each
   moving body, parallel to its travel, carries the `a` label (the AI's
   claim). Every analyze label keeps clear of arrows, ropes and bodies.
+- One badge per system: blocks tied by the rope share one speed and one
+  acceleration, so the `v` over `a` badge appears once, beside the block
+  with the most room; every moving block keeps its own v and a arrows.
+- Labels ride with their body after being laid out on the final frame.
+  Where two bodies' labels meet mid-run, the lower-ranked one (badge, then
+  a spring's x, then a valued tension, then a symbol) hides for that frame
+  and its arrow stays.
 - Values on demand: hovering, focusing or tapping an AI arrow shows one
   chip (`N 17.0 N`: symbol in its force colour, value in Ink, unit Muted).
+- Spring run: a block let go on a spring, or a car driving off on one,
+  swings on it. Its arrows, `a` and labels are those of each instant, on
+  one scale over the whole run; the spring's arrow reads its value then
+  (`Fs = 5708.2 N`), and the `a` arrow hides while `a` is zero (a car
+  passing the natural length). The free-body view sums the same instant.
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
 
 ## 6. Layout Principles
 
 - Shell: top bar 56px, rail 72px, canvas fills the rest. 1280 and 768 are
   real layouts; at 768 the rail glyphs shrink to 48px visual (still 44px
-  hit). Below 640px a single centred laptop glyph and one feedback line
+  hit). On a window under 820px tall the rail's buttons tighten to 52px,
+  under 680px to 44px with their names hidden (the tooltips still name
+  them), and past that the rail scrolls. Below 640px a single centred laptop glyph and one feedback line
   replace the app.
 - Shape lock: 8px radius on controls and popovers, 12px on the key card,
   circles only for the force ring. No pills.
@@ -191,7 +425,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   `--dur-arrow`, `--dur-rail` (280ms).
 - Camera: the diagram eases to a new framing over 320ms (preset load,
   added element, rail slide, resize) and holds still while a drag or scrub
-  is in progress.
+  is in progress. A board built from a drawing keeps the view it was drawn
+  in (moving only if the board would touch its edge) while the ink fades
+  out over it in 900ms, then eases to its usual framing.
 - Mode switch: the Cobalt indicator slides between segments; mode overlays
   fade in over 150ms; the diagram itself stays put. Theme changes crossfade
   the whole page (View Transitions) in 200ms.
@@ -208,7 +444,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 ## 8. Anti-Patterns (Banned)
 
-No labels, headings, section titles, helper text or empty-state copy. No
+No headings, section titles or empty-state copy; the only labels are the
+tool and mode names, Describe, Sketch and its Pen and Text, and the
+only helper text is the tooltips, the key dialog's sentence, the describe
+box's line, Sketch's line and the
+first-run guide. No
 emojis. No Inter. No pure black. No neon or outer glows. No gradient text.
 No em-dashes or en-dashes in any string. No three equal cards. No
 decorative dots. No spinners. No eyebrows. No pills. No hand-drawn

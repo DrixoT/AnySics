@@ -161,10 +161,17 @@ def test_case_12_flat_table_with_hanging_mass_moves():
     assert_close(result.tension, 8.624)
 
 
-def test_unsupported_setup_reports_reason():
+def test_a_block_with_nothing_holding_it_falls_freely():
     result = solve(scene(bodies=[body("a", "A", 2, None)]))
+    assert result.supported and result.regime == "moving"
+    assert_close(result.acceleration, 9.8)
+    assert result.hint == "Only gravity acts, so the block falls at 9.80 m/s²."
+
+
+def test_unsupported_setup_reports_reason():
+    result = solve(scene(surfaces=[surface()], bodies=[body(), body("b", "B", 1, x=0, y=0)]))
     assert not result.supported
-    assert result.reason == "A hanging block needs a rope over a pulley."
+    assert result.reason == "Keep blocks on one surface from overlapping."
 
 
 def flat_b1(*, pulley_x, hanging_x, mass_a=2, mass_b=1, mu_s=0.2, mu_k=0.1, applied=()):
@@ -220,7 +227,7 @@ def test_force_on_hanging_block_is_unsupported():
         applied=[{"id": "push", "bodyId": "a", "magnitude": 5, "angleDeg": 0}],
     ))
     assert not result.supported
-    assert result.reason == "Apply the force to a block resting on a surface."
+    assert result.reason == "On a block in the air, aim the push straight up or down."
 
 
 def test_pulley_left_of_a_flat_block_pulls_it_left():

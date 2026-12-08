@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, Pause, Play } from "@phosphor-icons/react";
-import { analyze, friendlyError } from "./api";
+import { ApiError, analyze, friendlyError } from "./api";
+import { useKeyAccess } from "../app/keyAccess";
 import type { Analysis } from "./api";
 import { start } from "./animate";
 import { beats } from "./beats";
@@ -8,6 +9,7 @@ import { holdClock, nextInstant, primaryAction, seekClock, tickClock, type Playb
 import { logEvent } from "../events";
 import type { Scene } from "../scene/types";
 import type { Mode } from "../scene/store";
+import { playable } from "./physics";
 
 export type PlaybackState = {
   answer: Analysis | null;
@@ -60,7 +62,7 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
   useEffect(() => () => { runId.current++; cancel.current?.(); }, []);
 
   /** Where the run ends now, in ms: read on every frame, since a resize can change the run's length mid-play. */
-  const endOf = (result: Analysis) => { const timing = beats(result, travelRef.current(result)); return timing.motionStart + timing.motion; };
+  const endOf = (result: Analysis) => { const travel = travelRef.current(result), timing = beats(result, travel, travel > 0); return timing.motionStart + timing.motion; };
   /** Run the clock from `from` ms until the current end; the animation is open-ended and stops when the clock is done. */
   const runFrom = (result: Analysis, from: number) => {
     setStatus("playing"); setRunMs(endOf(result));
@@ -86,12 +88,17 @@ export function useAnalyzePlayback(scene: Scene, mode: Mode, travelFor: (answer:
       const result = await analyze(scene);
       if (id !== runId.current || mode !== "analyze") return;
       logEvent("analyze", { regime: result.answer.regime, acceleration: result.answer.acceleration });
-      setAnswer(result.answer); play(result.answer);
+      const answer = playable(scene, result.answer);
+      setAnswer(answer); play(answer);
     } catch (cause) {
       if (id !== runId.current) return;
       setError(friendlyError(cause, "analyze")); setStatus("error");
+      // No key, or one Anthropic refused: ask for one, then run this Analyze again (dismissing leaves Retry).
+      if (cause instanceof ApiError && cause.status === 401) useKeyAccess.getState().ask(() => runRef.current(), cause.detail);
     }
   }, [mode, play, scene, status]);
+  const runRef = useRef(run);
+  runRef.current = run;
   const replay = useCallback(() => { if (answer?.supported) play(answer); }, [answer, play]);
   // The caller clamps `t` to the current run; the motion beat starts at the same time whatever the run's length.
   const seek = useCallback((t: number) => {

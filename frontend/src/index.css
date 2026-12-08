@@ -91,11 +91,33 @@
 .animate-ui-state[data-state="closed"] { animation: ui-state-closed var(--dur-ui) var(--ease-out-expo); }
 
 .shell-rail { width: 72px; flex-shrink: 0; overflow: hidden; transition: width var(--dur-rail) var(--ease-out-expo); }
-.shell-rail > * { height: 100%; transition: transform var(--dur-rail) var(--ease-out-expo); }
+.shell-rail > * { height: 100%; transition: transform var(--dur-rail) var(--ease-out-expo), opacity var(--dur-ui) var(--ease-out-expo); }
 .shell-rail[data-collapsed="true"] { width: 0; }
 .shell-rail[data-collapsed="true"] > * { transform: translateX(-100%); }
-.mode-indicator { position: absolute; left: 4px; top: 4px; width: 44px; height: 44px; border-radius: var(--radius); background: var(--accent); pointer-events: none; transition: transform var(--dur-ui) var(--ease-out-expo); }
-.mode-switch [data-slot="toggle-group-item"] { position: relative; width: 44px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }
+.shell-rail[data-dimmed="true"] > * { opacity: .4; }
+/* Sketch: a drawing's ink stays a moment over the board built under it, then fades out. */
+@keyframes sketch-ink-out { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
+.sketch-ink-out { animation: sketch-ink-out 900ms var(--ease-out-expo) forwards; }
+.mode-indicator { position: absolute; left: 4px; top: 4px; width: var(--mode-width); height: 44px; border-radius: var(--radius); background: var(--accent); pointer-events: none; transition: transform var(--dur-ui) var(--ease-out-expo); }
+.mode-switch { --mode-width: 112px; }
+.mode-switch [data-slot="toggle-group-item"] { position: relative; width: var(--mode-width); gap: 6px; background: transparent; color: var(--muted); transition: color var(--dur-ui) var(--ease-out-expo); }
+.mode-label { font-family: var(--font-sans); font-size: 14px; line-height: 1; }
+.tool-label { font-family: var(--font-sans); font-size: 11px; line-height: 1; letter-spacing: 0.01em; }
+/* The tool rail: eleven tools in two groups a hairline apart. On a short window the buttons tighten (still 44px hit), then the rail scrolls. */
+.tool-rail { padding: 12px 0; gap: 6px; scrollbar-width: none; }
+.tool-rail::-webkit-scrollbar { display: none; }
+.tool-button { height: 60px; gap: 4px; }
+.tool-glyph { width: 28px; height: 28px; }
+.tool-divider { flex-shrink: 0; width: 40px; height: 1px; margin: 2px 0; background: var(--hairline); }
+@media (max-height: 820px) {
+  .tool-rail { padding: 8px 0; gap: 2px; }
+  .tool-button { height: 52px; gap: 3px; }
+  .tool-glyph { width: 24px; height: 24px; }
+}
+@media (max-height: 680px) {
+  .tool-button { height: 44px; }
+  .tool-button .tool-label { display: none; }
+}
 .mode-switch [data-slot="toggle-group-item"][data-state="on"] { color: var(--on-accent); }
 @keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .mode-overlays { animation: ui-fade-in 150ms var(--ease-out-expo); }
@@ -134,3 +156,9 @@ button { cursor: pointer; }
 *::-webkit-scrollbar-track { background: var(--paper); }
 *::-webkit-scrollbar-thumb { background: var(--muted); border: 2px solid var(--paper); border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } .force-pulse { display: none; } [data-force-ring] button { animation: none !important; opacity: 1; } }
+
+/* First-run guide: the screen dims except the step's target, which stays lit with a Cobalt ring. */
+.guide-dim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 32%, transparent); }
+.guide-spotlight { position: absolute; border-radius: 10px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--ink) 32%, transparent); outline: 2px solid var(--accent); outline-offset: 0; pointer-events: none; transition: left var(--dur-ui) var(--ease-out-expo), top var(--dur-ui) var(--ease-out-expo), width var(--dur-ui) var(--ease-out-expo), height var(--dur-ui) var(--ease-out-expo); }
+.guide-card { box-shadow: 0 18px 50px color-mix(in srgb, var(--ink) 18%, transparent); animation: ui-fade-in var(--dur-ui) var(--ease-out-expo); transition: left var(--dur-ui) var(--ease-out-expo), top var(--dur-ui) var(--ease-out-expo); }
+@media (prefers-reduced-motion: reduce) { .guide-spotlight, .guide-card { transition: none; animation: none; } }

@@ -29,7 +29,7 @@ describe("scene store", () => {
     const { springs, version, ...old } = structuredClone(presets[0]);
     expect([version, springs]).toEqual([2, []]);
     const saved = JSON.stringify({ ...old, version: 1 });
-    expect(restoreScene(saved)).toEqual({ ...old, version: 2, springs: [] });
+    expect(restoreScene(saved)).toEqual({ ...old, version: 2, springs: [], tethers: [] });
     expect(restoreScene(JSON.stringify({ ...old, version: 1, springs: [{ id: "k" }] }))).toEqual(presets[2]);
   });
 

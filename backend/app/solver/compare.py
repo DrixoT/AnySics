@@ -1,53 +1,51 @@
-from app.schemas import Analysis, Finding, StudentForce
+from app.schemas import Analysis, Finding, Force, StudentForce
 
 
 def _angle_difference(first: float, second: float) -> float:
     return abs((float(first) - float(second) + 180) % 360 - 180)
 
 
+def _finding(kind: str, student: StudentForce | None, ref: Force | None, body_id: str, force_type: str) -> Finding:
+    return Finding(
+        kind=kind, bodyId=body_id, forceType=force_type,
+        studentForceId=student.id if student else None,
+        expectedAngleDeg=ref.angleDeg if ref else None,
+        expectedMagnitude=ref.magnitude if ref else None,
+    )
+
+
 def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Finding]:
-    expected = {(force.bodyId, force.type): force for force in reference.forces}
-    seen: set[tuple[str, str]] = set()
+    """The student's forces against the solver's, block by block and kind by kind.
+
+    A block can feel two forces of one kind (two ropes, or the floor's and the top block's normal force on a block
+    under another), so each student arrow is matched to the solver force of its kind with the same agent, else to the
+    one closest in direction. Forces the laws leave open (`optional`) are never missing, only checked when drawn.
+    """
+    unmatched = list(reference.forces)
     findings: list[Finding] = []
 
     for student in student_forces:
-        key = (student.bodyId, student.type)
-        ref = expected.get(key)
-        if student.type in {"motion", "air"} or ref is None or key in seen:
-            findings.append(Finding(
-                kind="extra", bodyId=student.bodyId, forceType=student.type,
-                studentForceId=student.id, expectedAngleDeg=None, expectedMagnitude=None,
-            ))
+        candidates = [ref for ref in unmatched if ref.bodyId == student.bodyId and ref.type == student.type]
+        if student.type in {"motion", "air"} or not candidates:
+            findings.append(_finding("extra", student, None, student.bodyId, student.type))
             continue
-        seen.add(key)
+        ref = next((item for item in candidates if item.exertedBy == student.exertedBy), None) \
+            or min(candidates, key=lambda item: _angle_difference(student.angleDeg, item.angleDeg))
+        unmatched.remove(ref)
         if _angle_difference(student.angleDeg, ref.angleDeg) > 10:
             kind = "misdirected"
         elif student.exertedBy != ref.exertedBy:
             kind = "wrong_agent"
-        elif student.magnitude is not None and (
+        elif student.magnitude is not None and not ref.optional and (
             (ref.magnitude == 0 and student.magnitude != 0)
             or (ref.magnitude != 0 and abs(student.magnitude - ref.magnitude) / ref.magnitude > 0.05)
         ):
             kind = "wrong_magnitude"
         else:
             continue
-        findings.append(Finding(
-            kind=kind,
-            bodyId=student.bodyId,
-            forceType=student.type,
-            studentForceId=student.id,
-            expectedAngleDeg=ref.angleDeg,
-            expectedMagnitude=ref.magnitude,
-        ))
+        findings.append(_finding(kind, student, ref, student.bodyId, student.type))
 
-    for key, ref in expected.items():
-        if key not in seen:
-            findings.append(Finding(
-                kind="missing",
-                bodyId=ref.bodyId,
-                forceType=ref.type,
-                studentForceId=None,
-                expectedAngleDeg=ref.angleDeg,
-                expectedMagnitude=ref.magnitude,
-            ))
+    for ref in unmatched:
+        if not ref.optional:
+            findings.append(_finding("missing", None, ref, ref.bodyId, ref.type))
     return findings

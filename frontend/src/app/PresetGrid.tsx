@@ -12,7 +12,7 @@ import { sceneBounds } from "../scene/geometry";
 
 function SceneSketch({ scene }: { scene: Scene }) {
   const tokens = useThemeTokens();
-  const { minX, minY, maxX, maxY } = sceneBounds(scene), width = maxX - minX, height = maxY - minY, scale = Math.min(104 / Math.max(1, width), 64 / Math.max(1, height));
+  const { minX, minY, maxX, maxY } = sceneBounds(scene), width = maxX - minX, height = maxY - minY, scale = Math.min(104 / Math.max(1, width), 64 / Math.max(1, height), .4);
   return <div aria-hidden="true" className="pointer-events-none"><KonvaStage width={120} height={80}><Layer><Group x={(120-(maxX-minX)*scale)/2-minX*scale} y={(80-(maxY-minY)*scale)/2-minY*scale} scaleX={scale} scaleY={scale}><SceneDrawing scene={scene} tokens={tokens} mini /></Group></Layer></KonvaStage></div>;
 }
 

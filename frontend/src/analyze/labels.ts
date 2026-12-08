@@ -1,14 +1,18 @@
-import { BODY_SIZE, SPRING_WIDTH, bodyPose, forceEdgePoint, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, surfaceEnd, surfaceNormal } from "../scene/geometry";
-import type { Body, Scene, Spring, Surface } from "../scene/types";
+import { BODY_SIZE, SPRING_WIDTH, bodyPose, cliffDepth, forceAnchor, fulcrumOf, isWall, pieceCorners, piecePoses, postMark, pulleyRadius, ropePath, sceneBounds, signed, slopeUnit, springDimension, springGeometry, springPoints, standOf, supportSurface, surfaceEnd, surfaceNormal, tetherGeometry, tetherPoints } from "../scene/geometry";
+import { pieceSize } from "../scene/validate";
+import { physicsRun, physicsSceneAt } from "./physics";
+import type { Body, Pieces, Rope, Scene, Spring, Surface, Tether } from "../scene/types";
 import type { Analysis } from "./api";
-import { displacementAt, FORCE_ARROW_MAX_WORLD, ropeDisplacements } from "./displacement";
+import { accelerationOf, FORCE_ARROW_MAX_WORLD, movesOf, runEnd, runSceneAt } from "./displacement";
 import { overlaps } from "./beats";
 import { answerAt, springRun, springSceneAt, type ShownAnalysis } from "./oscillation";
 import { RUN_SECONDS } from "./displacement";
 
 export type LabelRect = { x: number; y: number; width: number; height: number };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
-export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment };
+export type AnalyzeLabel = LabelRect & { kind: "acceleration" | "velocity" | "force" | "tension" | "stretch"; text: string; bodyId?: string; color: "ink" | "force-friction" | "force-applied" | "force-tension" | "force-normal" | "force-gravity" | "force-spring"; marker?: Segment; vector?: Segment;
+  /** Draws its `a` marker or `v` lane but no text: the badge is shown once, on another body tied to this one. */
+  hidden?: boolean };
 type Point = { x: number; y: number };
 type Obstacles = { segments: Segment[]; rects: LabelRect[] };
 
@@ -34,11 +38,11 @@ function forceSegments(scene: Scene, answer: ShownAnalysis, _scale = 1) {
     const body = scene.bodies.find(({ id }) => id === force.bodyId);
     // A force that is momentarily zero (a spring crossing its natural length) has no arrow.
     if (!body || !(force.magnitude > 1e-9)) return [];
-    const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg);
     // A spring run shares one scale over the run (a short arrow still keeps 14 units, so its head reads); others 3 units per newton.
-    const length = answer.newtonLength ? Math.max(14, force.magnitude * answer.newtonLength) : Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD), angle = -force.angleDeg * Math.PI / 180;
-    const direction = { x: Math.cos(angle), y: Math.sin(angle) };
-    return [{ index, force, body, start, length, direction, end: { x: start.x + direction.x * length, y: start.y + direction.y * length } }];
+    const length = answer.newtonLength ? Math.max(14, force.magnitude * answer.newtonLength) : Math.min(Math.max(24, Math.min(160, force.magnitude * 3)), FORCE_ARROW_MAX_WORLD);
+    // Tail on the face it points out of, or drawn as a push when a touching or stacked block covers that face.
+    const { start, end, direction, pushed } = forceAnchor(scene, body, force.angleDeg, length);
+    return [{ index, force, body, start, length, direction, end, pushed }];
   });
 }
 
@@ -52,10 +56,22 @@ export const COLLINEAR_GAP = 14;
  */
 export function aiForceSegments(scene: Scene, answer: ShownAnalysis, scale = 1) {
   const segments = forceSegments(scene, answer, scale);
-  return segments.map((item) => {
-    const group = segments.filter((other) => other.body.id === item.body.id && Math.abs(((other.force.angleDeg - item.force.angleDeg) % 360 + 540) % 360 - 180) < 1 && Math.hypot(other.start.x - item.start.x, other.start.y - item.start.y) < 1);
+  // Arrows on one body that lie along one line and overlap (either way along it) form a group, spread across its first arrow's line.
+  const overlap = (a: (typeof segments)[number], b: (typeof segments)[number]) => {
+    if (a.body.id !== b.body.id) return false;
+    const cross = (point: Point) => (point.x - a.start.x) * a.direction.y - (point.y - a.start.y) * a.direction.x;
+    if (Math.abs(cross(b.start)) > 1 || Math.abs(cross(b.end)) > 1) return false;
+    const along = (point: Point) => (point.x - a.start.x) * a.direction.x + (point.y - a.start.y) * a.direction.y;
+    const low = Math.min(along(b.start), along(b.end)), high = Math.max(along(b.start), along(b.end));
+    return Math.min(high, a.length) - Math.max(low, 0) > 1 || (Math.abs(along(b.start)) < 1 && Math.abs(cross(b.start)) < 1);
+  };
+  const groupOf = segments.map((_, index) => index);
+  const root = (index: number): number => groupOf[index] === index ? index : root(groupOf[index]);
+  segments.forEach((a, i) => segments.forEach((b, j) => { if (j > i && overlap(a, b)) groupOf[root(j)] = root(i); }));
+  return segments.map((item, index) => {
+    const group = segments.filter((_, other) => root(other) === root(index));
     if (group.length < 2) return item;
-    const shift = (group.indexOf(item) - (group.length - 1) / 2) * COLLINEAR_GAP, across = { x: -item.direction.y * shift, y: item.direction.x * shift };
+    const lead = group[0].direction, shift = (group.indexOf(item) - (group.length - 1) / 2) * COLLINEAR_GAP, across = { x: -lead.y * shift, y: lead.x * shift };
     return { ...item, start: { x: item.start.x + across.x, y: item.start.y + across.y }, end: { x: item.end.x + across.x, y: item.end.y + across.y } };
   });
 }
@@ -69,6 +85,35 @@ export function springBox(scene: Scene, spring: Spring): LabelRect | null {
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
+/** A rope to a post as drawn in Analyze, its post (or hook bar) and the rope, sagging or not, as one box. */
+export function tetherBox(scene: Scene, tether: Tether): LabelRect | null {
+  const layout = tetherGeometry(scene, tether);
+  if (!layout) return null;
+  const mark = postMark(layout), points = [...tetherPoints(layout, tether.length), mark.start.x, mark.start.y, mark.end.x, mark.end.y];
+  // A pendulum's stand: its foot on the ground, its post and the arm out to the hook.
+  const stand = standOf(scene, tether);
+  if (stand) points.push(stand.foot.from, stand.footY, stand.foot.to, stand.footY + 10, stand.postX, stand.armY, stand.hookX, stand.armY);
+  const xs = points.filter((_, index) => index % 2 === 0), ys = points.filter((_, index) => index % 2 === 1);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** What a surface stands on besides its line: a seesaw's fulcrum and ground, the ground under a landing across a gap. */
+export function groundBoxes(scene: Scene, surface: Surface): LabelRect[] {
+  const fulcrum = fulcrumOf(surface), cliff = cliffDepth(scene, surface), end = surfaceEnd(surface);
+  return [
+    ...(fulcrum ? [{ x: fulcrum.ground.from, y: fulcrum.pivot.y, width: fulcrum.ground.to - fulcrum.ground.from, height: fulcrum.groundY + 10 - fulcrum.pivot.y }] : []),
+    ...(cliff > 0 ? [{ x: Math.min(surface.x, end.x), y: Math.min(surface.y, end.y), width: Math.abs(end.x - surface.x), height: cliff }] : []),
+  ];
+}
+
+/** Axis-aligned box around a row of dominoes or a stack of bricks as they stand (or lie) in `scene`. */
+export function piecesBox(scene: Scene, pieces: Pieces): LabelRect | null {
+  const size = pieceSize(pieces), corners = piecePoses(scene, pieces).flatMap((pose) => pieceCorners(pose, size));
+  if (!corners.length) return null;
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
 /** Axis-aligned box around a (possibly rotated) body. */
 export function bodyBox(scene: Scene, body: Body): LabelRect {
   const pose = bodyPose(scene, body), angle = pose.rotationDeg * Math.PI / 180;
@@ -79,6 +124,8 @@ export function bodyBox(scene: Scene, body: Body): LabelRect {
 /** Axis-aligned box around a surface as drawn: the slope, its base and the hatching 10 units under the base. */
 export function surfaceBox(surface: Surface): LabelRect {
   const end = surfaceEnd(surface), left = Math.min(surface.x, end.x) - 9, top = Math.min(surface.y, end.y);
+  // A wall's hatching is beside it, on either side.
+  if (isWall(surface)) return { x: surface.x - 10, y: top, width: 20, height: Math.abs(end.y - surface.y) };
   return { x: left, y: top, width: Math.max(surface.x, end.x) - left, height: Math.max(surface.y, end.y) + 10 - top };
 }
 
@@ -141,35 +188,22 @@ export function arrowBelowByBody(scene: Scene, answer: Analysis, scale = 1) {
 
 /** The scene after `progress` (0..1) of the answer's motion, with the same clamps the animation uses. */
 export function sceneAt(scene: Scene, answer: Analysis, progress: number, scale = 1): Scene {
+  // What the physics engine plays out (dominoes, a pendulum, a seesaw, a car, a body let go moving) is its run's frame,
+  // RUN_SECONDS per unit of progress like a spring's.
+  const physics = physicsRun(scene);
+  if (physics) return physicsSceneAt(scene, physics, progress * RUN_SECONDS);
   // A block on a spring oscillates instead: progress reads as RUN_SECONDS per unit, so it may pass 1.
   const run = springRun(scene, answer);
   if (run) return springSceneAt(scene, run, progress * RUN_SECONDS);
-  const limits = arrowBelowByBody(scene, answer, scale);
-  const moves = answer.motion.flatMap((motion) => {
-    const body = scene.bodies.find(({ id }) => id === motion.bodyId);
-    return body ? [{ body, motion }] : [];
-  });
-  const linked = scene.ropes.length && moves.length > 1
-    ? ropeDisplacements(scene, moves.map(({ body, motion }) => ({ body, directionDeg: motion.directionDeg })), answer.acceleration, Math.max(0, Math.min(1, progress)) * 2, limits)
-    : [];
-  const bodies = scene.bodies.map((body) => {
-    const index = moves.findIndex(({ body: candidate }) => candidate.id === body.id);
-    if (index < 0) return body;
-    const { motion } = moves[index];
-    const shift = linked.length ? linked[index] : displacementAt(scene, body, motion.directionDeg, answer.acceleration, progress, limits[body.id] ?? 0);
-    if (body.surfaceId) {
-      const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-      if (surface) {
-        const slope = slopeUnit(surface);
-        return { ...body, s: Math.max(0, Math.min(1, body.s + (shift.x * slope.x + shift.y * slope.y) / surface.length)) };
-      }
-    }
-    return { ...body, x: body.x + shift.x, y: body.y + shift.y };
-  });
-  return { ...scene, bodies };
+  // Each body at its own acceleration, all stopping together when the first meets a limit.
+  const moves = movesOf(scene, answer);
+  if (!moves.length) return scene;
+  return runSceneAt(scene, moves, Math.max(0, Math.min(1, progress)) * RUN_SECONDS, runEnd(scene, moves, arrowBelowByBody(scene, answer, scale)), answer);
 }
 
 export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Scene {
+  const physics = physicsRun(scene);
+  if (physics) return physicsSceneAt(scene, physics, physics.duration);
   const run = springRun(scene, answer);
   return sceneAt(scene, answer, run ? run.duration / RUN_SECONDS : 1, scale);
 }
@@ -177,8 +211,9 @@ export function endSceneForAnswer(scene: Scene, answer: Analysis, scale = 1): Sc
 /** Screen-space unit vector the body actually travels along: the slope for a body on a surface. */
 export function motionUnit(scene: Scene, body: Body, directionDeg: number) {
   const angle = directionDeg * Math.PI / 180, direction = { x: Math.cos(angle), y: -Math.sin(angle) };
-  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId);
-  if (!surface) return direction;
+  const surface = supportSurface(scene, body);
+  // A seesaw's plank carries its load round with it as it turns: across the plank, not along it.
+  if (!surface || surface.pivot != null) return direction;
   const slope = slopeUnit(surface), sign = direction.x * slope.x + direction.y * slope.y < 0 ? -1 : 1;
   return { x: slope.x * sign, y: slope.y * sign };
 }
@@ -192,7 +227,7 @@ function accelerationMarker(scene: Scene, body: Body, directionDeg: number, scal
   const pose = bodyPose(scene, body), along = motionUnit(scene, body, directionDeg), normal = { x: -along.y, y: along.x };
   const angle = pose.rotationDeg * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
   const extent = BODY_SIZE / 2 * (Math.abs(normal.x * cos + normal.y * sin) + Math.abs(-normal.x * sin + normal.y * cos));
-  const surface = scene.surfaces.find(({ id }) => id === body.surfaceId), bounds = sceneBounds(scene);
+  const surface = supportSurface(scene, body), bounds = sceneBounds(scene);
   const outward = surface ? surfaceNormal(surface) : { x: pose.x - (bounds.minX + bounds.maxX) / 2, y: pose.y - (bounds.minY + bounds.maxY) / 2 };
   const away = normal.x * outward.x + normal.y * outward.y < 0 ? -1 : 1;
   const half = MARKER_LENGTH / 2 / scale, offset = extent + 14 / scale, slide = half + 16 / scale;
@@ -214,6 +249,12 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   const segments: Segment[] = [], rects: LabelRect[] = [...overlay];
   for (const surface of scene.surfaces) {
     const end = surfaceEnd(surface), base = surface.angleDeg > 0 ? { x: end.x, y: surface.y } : end;
+    if (isWall(surface)) {
+      // A wall: its line, and its hatching 10 units out on the side away from its blocks; no wedge and no θ.
+      const toward = surfaceNormal(surface);
+      segments.push(segment(surface, end), segment({ x: surface.x - toward.x * 10, y: surface.y - toward.y * 10 }, { x: end.x - toward.x * 10, y: end.y - toward.y * 10 }));
+      continue;
+    }
     segments.push(segment(surface, end), segment(surface, base), segment({ x: surface.x - 9, y: surface.y + 10 }, { x: base.x - 9, y: base.y + 10 }));
     if (surface.angleDeg > 0) { segments.push(segment(end, base)); rects.push({ x: surface.x + 36, y: surface.y - 30, width: 80, height: 30 }); }
   }
@@ -221,6 +262,14 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   for (const rope of scene.ropes) {
     const path = ropePath(scene, rope);
     for (let index = 0; index + 3 < path.length; index += 2) segments.push({ x1: path[index], y1: path[index + 1], x2: path[index + 2], y2: path[index + 3] });
+  }
+  // A rope to a post as drawn (sagging once its block comes closer), and its post or hook bar.
+  for (const tether of scene.tethers) {
+    const layout = tetherGeometry(scene, tether);
+    if (!layout) continue;
+    const rope = tetherPoints(layout, tether.length), mark = postMark(layout);
+    for (let index = 0; index + 3 < rope.length; index += 2) segments.push({ x1: rope[index], y1: rope[index + 1], x2: rope[index + 2], y2: rope[index + 3] });
+    segments.push(segment(mark.start, mark.end));
   }
   for (const { start, end } of aiForceSegments(scene, answer, scale)) segments.push(segment(start, end));
   // A spring's natural-length tick and its x dimension: the line, its end ticks and its extensions.
@@ -238,7 +287,7 @@ function sceneObstacles(scene: Scene, answer: Analysis, scale: number, overlay: 
   return { segments, rects };
 }
 
-export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
+export function layoutAnalyzeLabels(scene: Scene, answer: ShownAnalysis, scale: number, overlay: LabelRect[] = [], softOverlay: LabelRect[] = []): AnalyzeLabel[] {
   const obstacles = sceneObstacles(scene, answer, scale, overlay), hardObstacles = { segments: [...obstacles.segments], rects: [...obstacles.rects] };
   obstacles.rects.push(...softOverlay);
   const boxes = scene.bodies.map((body) => ({ id: body.id, rect: bodyBox(scene, body) }));
@@ -274,7 +323,9 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   };
   const placeForce = (anchor: Point, text: string, along: Point, across: Point, arrow: { length: number; body: Body }) => {
     const width = (text.length * 8 + 4) / scale, height = 18 / scale, need = 6 / scale;
-    const ring = (gaps: number[], maxDistance: number) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].flatMap((direction) => gaps.map((gap) => {
+    // Nearest first: both sides of the arrow at one gap before either side further out, so a label never jumps over a
+    // neighbouring arrow (a push into a wall beside the wall's normal force) when the other side of its own arrow is free.
+    const ring = (gaps: number[], maxDistance: number) => gaps.flatMap((gap) => [across, { x: -across.x, y: -across.y }, along, { x: -along.x, y: -along.y }].map((direction) => {
       const reach = gap + Math.abs(direction.x) * width / 2 + Math.abs(direction.y) * height / 2;
       return { x: anchor.x + direction.x * reach - width / 2, y: anchor.y + direction.y * reach - height / 2, width, height };
     })).filter((candidate) => rectDistance(candidate, { ...anchor, width: 0, height: 0 }) <= maxDistance);
@@ -300,29 +351,56 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
     obstacles.rects.push(near);
     return near;
   };
-  for (const { body, marker, velocity, along, side } of markers) {
-    // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
-    // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow.
-    const text = `a = ${signed(answer.acceleration)} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
-    const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
-    const badge = placeLabel(candidatesAround({ x: marker.x2, y: marker.y2 }, width, line * 2 + gap, along, side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
+  // `v` over `a` as one two-line badge, always in that order: the pair moves as a whole when space is short. Both lines
+  // share one width, which starts with a line sample (solid for v, dashed for a) matching its arrow. Each block's `a` is its own.
+  const line = 18 / scale, gap = 2 / scale, need = LABEL_CLEARANCE / scale;
+  const badges = markers.map((item) => {
+    const text = `a = ${signed(accelerationOf(answer, item.body.id))} m/s²`, width = (Math.max(text.length, VELOCITY_TEMPLATE.length) * 8 + 4 + LINE_SAMPLE) / scale;
+    const badge = placeLabel(candidatesAround({ x: item.marker.x2, y: item.marker.y2 }, width, line * 2 + gap, item.along, item.side, [need, need + 10 / scale, need + 24 / scale, need + 48 / scale, need + 72 / scale]), obstacles, need);
+    return { ...item, text, width, badge, room: clearance(badge, obstacles) };
+  });
+  // Blocks tied, touching or stacked that move with one speed and one acceleration share a single badge: it goes where it
+  // has the most room, and the other blocks keep only their v and a arrows. Blocks that move apart each keep their own.
+  const linked = badges.length > 1 && joined(scene) && badges.every(({ text }) => text === badges[0].text);
+  const shown = linked ? badges.reduce((best, item) => item.room > best.room + 1e-9 ? item : best) : null;
+  for (const item of badges) {
+    const { body, marker, velocity, badge, text, width } = item;
+    if (shown && item !== shown) {
+      const middle = { x: (marker.x1 + marker.x2) / 2, y: (marker.y1 + marker.y2) / 2, width: 0, height: 0 };
+      labels.push({ ...middle, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity, hidden: true });
+      labels.push({ ...middle, kind: "acceleration", text, bodyId: body.id, color: "ink", marker, hidden: true });
+      continue;
+    }
     obstacles.rects.push(badge);
     labels.push({ x: badge.x, y: badge.y, width, height: line, kind: "velocity", text: VELOCITY_TEMPLATE, bodyId: body.id, color: "ink", vector: velocity });
     labels.push({ x: badge.x, y: badge.y + line + gap, width, height: line, kind: "acceleration", text, bodyId: body.id, color: "ink", marker });
   }
 
-  // Every tension arrow reads T; the value T = … N shows once, on the first hanging block's arrow.
-  const segments = aiForceSegments(scene, answer, scale), tension = answer.tension != null && answer.tension > 0 ? answer.tension : null;
-  const valued = tension === null ? undefined : segments.find(({ force, body }) => force.type === "tension" && body.surfaceId === null);
+  // Every tension arrow reads T; each rope's value T = … N shows once, on its first hanging block's arrow, else by the rope.
+  // A rope over a turning pulley with mass pulls its two sides differently, so each side's value goes on its own block's
+  // arrow, and a rope to a post's goes on its block's arrow (first, so a lone rope's value never takes that arrow).
+  const segments = aiForceSegments(scene, answer, scale), valued = new Map<(typeof segments)[number], number>(), told = new Set<string>();
+  const pulls = ropeTensions(scene, answer);
+  for (const { rope, tension, bodyId } of [...tetherTensions(scene, answer), ...pulls]) {
+    const segment = bodyId
+      ? segments.find((item) => item.force.type === "tension" && item.body.id === bodyId && item.force.exertedBy === rope.id && !valued.has(item))
+      : segments.find((item) => item.force.type === "tension" && item.body.surfaceId === null && !valued.has(item) && (item.force.exertedBy === rope.id || scene.ropes.length === 1));
+    if (segment) valued.set(segment, tension);
+    if (segment || bodyId) told.add(rope.id);
+  }
   for (const segment of segments) {
-    const { force, end, direction } = segment;
+    // A push's label sits by its free tail, beyond it; any other arrow's by its head.
+    const { force } = segment, end = segment.pushed ? segment.start : segment.end, direction = segment.pushed ? { x: -segment.direction.x, y: -segment.direction.y } : segment.direction;
     const symbol = ({ friction: "f", applied: "F", tension: "T", normal: "N", gravity: "mg", spring: "Fs" } as Record<string, string>)[force.type];
     if (!symbol) continue;
-    const text = segment === valued ? `T = ${tension!.toFixed(1)} N` : symbol;
-    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }, segment), kind: segment === valued ? "tension" : "force", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
+    // A spring run's answer at an instant (one scale over the run) gives its spring arrow the force of that instant.
+    const live = force.type === "spring" && answer.newtonLength !== undefined ? force.magnitude : undefined;
+    const value = valued.get(segment), text = value !== undefined ? `T = ${value.toFixed(1)} N` : live !== undefined ? `Fs = ${live.toFixed(1)} N` : symbol;
+    labels.push({ ...placeForce(end, text, direction, { x: -direction.y, y: direction.x }, segment), kind: value === undefined ? "force" : "tension", text, bodyId: force.bodyId, color: `force-${force.type}` as AnalyzeLabel["color"] });
   }
-  if (tension !== null && !valued && scene.ropes[0]) {
-    const path = ropePath(scene, scene.ropes[0]);
+  for (const { rope, tension } of pulls) {
+    if (told.has(rope.id)) continue;
+    const path = ropePath(scene, rope);
     let longest = { x: path[0] ?? 0, y: path[1] ?? 0, dx: 1, dy: 0, length: 0 };
     for (let index = 0; index + 3 < path.length; index += 2) {
       const dx = path[index + 2] - path[index], dy = path[index + 3] - path[index + 1], length = Math.hypot(dx, dy);
@@ -334,21 +412,78 @@ export function layoutAnalyzeLabels(scene: Scene, answer: Analysis, scale: numbe
   return labels;
 }
 
+/**
+ * Each taut rope's pull: from its own tension arrows, or the answer's single `T` when the scene has one rope. A rope
+ * whose two sides pull differently (over a pulley with mass that turns) gives each side's, with the block it pulls.
+ */
+export function ropeTensions(scene: Scene, answer: Analysis): { rope: Rope; tension: number; bodyId?: string }[] {
+  return scene.ropes.flatMap((rope) => {
+    const sides = answer.forces.filter((force) => force.type === "tension" && force.exertedBy === rope.id && force.magnitude > 0);
+    if (sides.length === 2 && Math.abs(sides[0].magnitude - sides[1].magnitude) >= 0.05) return sides.map((force) => ({ rope, tension: force.magnitude, bodyId: force.bodyId }));
+    const tension = sides[0] ? sides[0].magnitude : scene.ropes.length === 1 ? answer.tension ?? 0 : 0;
+    return tension > 0 ? [{ rope, tension }] : [];
+  });
+}
+
+/** Each rope to a post that pulls: its pull, from its tension arrow on its block. */
+export function tetherTensions(scene: Scene, answer: Analysis): { rope: Tether; tension: number; bodyId: string }[] {
+  return scene.tethers.flatMap((tether) => {
+    const pull = answer.forces.find((force) => force.type === "tension" && force.exertedBy === tether.id && force.bodyId === tether.bodyId && force.magnitude > 0);
+    return pull ? [{ rope: tether, tension: pull.magnitude, bodyId: tether.bodyId }] : [];
+  });
+}
+
+/** Whether some blocks are tied, stacked or touching: blocks that then share one acceleration share one badge. */
+function joined(scene: Scene) {
+  if (scene.ropes.length || scene.bodies.some((body) => body.onBodyId)) return true;
+  return scene.surfaces.some((surface) => {
+    const on = scene.bodies.filter((body) => body.surfaceId === surface.id).sort((first, second) => first.s - second.s);
+    return on.some((body, index) => index > 0 && (body.s - on[index - 1].s) * surface.length - BODY_SIZE <= 1);
+  });
+}
+
 /** The labels and `a` markers as AnalyzeLayer draws them: laid out on the final frame, then riding along with their body in `scene`. */
 export function labelsNow(scene: Scene, origin: Scene, answer: Analysis, scale: number, overlay: LabelRect[] = [], t?: number): AnalyzeLabel[] {
+  // A run the physics engine plays keeps the AI's labels where the scene was let go, as its arrows are: the `a` it starts
+  // with, but no `v`, which the graphs give over the whole run.
+  if (physicsRun(origin)) return hideCrowded(layoutAnalyzeLabels(origin, answer, scale, overlay).filter((label) => label.kind !== "velocity"));
   // Labels also keep off each moving body's dashed start ghost.
   const ghosts = answer.regime === "static" ? [] : answer.motion.flatMap(({ bodyId }) => { const body = origin.bodies.find(({ id }) => id === bodyId); return body ? [bodyBox(origin, body)] : []; });
   // A spring run's arrows and `a` change length and direction as it swings, so its labels are laid out on the frame at `t`.
   if (t !== undefined && springRun(origin, answer)) return layoutAnalyzeLabels(scene, answerAt(origin, answer, t), scale, overlay, ghosts);
   const endScene = endSceneForAnswer(origin, answer, scale);
-  return layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
+  return hideCrowded(layoutAnalyzeLabels(endScene, answer, scale, overlay, ghosts).map((label) => {
     const now = label.bodyId && scene.bodies.find(({ id }) => id === label.bodyId), end = label.bodyId && endScene.bodies.find(({ id }) => id === label.bodyId);
     if (!now || !end) return label;
     const current = bodyPose(scene, now), final = bodyPose(endScene, end), dx = current.x - final.x, dy = current.y - final.y;
     const shift = (line?: Segment) => line && { x1: line.x1 + dx, y1: line.y1 + dy, x2: line.x2 + dx, y2: line.y2 + dy };
     return { ...label, x: label.x + dx, y: label.y + dy, marker: shift(label.marker), vector: shift(label.vector) };
-  });
+  }));
 }
+
+/** Which labels win a spot when two meet: the v and a badge, then a spring's x, a tension with its value, a symbol. */
+const LABEL_RANK: Record<AnalyzeLabel["kind"], number> = { velocity: 0, acceleration: 0, stretch: 1, tension: 2, force: 3 };
+
+/**
+ * Labels are laid out clear of each other on the final frame and then ride along with their own body, so mid-run two
+ * blocks passing each other can bring their labels together. Where two drawn labels meet at the frame shown, the
+ * lower-ranked one is hidden for that frame (its arrow stays); the badge's two lines stand or go together.
+ */
+export function hideCrowded(labels: AnalyzeLabel[]): AnalyzeLabel[] {
+  const kept: AnalyzeLabel[] = [], hidden = new Set<AnalyzeLabel>();
+  const order = labels.map((label, index) => ({ label, index })).sort((a, b) => LABEL_RANK[a.label.kind] - LABEL_RANK[b.label.kind] || a.index - b.index);
+  for (const { label } of order) {
+    if (label.hidden || label.width <= 0 || label.height <= 0) continue;
+    // Labels of one body move together and were laid out clear of each other, so only other bodies' labels can meet them.
+    if (kept.some((other) => !(label.bodyId !== undefined && label.bodyId === other.bodyId) && overlaps(label, other))) { hidden.add(label); continue; }
+    kept.push(label);
+  }
+  // A badge is one unit: if either of its lines lost its spot, both go.
+  for (const label of [...hidden]) if (label.kind === "velocity" || label.kind === "acceleration") for (const other of labels) if (sameBadge(label, other)) hidden.add(other);
+  return labels.map((label) => hidden.has(label) ? { ...label, hidden: true } : label);
+}
+
+const sameBadge = (a: AnalyzeLabel, b: AnalyzeLabel) => a.bodyId === b.bodyId && a.bodyId !== undefined && (a.kind === "velocity" || a.kind === "acceleration") && (b.kind === "velocity" || b.kind === "acceleration");
 
 /**
  * Where AI force `index`'s value chip (`chip` in world units) sits: the label candidates around its head,
@@ -360,8 +495,9 @@ export function forceChipRect(scene: Scene, origin: Scene, answer: Analysis, sca
   const labels = labelsNow(scene, origin, answer, scale, overlay, t), obstacles = sceneObstacles(scene, shown, scale, overlay);
   obstacles.rects.push(...labels, ...scene.bodies.map((body) => bodyBox(scene, body)));
   obstacles.segments.push(...labels.flatMap(({ marker, vector }) => [marker, vector].filter((line): line is Segment => !!line)));
-  const need = 6 / scale, across = { x: -active.direction.y, y: active.direction.x };
-  const candidates = candidatesAround(active.end, chip.width, chip.height, active.direction, across, [need, need + 10 / scale, need + 24 / scale]);
+  // By a push's free tail, else by the head.
+  const need = 6 / scale, across = { x: -active.direction.y, y: active.direction.x }, tip = active.pushed ? active.start : active.end, away = active.pushed ? { x: -active.direction.x, y: -active.direction.y } : active.direction;
+  const candidates = candidatesAround(tip, chip.width, chip.height, away, across, [need, need + 10 / scale, need + 24 / scale]);
   const inside = canvas ? candidates.filter((rect) => rect.x >= canvas.x && rect.y >= canvas.y && rect.x + rect.width <= canvas.x + canvas.width && rect.y + rect.height <= canvas.y + canvas.height) : candidates;
   return placeLabel(inside.length ? inside : candidates, obstacles, need);
 }

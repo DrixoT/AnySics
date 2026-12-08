@@ -5,8 +5,9 @@ import { bodyPose, ropePath, surfaceEnd } from "../scene/geometry";
 import type { StageTransform } from "../canvas/camera";
 import { useAnalyzePlayback } from "./Playback";
 import { beats, overlaps } from "./beats";
-import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, labelsNow, sceneAt, springBox, surfaceBox, type LabelRect } from "./labels";
+import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, groundBoxes, labelsNow, piecesBox, sceneAt, springBox, surfaceBox, tetherBox, type LabelRect } from "./labels";
 import { answerAt, firstTurn, springRun, springSceneAt } from "./oscillation";
+import { RUN_STEPS, physicsRun, physicsSceneAt } from "./physics";
 import { actionBand, graphPlacement, progressAt, roundTime, trackPlacement, travelTime, union } from "./timeline";
 import type { Analysis } from "./api";
 
@@ -20,7 +21,9 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
   const [hintSize, setHintSize] = useState({ width: 320, height: 60 });
   const [editHint, setEditHint] = useState<{ x: number; y: number } | null>(null), editHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const travel = useMemo(() => playback.answer ? travelTime(scene, playback.answer, settled.scale) : 0, [scene, playback.answer, settled, size]);
-  const timing = playback.answer ? beats(playback.answer, travel) : null;
+  const timing = playback.answer ? beats(playback.answer, travel, travel > 0) : null;
+  /** Equal-time steps of the motion dots, the time track's ticks and the graph's dots: finer for a run the physics engine plays. */
+  const steps = playback.answer && physicsRun(scene) ? RUN_STEPS : 8;
   const barStart = timing?.barStart ?? 0, movementStart = timing?.motionStart ?? 0;
   const moving = playback.status === "playing" || playback.status === "paused" || playback.status === "done";
   /** Seconds into the motion: the one clock the bodies, the thumb and both graph cursors read. */
@@ -41,17 +44,26 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const run = answer && springRun(scene, answer), turnScene = run ? springSceneAt(scene, run, firstTurn(run)) : null;
     // A spring run redraws its arrows and labels at every t, so it is sampled at its start, first turn and 24 steps.
     const samples = run ? [0, firstTurn(run), ...Array.from({ length: 24 }, (_, index) => run.duration * (index + 1) / 24)].map((time) => ({ time, frame: springSceneAt(scene, run, time) })) : [];
-    const sweep = (box: (frame: Scene) => LabelRect) => [scene, ...(turnScene ? [turnScene] : []), endScene].map(box).reduce(union);
+    // A run the physics engine plays goes where it goes (up a ramp, over a gap, back and forth), so it is swept over 24 steps.
+    const physics = answer ? physicsRun(scene) : null, physicsFrames = physics ? Array.from({ length: 24 }, (_, index) => physicsSceneAt(scene, physics, physics.duration * (index + 1) / 24)) : [];
+    const sweep = (box: (frame: Scene) => LabelRect) => [scene, ...(turnScene ? [turnScene] : []), ...physicsFrames, endScene].map(box).reduce(union);
     // Everything that slides is kept out as the box it sweeps from t = 0 to the end of the run (one box for a static answer).
     const swept = answer ? [
-      ...scene.surfaces.map(surfaceBox),
+      // A seesaw's plank turns about its pivot.
+      ...scene.surfaces.map((_, index) => sweep((frame) => surfaceBox(frame.surfaces[index]))),
+      ...scene.surfaces.flatMap((surface) => groundBoxes(scene, surface)),
+      // Dominoes and bricks as they stand and wherever they are knocked to.
+      ...(scene.pieces ?? []).flatMap((_, index) => piecesBox(scene, scene.pieces![index]) ? [sweep((frame) => piecesBox(frame, frame.pieces![index]) ?? piecesBox(scene, scene.pieces![index])!)] : []),
       ...scene.pulleys.map((pulley) => ({ x: pulley.x - 40, y: pulley.y - 40, width: 80, height: 80 })),
       ...scene.bodies.map((_, index) => sweep((frame) => bodyBox(frame, frame.bodies[index]))),
       // The coil stretches and squeezes with the block.
       ...scene.springs.flatMap((spring) => springBox(scene, spring) ? [sweep((frame) => springBox(frame, spring)!)] : []),
+      // A rope to a post shortens (and sags) as its block comes toward the post.
+      ...scene.tethers.flatMap((tether, index) => tetherBox(scene, tether) ? [sweep((frame) => tetherBox(frame, frame.tethers[index]) ?? tetherBox(scene, tether)!)] : []),
       ...(() => {
         if (run) return samples.flatMap(({ time, frame }) => aiForceSegments(frame, answerAt(scene, answer, time), settled.scale).map((item) => lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y })));
-        const frames = [scene, endScene].map((frame) => aiForceSegments(frame, answer, settled.scale));
+        // A physics run's arrows stay where the scene was let go.
+        const frames = (physics ? [scene] : [scene, endScene]).map((frame) => aiForceSegments(frame, answer, settled.scale));
         return frames[0].map((_, index) => frames.map((segments) => lineBox({ x1: segments[index].start.x, y1: segments[index].start.y, x2: segments[index].end.x, y2: segments[index].end.y })).reduce(union));
       })(),
       ...scene.ropes.flatMap((rope) => {
@@ -96,7 +108,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     if (editHintTimer.current) clearTimeout(editHintTimer.current);
     editHintTimer.current = setTimeout(() => setEditHint(null), 2500);
   };
-  return { playback, timing, barStart, moving, t, travel, analysisScene, analyzeLayout, onHintMeasured, editHint, showEditHint, scene, transform };
+  return { playback, timing, barStart, moving, t, travel, steps, analysisScene, analyzeLayout, onHintMeasured, editHint, showEditHint, scene, transform };
 }
 
 export type AnalyzeScene = ReturnType<typeof useAnalyzeScene>;

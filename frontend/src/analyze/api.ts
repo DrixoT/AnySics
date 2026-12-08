@@ -1,8 +1,10 @@
 import type { Scene } from "../scene/types";
 
 export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied" | "spring";
-export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null };
-export type Motion = { bodyId: string; directionDeg: number };
+/** `optional`: one way to share a load the solver cannot split on its own (two frictions, say); a drawing may leave it out. */
+export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null; optional?: boolean };
+/** `acceleration`: this body's own, in m/s², when bodies move at different rates (a block slipping on another). */
+export type Motion = { bodyId: string; directionDeg: number; acceleration?: number | null };
 export type Analysis = {
   supported: boolean;
   reason?: string | null;
@@ -47,6 +49,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.status === 204 ? undefined as T : await response.json() as T;
 }
 
+/** Whether the backend has its own key (ANYSICS_ANTHROPIC_KEY), in which case the student need not paste one. */
+export function keyStatus() {
+  return request<{ serverKey?: boolean }>("/api/key/status");
+}
+/**
+ * The key as Anthropic issued it. A copy often picks up spaces or a line break, which no key has, so they go.
+ * Null when what is left still holds a character no key has (a quote mark, an ellipsis), which a header cannot carry.
+ */
+export function cleanKey(raw: string): string | null {
+  const key = raw.replace(/\s+/g, "");
+  return /^[\x21-\x7e]*$/.test(key) ? key : null;
+}
 export function checkKey(key: string) {
   return request<{ ok?: boolean }>("/api/key/check", { method: "POST", headers: { "X-Anthropic-Key": key } });
 }
@@ -55,6 +69,29 @@ export function analyze(scene: Scene) {
 }
 export function check(scene: Scene, studentForces: StudentForce[]) {
   return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+}
+/** What the AI took for granted (assumed), could not draw (left out) or drew more simply (simplified), and on what. */
+export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: string; elementId: string | null };
+/** The board the AI drew from the student's words; `startsFrom` says whether it changed the scene already there. */
+export type Described = { drawable: boolean; reason: string | null; scene: Scene | null; notes: DescribeNote[]; startsFrom: "nothing" | "current" };
+/** The scene a description gives, drawn by the backend from the AI's sketch. The board goes along so it can be changed. */
+export function describe(text: string, scene: Scene | null, signal?: AbortSignal, drawing?: Drawing) {
+  const body = drawing ? { text, scene: null, image: drawing.image, strokes: drawing.strokes, labels: drawing.labels ?? [], frame: drawing.frame ?? null } : { text, scene };
+  return request<Described>("/api/describe", { method: "POST", body: JSON.stringify(body), signal });
+}
+/** A freehand drawing made on the board: the drawing as a PNG data URL (what the AI reads), its pen strokes as [x, y]
+ * image points and its typed labels (the AI places what it reads with them; without the AI the backend reads them by
+ * rules), and where the image sits on the board (its pixel (x, y) is the world point (left + x / scale, top + y /
+ * scale)), so the board is built where each element was drawn. */
+export type Drawing = {
+  image: string; strokes: number[][][]; labels?: { x: number; y: number; text: string }[];
+  frame?: { left: number; top: number; scale: number; width: number; height: number };
+};
+export type RegimeField = "mass" | "angleDeg" | "muS" | "magnitude" | "k";
+export type RegimeSegment = { start: number; end: number; regime: "static" | "moving" | "unsupported"; way: string | null };
+/** Where, as one value sweeps `low` to `high`, the scene stays at rest or moves (and which way): from the solver. */
+export function regimes(scene: Scene, elementId: string, field: RegimeField, low: number, high: number, scale: "linear" | "log", signal?: AbortSignal) {
+  return request<{ bodyId: string | null; label: string | null; segments: RegimeSegment[] }>("/api/regimes", { method: "POST", body: JSON.stringify({ scene, elementId, field, low, high, scale }), signal });
 }
 export function postEvents(events: Event[]) {
   return request<void>("/api/events", { method: "POST", body: JSON.stringify(events) });
@@ -65,16 +102,18 @@ const plainByStatus: Record<number, string> = {
   429: "The AI is busy right now, so wait a moment and try again.",
 };
 /**
- * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines are
- * written for students and stay; a failed check or analysis names what it could not reach.
+ * One plain feedback line for a failed request, by what was being asked. The backend's 401 key lines and its
+ * 402 credits line are written for students and stay; a failed check or analysis names what it could not reach.
  */
-export function friendlyError(error: unknown, context: "key" | "check" | "analyze" = "key"): string {
+export function friendlyError(error: unknown, context: "key" | "check" | "analyze" | "describe" = "key"): string {
   if (error instanceof ApiError) {
-    if (error.status === 401 && error.detail) return error.detail;
+    if ((error.status === 401 || error.status === 402) && error.detail) return error.detail;
+    // The describe route's own lines (an empty or long text, a malformed sketch) are written for the student.
+    if (context === "describe" && (error.status === 422 || error.status === 502) && error.detail) return error.detail;
     if (plainByStatus[error.status]) return plainByStatus[error.status];
     if (context === "key" && error.status === 502 && error.detail) return error.detail;
   }
   if (context === "check") return "Couldn't reach the checker. Try again.";
-  if (context === "analyze") return "Couldn't reach the AI. Try again in a moment.";
+  if (context === "analyze" || context === "describe") return "Couldn't reach the AI. Try again in a moment.";
   return "AnySics could not reach its server, so try again.";
 }

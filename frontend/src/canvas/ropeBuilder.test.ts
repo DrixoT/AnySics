@@ -7,9 +7,11 @@ describe("rope pick reducer", () => {
     expect(nextRopePicks([], { kind: "pulley", id: "p" })).toMatchObject({ picks: [], issue: { code: "rope_unknown_ref" } });
     expect(nextRopePicks([], { kind: "body", id: "a" })).toEqual({ picks: [{ kind: "body", id: "a" }] });
   });
-  it("keeps the first body when the second pick is not a pulley", () => {
+  it("ties two blocks straight when the second pick is a block", () => {
     const picks = [{ kind: "body" as const, id: "a" }];
-    expect(nextRopePicks(picks, { kind: "body", id: "b" })).toMatchObject({ picks, issue: { code: "rope_unknown_ref" } });
+    expect(nextRopePicks(picks, { kind: "body", id: "b" })).toMatchObject({ picks: [], rope: { fromBodyId: "a", pulleyId: null, toBodyId: "b" } });
+    // The same block twice ties it to a post.
+    expect(nextRopePicks(picks, { kind: "body", id: "a" })).toEqual({ picks: [], tie: "a" });
   });
   it("requires the third pick to be a different body", () => {
     const picks = [{ kind: "body" as const, id: "a" }, { kind: "pulley" as const, id: "p" }];
@@ -33,5 +35,12 @@ it("highlights only valid next rope picks, including the final scene validation"
   expect(validRopePick(scene, [body, pulley], body)).toBe(false);
   expect(validRopePick(scene, [body, pulley], other)).toBe(true);
   expect(validRopePick({ ...scene, bodies: scene.bodies.map((body) => ({ ...body, surfaceId: scene.surfaces[0].id })) }, [body, pulley], other)).toBe(false);
-  expect(validRopePick(presets[2], [], body)).toBe(false);
+  // Straight between two blocks only on one surface: a hanging block needs the pulley.
+  expect(validRopePick(scene, [body], other)).toBe(false);
+  const flat = { ...scene, bodies: [scene.bodies[0], { ...scene.bodies[1], surfaceId: scene.surfaces[0].id, s: .2 }] };
+  expect(validRopePick(flat, [body], other)).toBe(true);
+  // With its rope drawn, the slope block can take a second one, the hanging block and the pulley none.
+  expect(validRopePick(presets[2], [], body)).toBe(true);
+  expect(validRopePick(presets[2], [], other)).toBe(false);
+  expect(validRopePick(presets[2], [body], pulley)).toBe(false);
 });

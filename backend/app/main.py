@@ -8,8 +8,11 @@ from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
 from sqlalchemy import func, select
 from sqlmodel import Session, SQLModel
 
+from app import describe as describing
 from app import llm
+from app.drawn import read_frame
 from app.log import Event, make_engine, write_event
+from app.regimes import RegimeRequest, RegimeStrip, regime_strip
 from app.schemas import Analysis, Finding, Scene, StudentForce, validate_scene
 from app.solver import compare, solve
 
@@ -38,6 +41,20 @@ class CheckRequest(BaseModel):
     studentForces: list[StudentForce]
 
 
+class DescribeRequest(BaseModel):
+    text: str = ""
+    # The scene on the board, so that "make the slope steeper" can change it; anything unreadable is ignored.
+    scene: dict | None = None
+    # A drawing made on the board: the drawing as an image (a data URL) for the AI, its pen strokes and typed labels
+    # ([x, y] points on the image), and where the image sits on the board ({left, top, scale, width, height}: the image
+    # pixel (x, y) is the world point (left + x / scale, top + y / scale)), so the scene is built where it was drawn.
+    # With a drawing the text is an optional caption.
+    image: str | None = None
+    strokes: list | None = None
+    labels: list | None = None
+    frame: dict | None = None
+
+
 class ClientEvent(BaseModel):
     ts: StrictFloat | StrictInt
     sessionId: str
@@ -50,19 +67,46 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _key(header: str | None) -> str:
+    """The key for this request: the one the browser sent, else the one set on the server, else none."""
+    return (header or "").strip() or llm.server_key()
+
+
 def _rejected_key(key: str | None) -> str:
     """The student-facing line for a key Anthropic refused (or no key at all)."""
     if not key:
         return "Add your Anthropic key to continue."
+    if key == llm.server_key():
+        return "Anthropic didn't accept the key in ANYSICS_ANTHROPIC_KEY, so fix it and restart the backend."
     if not key.startswith("sk-ant"):
         return "That key was rejected. Paste a key that starts with sk-ant."
     return "Anthropic didn't accept that key, so copy it again in full or make a new one in Console."
 
 
-def _require_key(key: str | None) -> str:
+def _anthropic_failure(exc: anthropic.APIError, key: str) -> HTTPException:
+    """What to tell the student when a call to Anthropic fails: fix the key, add credits, wait, or read the log."""
+    logger.error("Anthropic call failed: %s: %s", type(exc).__name__, exc)
+    if isinstance(exc, anthropic.AuthenticationError):
+        return HTTPException(status_code=401, detail=_rejected_key(key))
+    if isinstance(exc, anthropic.PermissionDeniedError):
+        return HTTPException(status_code=401, detail="Anthropic won't let that key use the AI model, so check the key's workspace in Console or make a new one.")
+    if isinstance(exc, anthropic.RateLimitError):
+        return HTTPException(status_code=429, detail="The AI is busy right now, so wait a moment and try again.")
+    if isinstance(exc, anthropic.BadRequestError) and "credit balance" in str(exc).lower():
+        return HTTPException(status_code=402, detail="Your Anthropic account is out of credits, so add some in Console under Plans & Billing.")
+    if isinstance(exc, anthropic.APIConnectionError):  # a timeout too
+        return HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:  # an outage, or overloaded (529)
+        return HTTPException(status_code=502, detail="Anthropic is having trouble right now, so wait a moment and try again.")
+    # Anthropic answered and refused the request itself, which waiting won't fix: the line logged above says why.
+    return HTTPException(status_code=502, detail="Anthropic refused the request. The backend log says why.")
+
+
+def _require_key(header: str | None) -> str:
+    key = _key(header)
     if not key and not llm.stub_mode():
         raise HTTPException(status_code=401, detail="Add your Anthropic key to continue.")
-    return key or ""
+    return key
 
 
 def _record_analyze(scene: Scene, answer: Analysis, reference: Analysis) -> None:
@@ -70,19 +114,24 @@ def _record_analyze(scene: Scene, answer: Analysis, reference: Analysis) -> None
     write_event(engine, time.time(), "server", "analyze", {"scene": scene.model_dump(), "answer": answer.model_dump(), "reference": reference.model_dump(), "agree": agree})
 
 
+@app.get("/api/key/status")
+def key_status():
+    """Whether the server has its own key, so the browser need not ask the student for one."""
+    return {"serverKey": bool(llm.server_key())}
+
+
 @app.post("/api/key/check")
-def key_check(x_anthropic_key: str = Header(default="", alias="X-Anthropic-Key")):
-    if not x_anthropic_key:
-        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
+def key_check(x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
+    key = _key(x_anthropic_key)
+    if not key:
+        raise HTTPException(status_code=401, detail=_rejected_key(key))
     if llm.stub_mode():
         return {"ok": True}
     try:
-        llm.client_for_key(x_anthropic_key).models.list(limit=1)
+        llm.client_for_key(key).models.list(limit=1)
         return {"ok": True}
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=401, detail=_rejected_key(x_anthropic_key))
-    except anthropic.APIError:
-        raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
+    except anthropic.APIError as exc:
+        raise _anthropic_failure(exc, key)
 
 
 @app.post("/api/analyze")
@@ -97,17 +146,11 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
         return {"answer": reference}
     try:
         answer = llm.analyze(request.scene, key, reference)
-    except anthropic.AuthenticationError as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=401, detail=_rejected_key(key))
     except anthropic.APIError as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="Anthropic could not be reached. Try again in a moment.")
-    except (ValidationError, ValueError) as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
+        raise _anthropic_failure(exc, key)
     except Exception as exc:
-        logger.error("LLM analyze failed: %s", type(exc).__name__)
+        # A malformed answer (ValueError, ValidationError) or anything else: the log says which and why.
+        logger.error("LLM analyze failed: %s: %s", type(exc).__name__, str(exc)[:500])
         raise HTTPException(status_code=502, detail="The AI answer was malformed. Try again.")
     _record_analyze(request.scene, answer, reference)
     return {"answer": answer}
@@ -115,7 +158,8 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
 
 @app.post("/api/check")
 def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
-    key = _require_key(x_anthropic_key)
+    # The solver decides every finding, so Check works without a key; the AI only rewords the hints when there is one.
+    key = _key(x_anthropic_key)
     issues = validate_scene(request.scene)
     if issues:
         raise HTTPException(status_code=422, detail=[issue.model_dump() for issue in issues])
@@ -128,6 +172,54 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
     write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
     return {"findings": rows, "reference": reference, "supported": True, "reason": None}
+
+
+@app.post("/api/describe")
+def describe(request: DescribeRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
+    """A scene from the student's words: the AI sketches it, AnySics lays it out, and notes say what was assumed."""
+    text = request.text.strip()
+    drawn = bool(request.image or request.strokes)
+    if not text and not drawn:
+        raise HTTPException(status_code=422, detail="Describe the situation in a few words first.")
+    if len(text) > describing.MAX_TEXT:
+        raise HTTPException(status_code=422, detail=f"Keep the description under {describing.MAX_TEXT} characters.")
+    image = None
+    if request.image:
+        if len(request.image) > describing.MAX_IMAGE_CHARS:
+            raise HTTPException(status_code=422, detail="The drawing is too large to send, so clear part of it and try again.")
+        try:
+            image = describing.read_image(request.image)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    elif request.strokes and not llm.stub_mode():
+        raise HTTPException(status_code=422, detail="The drawing did not come through, so draw it again.")
+    key = _require_key(x_anthropic_key)
+    try:
+        current = Scene.model_validate(request.scene) if request.scene else None
+    except ValidationError:
+        current = None
+    try:
+        result = describing.describe(text, current, key, image=image, strokes=request.strokes, labels=request.labels,
+                                     frame=read_frame(request.frame) if drawn else None)
+    except anthropic.APIError as exc:
+        raise _anthropic_failure(exc, key)
+    except Exception as exc:
+        # A reply that is not a sketch even after the second try, or anything else: the log says which and why.
+        logger.error("LLM describe failed: %s: %s", type(exc).__name__, str(exc)[:500])
+        raise HTTPException(status_code=502, detail="The AI's sketch came back malformed. Try again.")
+    write_event(engine, time.time(), "server", "describe", {
+        "text": text, "drawn": drawn, "strokes": request.strokes if drawn else None, "labels": request.labels if drawn else None,
+        "frame": request.frame if drawn else None, "drawable": result.drawable, "reason": result.reason, "startsFrom": result.startsFrom,
+        "attempts": result.attempts, "problems": result.problems, "sketch": result.sketch.model_dump() if result.sketch else None,
+        "scene": result.scene.model_dump() if result.scene else None, "notes": [note.dump() for note in result.notes],
+    })
+    return result.response()
+
+
+@app.post("/api/regimes", response_model=RegimeStrip)
+def regimes(request: RegimeRequest):
+    """For the regime strip in Build: where, as one value sweeps its range, the scene stays at rest or moves, and which way."""
+    return regime_strip(request)
 
 
 @app.post("/api/events", status_code=204)

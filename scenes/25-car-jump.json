@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "g": 9.8,
+  "surfaces": [
+    { "id": "s1", "x": 200.0, "y": 480.0, "length": 356, "angleDeg": 0.0, "muS": 0.0, "muK": 0.0 },
+    { "id": "s2", "x": 556.0, "y": 480.0, "length": 320, "angleDeg": 20.0, "muS": 0.0, "muK": 0.0 },
+    { "id": "s3", "x": 1080.7, "y": 370.55, "length": 595.79, "angleDeg": 0.0, "muS": 0.0, "muK": 0.0, "gapFrom": "s2" }
+  ],
+  "bodies": [{ "id": "b1", "label": "A", "mass": 1000.0, "surfaceId": "s1", "s": 0.13, "x": 0.0, "y": 0.0, "shape": "car", "vx": 15.0 }],
+  "pulleys": [],
+  "ropes": [],
+  "appliedForces": [],
+  "springs": [],
+  "tethers": [],
+  "pieces": []
+}

@@ -1,5 +1,5 @@
 import { flagOffset, forceLabelBox, forceSymbol } from "../canvas/forces";
-import { bodyPose, forceEdgePoint } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, forceEdgePoint, isRound } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { rectDistance } from "../analyze/labels";
@@ -90,7 +90,7 @@ export function referenceArrows(scene: Scene, reference: Analysis, bodyId: strin
   if (!body) return [];
   const pose = bodyPose(scene, body);
   return reference.forces.filter((force) => force.bodyId === bodyId).map((force) => {
-    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), radians = -force.angleDeg * Math.PI / 180;
+    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, isRound(body)), radians = -force.angleDeg * Math.PI / 180;
     let across = { x: Math.sin(radians), y: -Math.cos(radians) };
     if (across.y > 1e-6 || (Math.abs(across.y) <= 1e-6 && across.x < 0)) across = { x: -across.x, y: -across.y };
     const labelOffset = force.type === "tension" ? { x: across.x * 14, y: across.y * 14 } : undefined;
@@ -110,7 +110,7 @@ export function crowdedStudentSymbols(scene: Scene, students: StudentForce[], re
   return new Set(students.filter((force) => {
     const symbol = forceSymbol(force.type);
     if (force.bodyId !== bodyId || !symbol) return false;
-    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg), box = forceLabelBox(start.x, start.y, force.angleDeg, 80 / scale, symbol);
+    const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, isRound(body)), box = forceLabelBox(start.x, start.y, force.angleDeg, 80 / scale, symbol);
     return references.some((other) => rectDistance(box, other) * scale < 12);
   }).map(({ id }) => id));
 }

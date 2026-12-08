@@ -13,6 +13,8 @@ import { answerAt, springForcesAt, springGaugeAt, springRun } from "./oscillatio
 import { motionAt, roundTime } from "./timeline";
 import type { AnalyzeScene } from "./useAnalyzeScene";
 import { bodyPose, signed } from "../scene/geometry";
+import { weighsPull } from "./gauge";
+import { physicsRun } from "./physics";
 import "./analyze.css";
 
 /** The net-pull gauge and its hint, placed by `gaugePlacement` once its beat starts. */
@@ -22,7 +24,10 @@ export function AnalyzeNetPull({ analyze, mode, tokens }: { analyze: AnalyzeScen
   // `drive` is signed along the surface axis; the gauge compares its size with the friction limit. A spring run's gauge
   // and line are live: the pull at the shown t, and at the final rest the sentence on why the block stopped.
   const run = springRun(analyze.scene, playback.answer), live = run && springGaugeAt(run, playback.answer, analyze.t);
-  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} />;
+  // The bar weighs one pull against one friction limit. It stands down where that is not the story: a run the physics
+  // engine plays, or nothing pulling with no friction to hold (bodies let fall): the hint stands alone.
+  const bar = weighsPull(analyze.scene) && !physicsRun(analyze.scene) && (!!live || Math.abs(playback.answer.drive) > 1e-9 || playback.answer.maxStaticFriction > 1e-9);
+  return <NetPullBar drive={live ? live.drive : Math.abs(playback.answer.drive)} full={live ? live.full : undefined} pulse={!live || analyze.t === 0} friction={playback.answer.maxStaticFriction} regime={live ? live.regime : playback.answer.regime} progress={playback.reduced ? 1 : easeOutExpo((playback.elapsed - barStart) / (timing?.bar ?? 1))} hint={live ? live.hint : playback.answer.hint} hintVisible={playback.reduced || playback.elapsed >= barStart + (timing?.bar ?? 0)} gauge={analyzeLayout.gauge} hintAt={analyzeLayout.hint} tokens={{ friction: tokens["force-friction"], ink: tokens.ink }} onHintMeasured={onHintMeasured} bar={bar} />;
 }
 
 const FORCE_NAMES = { gravity: "Gravity", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", motion: "Motion", air: "Air resistance" } as const;
@@ -37,14 +42,15 @@ function ForceValues({ analyze, size }: { analyze: AnalyzeScene; size: { width: 
     return () => { window.removeEventListener("pointerdown", close, true); close(); };
   }, [answer]);
   if (!answer?.supported || playback.elapsed <= 0) return null;
-  // A spring run's arrows, and so their values, are the ones at the shown t.
-  const segments = aiForceSegments(analysisScene, answerAt(scene, answer, analyze.t), transform.scale), several = new Set(answer.forces.map(({ bodyId }) => bodyId)).size > 1;
+  // A spring run's arrows, and so their values, are the ones at the shown t; a physics run's stay where it was let go.
+  const drawn = physicsRun(scene) ? scene : analysisScene;
+  const segments = aiForceSegments(drawn, answerAt(scene, answer, analyze.t), transform.scale), several = new Set(answer.forces.map(({ bodyId }) => bodyId)).size > 1;
   const active = segments.find((item) => item.index === index);
   let chip = null;
   if (active) {
     const symbol = forceSymbol(active.force.type) ?? "", value = active.force.magnitude.toFixed(1), width = (symbol.length + value.length + 5) * 8 + 18, height = 28;
     const corner = transform.screenToWorld(8, 8), scale = transform.scale, canvas = { ...corner, width: (size.width - 16) / scale, height: (size.height - 16) / scale };
-    const rect = forceChipRect(analysisScene, scene, answer, scale, analyzeLayout.overlayWorld, active.index, { width: width / scale, height: height / scale }, canvas, analyze.t);
+    const rect = forceChipRect(drawn, scene, answer, scale, analyzeLayout.overlayWorld, active.index, { width: width / scale, height: height / scale }, canvas, analyze.t);
     const at = rect ? transform.worldToScreen(rect.x, rect.y) : transform.worldToScreen(active.end.x, active.end.y);
     const left = Math.max(8, Math.min(size.width - width - 8, at.x)), top = Math.max(8, Math.min(size.height - height - 8, at.y));
     chip = <div key={active.index} aria-hidden="true" className="analyze-chip pointer-events-none absolute z-30 flex h-7 items-center gap-1 whitespace-nowrap rounded-[8px] border border-hairline bg-panel px-2 font-mono text-[13px] tabular-nums" style={{ left, top, minWidth: width }}>
@@ -75,7 +81,9 @@ export function AnalyzeFeedback({ analyze, mode, size }: { analyze: AnalyzeScene
  */
 function resultText(analyze: AnalyzeScene) {
   const answer = analyze.playback.answer!, run = springRun(analyze.scene, answer);
-  if (!run) return analyzeLiveText(answer);
+  // A run the physics engine plays: where its lead body is along its way at the shown t, and how fast it goes.
+  if (physicsRun(analyze.scene)) { const now = motionAt(analyze.scene, answer, roundTime(analyze.t)); return `t = ${roundTime(analyze.t).toFixed(2)} s, x = ${signed(now.x)} m, v = ${signed(now.v)} m/s`; }
+  if (!run) return analyzeLiveText(answer, analyze.scene);
   const t = roundTime(analyze.t), now = motionAt(analyze.scene, answer, t), a = springForcesAt(run, answer, t).aStretch;
   return `x = ${signed(now.x)} m, v = ${signed(now.v)} m/s, a = ${signed(a)} m/s²`;
 }

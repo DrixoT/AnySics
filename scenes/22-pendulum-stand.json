@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "g": 9.8,
+  "surfaces": [],
+  "bodies": [{ "id": "b1", "label": "A", "mass": 2.0, "surfaceId": null, "s": 0.0, "x": 428.0, "y": 406.56, "shape": "ball" }],
+  "pulleys": [],
+  "ropes": [],
+  "appliedForces": [],
+  "springs": [],
+  "tethers": [{ "id": "t1", "bodyId": "b1", "end": "hook", "hookY": 268.0, "hookX": 348.0, "stand": true }],
+  "pieces": []
+}

@@ -19,6 +19,7 @@ SPRING_PRESET = json.loads((Path(__file__).parents[2] / "scenes" / "07-spring-fl
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ANYSICS_LLM", "stub")
+    monkeypatch.delenv("ANYSICS_ANTHROPIC_KEY", raising=False)
     monkeypatch.setenv("ANYSICS_DB", f"sqlite:///{tmp_path / 'test.db'}")
     with TestClient(main.app) as test_client:
         yield test_client
@@ -86,7 +87,7 @@ def test_unsupported_scene_returns_reference(client):
 
 def test_check_motion_finding_and_logs(client):
     reference = solve(Scene.model_validate(PRESET))
-    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime"})} for i, force in enumerate(reference.forces)]
+    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"})} for i, force in enumerate(reference.forces)]
     forces.append({"id": "motion", "bodyId": "b1", "type": "motion", "exertedBy": "b1", "angleDeg": 30})
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": forces})
     assert response.status_code == 200
@@ -133,16 +134,17 @@ def test_malformed_llm_answer_is_502(client, monkeypatch):
     assert response.json() == {"detail": "The AI answer was malformed. Try again."}
 
 
-def test_real_hint_tool_uses_llm_phrasing_and_valid_message(client, monkeypatch):
+def test_real_hints_use_llm_phrasing_and_valid_message(client, monkeypatch):
     calls = []
 
     class Messages:
         def create(self, **kwargs):
             calls.append(kwargs)
-            return type("Response", (), {"content": [type("Block", (), {
-                "type": "tool_use", "name": "phrase_hints",
-                "input": {"hints": [{"question": "Does another force act?", "explanation": "The normal force acts here."} for _ in json.loads(kwargs["messages"][0]["content"])]},
-            })()]})()
+            hints = {"hints": [{"question": "Does another force act?", "explanation": "The normal force acts here."} for _ in json.loads(kwargs["messages"][0]["content"])["findings"]]}
+            return type("Response", (), {"stop_reason": "end_turn", "content": [
+                type("Block", (), {"type": "thinking", "thinking": "", "signature": "sig"})(),
+                type("Block", (), {"type": "text", "text": json.dumps(hints)})(),
+            ]})()
 
     class Client:
         messages = Messages()
@@ -199,7 +201,7 @@ def test_wrong_agent_template_maps_scene_surface_id(client):
     reference = solve(scene)
     surface_force = next(force for force in reference.forces if force.exertedBy in {surface.id for surface in scene.surfaces})
     students = [
-        {"id": f"f{i}", **(force.model_dump(exclude={"regime"}) | ({"exertedBy": "hand"} if force.type == surface_force.type and force.bodyId == surface_force.bodyId else {}))}
+        {"id": f"f{i}", **(force.model_dump(exclude={"regime", "optional"}) | ({"exertedBy": "hand"} if force.type == surface_force.type and force.bodyId == surface_force.bodyId else {}))}
         for i, force in enumerate(reference.forces)
     ]
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": students})
