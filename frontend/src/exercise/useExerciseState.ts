@@ -7,7 +7,6 @@ import { check, friendlyError } from "../analyze/api";
 import type { Analysis } from "../analyze/api";
 import { logEvent } from "../events";
 import { usePlayForces } from "./playForces";
-import { blockingFindings } from "./feedback";
 
 export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean) {
   if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
@@ -27,7 +26,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const checkRequest = useRef(0);
 
   useEffect(() => useSceneStore.subscribe((current, previous) => {
-    if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || (blockingFindings(previous.findings).length > 0 && blockingFindings(current.findings).length === 0 && current.checkState !== "done")) {
+    if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
       setReference(null); setFeedbackFindingId(null); setErrorLine(""); setUnsupportedCheck(false);
       // A played answer belongs to the forces and the scene it was played from.
       if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision) usePlayForces.getState().clear();

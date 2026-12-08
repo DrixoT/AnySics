@@ -196,7 +196,8 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     { x: 16, y: 16, width: 92, height: 46 }, { x: 0, y: size.height - 80, width: size.width, height: 80 },
     ...(workingBodyId && dock ? [dock] : []),
   ], size), [bodies, arrows, lines, size, workingBodyId, dock]);
-  const gizmoObstacles = Object.entries(spots).flatMap(([id, point]) => id === ringBodyId || id === agentForce?.bodyId ? [] : [{ ...point, radius: 32 }]);
+  // Flags keep off every gizmo, shown or not (one fades while its block's ring is open), so no flag moves when a ring opens.
+  const gizmoObstacles = useMemo(() => Object.values(spots).map((point) => ({ ...point, radius: 32 })), [spots]);
   return <>
     <PushHands scene={scene} transform={transform} />
     {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
