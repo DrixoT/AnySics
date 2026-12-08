@@ -48,6 +48,15 @@ describe("layoutFlags", () => {
     expect(points.find(({ key }) => key === "A:missing")!.y).toBeLessThan(bodies[0].y);
   });
 
+  it("keeps every mark off drawn lines such as a slope or a rope", () => {
+    const size = { width: 1280, height: 600 }, free = layoutFlags(flags, bodies, arrows, size);
+    const segments = free.map((point) => ({ from: { x: point.x - 60, y: point.y + 30 }, to: { x: point.x + 60, y: point.y - 30 } }));
+    for (const point of layoutFlags(flags, bodies, arrows, size, [], [], segments)) for (const { from, to } of segments) {
+      const dx = to.x - from.x, dy = to.y - from.y, t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy)));
+      expect(Math.hypot(point.x - from.x - dx * t, point.y - from.y - dy * t)).toBeGreaterThanOrEqual(26);
+    }
+  });
+
   it("retains surviving positions after findings are removed or reordered", () => {
     const size = { width: 768, height: 600 }, original = layoutFlags(flags, bodies, arrows, size);
     const remaining = flags.slice(1).reverse();

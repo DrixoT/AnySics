@@ -17,7 +17,7 @@ import { gizmoSpots, workingDock } from "./axesLayout";
 import { WorkingPanel, defaultWorkingBody } from "./WorkingPanel";
 import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
-import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, isRound, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
+import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, fulcrumOf, isRound, isWall, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
@@ -220,6 +220,13 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     { x: 16, y: 16, width: 92, height: 46 }, { x: 0, y: size.height - 80, width: size.width, height: 80 },
     ...(workingBodyId && dock ? [dock] : []),
   ], size), [bodies, arrows, lines, size, workingBodyId, dock]);
+  // Marks also keep off a slope wedge's upright side and base, which the surface line alone leaves out.
+  const markLines = useMemo(() => [...lines, ...scene.surfaces.flatMap((surface) => {
+    if (!surface.angleDeg || isWall(surface) || fulcrumOf(surface)) return [];
+    const end = surfaceEnd(surface), at = (x: number, y: number) => transform.worldToScreen(x, y);
+    const corner = surface.angleDeg > 0 ? at(end.x, surface.y) : at(surface.x, end.y);
+    return [{ from: at(end.x, end.y), to: corner }, { from: at(surface.x, surface.y), to: corner }].filter(({ from, to }) => Math.hypot(from.x - to.x, from.y - to.y) > 1);
+  })], [lines, scene.surfaces, transform]);
   // Flags keep off every gizmo, shown or not (one fades while its block's ring is open), so no flag moves when a ring opens.
   const gizmoObstacles = useMemo(() => Object.values(spots).map((point) => ({ ...point, radius: 32 })), [spots]);
   return <>
@@ -269,7 +276,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
-    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
+    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}

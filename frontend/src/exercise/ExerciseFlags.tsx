@@ -6,7 +6,7 @@ import { forceNames } from "../glyphs/forces";
 import { exerciseFindingKey, feedbackMessage, nextFeedbackStep } from "./feedback";
 import type { FeedbackFlag } from "./feedback";
 import { layoutFlags } from "./flagLayout";
-import type { FlagArrow, FlagBody, FlagObstacle, FlagPosition } from "./flagLayout";
+import type { FlagArrow, FlagBody, FlagObstacle, FlagPosition, FlagSegment } from "./flagLayout";
 
 /** The missing-forces flag's name: "3 forces missing on this block", singular for one. */
 export const missingLabel = (count: number) => `${count} ${count === 1 ? "force" : "forces"} missing on this block`;
@@ -14,6 +14,7 @@ export const missingLabel = (count: number) => `${count} ${count === 1 ? "force"
 type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
 type PlacedCheck = FlagPosition & { forceId: string; exiting?: boolean };
 const noObstacles: FlagObstacle[] = [];
+const noSegments: FlagSegment[] = [];
 const noCorrect: StudentForce[] = [];
 
 function FlagPopover({ flag, flags, checks, bodies, arrows, step, size }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; step: number; size: { width: number; height: number } }) {
@@ -82,16 +83,16 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, step, size }: { flag
 }
 
 /** `behind`: a picker (the force ring, or the choices of who exerts a force) is open, and its buttons must take the tap where a flag sits under them. */
-export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obstacles = noObstacles, size, activeKey, step, behind = false, onStep }: {
+export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obstacles = noObstacles, segments = noSegments, size, activeKey, step, behind = false, onStep }: {
   flags: FeedbackFlag[]; correct?: StudentForce[]; bodies: FlagBody[]; arrows: FlagArrow[]; size: { width: number; height: number };
-  obstacles?: FlagObstacle[];
+  obstacles?: FlagObstacle[]; segments?: FlagSegment[];
   activeKey: string | null; step: number; behind?: boolean; onStep: (key: string | null, step: number) => void;
 }) {
   const [placed, setPlaced] = useState<{ flags: PlacedFlag[]; checks: PlacedCheck[] }>({ flags: [], checks: [] }), [visited, setVisited] = useState<Set<string>>(() => new Set());
-  const geometry = useRef({ bodies, arrows, obstacles, size });
+  const geometry = useRef({ bodies, arrows, obstacles, segments, size });
   useEffect(() => {
-    const unchanged = geometry.current.bodies === bodies && geometry.current.arrows === arrows && geometry.current.obstacles === obstacles && geometry.current.size === size;
-    geometry.current = { bodies, arrows, obstacles, size };
+    const unchanged = geometry.current.bodies === bodies && geometry.current.arrows === arrows && geometry.current.obstacles === obstacles && geometry.current.segments === segments && geometry.current.size === size;
+    geometry.current = { bodies, arrows, obstacles, segments, size };
     setPlaced((previous) => {
       const flagAnchors = flags.map((flag) => ({ key: flag.key, bodyId: flag.findings[0].bodyId, studentForceId: flag.findings[0].studentForceId }));
       const checkAnchors = correct.map((force) => ({ key: `correct:${force.id}`, bodyId: force.bodyId, studentForceId: force.id, half: 11 }));
@@ -99,7 +100,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
       const livingFlags = previous.flags.filter((item) => !item.exiting);
       const allFlagsSurviving = flags.every((flag) => livingFlags.some((old) => old.key === flag.key));
       const prior = unchanged ? [...livingFlags, ...(allFlagsSurviving ? previous.checks.filter((item) => !item.exiting) : [])] : [];
-      const positions = layoutFlags([...flagAnchors, ...checkAnchors], bodies, arrows, size, prior, obstacles);
+      const positions = layoutFlags([...flagAnchors, ...checkAnchors], bodies, arrows, size, prior, obstacles, segments);
       const byKey = new Map(positions.map((position) => [position.key, position]));
       return {
         flags: [
@@ -112,7 +113,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
         ],
       };
     });
-  }, [flags, correct, bodies, arrows, obstacles, size]);
+  }, [flags, correct, bodies, arrows, obstacles, segments, size]);
   useEffect(() => {
     if (!placed.flags.some((flag) => flag.exiting) && !placed.checks.some((check) => check.exiting)) return;
     const timer = setTimeout(() => setPlaced((current) => ({
@@ -142,7 +143,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
       const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length;
       const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
       return <div key={flag.key} className={`absolute ${behind ? "z-20" : "z-40"} h-11 w-11 -translate-x-1/2 -translate-y-1/2`} hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
-        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
+        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional ? "bg-panel/90" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
           onStep(next.active ? flag.key : null, next.step);

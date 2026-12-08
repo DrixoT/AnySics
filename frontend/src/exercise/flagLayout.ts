@@ -12,6 +12,8 @@ export type FlagArrow = { id: string; bodyId?: string; start: Point; tip: Point;
 export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null; half?: number };
 export type FlagPosition = Point & { key: string };
 export type FlagObstacle = Point & { radius: number };
+/** A drawn line on the canvas (a surface, a wedge's side, a rope), in screen px: marks keep off it. */
+export type FlagSegment = { from: Point; to: Point };
 
 export function agentChoicePoints(tip: Point, body: Point, count: number, size: { width: number; height: number }) {
   const outward = Math.atan2(tip.y - body.y, tip.x - body.x);
@@ -34,12 +36,13 @@ const CORNER_OUT = 14 / Math.SQRT2;
 const CORNERS: readonly [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
 
 /** Screen-space layout: reserve each mark's whole size (a flag's 44px target, a check's 22px disc), including around rotated bodies. */
-export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = []): FlagPosition[] {
+export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = [], segments: FlagSegment[] = []): FlagPosition[] {
   const placed: (FlagPosition & { half: number })[] = [];
   const clear = (point: Point, half: number, ownBodyId?: string) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
     && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
+    && segments.every(({ from, to }) => distanceToArrow(point, { id: "", start: from, tip: to, angleDeg: 0 }) >= half + 4)
     // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
     && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {
