@@ -97,4 +97,28 @@ describe("exercise arrow aiming", () => {
     undo("exercise");
     expect(useSceneStore.getState().studentForces.find(({ id }) => id === "aim")?.angleDeg).toBe(45);
   });
+  it("undoes and redoes an axes choice as one Exercise step", () => {
+    useSceneStore.getState().loadScene(structuredClone(presets[2]));
+    useSceneStore.getState().setStudentAxis("b1", 30);
+    expect(useHistory.getState().exercise).toHaveLength(1);
+    undo("exercise");
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+    redo("exercise");
+    expect(useSceneStore.getState().studentAxes).toEqual({ b1: 30 });
+  });
+  it("records a rotation drag as one step and cancels back to its starting axes", () => {
+    useSceneStore.getState().loadScene(structuredClone(presets[2]));
+    beginGesture();
+    for (const angle of [10, 20, 30, 40]) useSceneStore.getState().setStudentAxis("b1", angle);
+    endGesture();
+    expect(useHistory.getState().exercise).toHaveLength(1);
+    undo("exercise");
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+    beginGesture();
+    useSceneStore.getState().setStudentAxis("b1", 15);
+    useSceneStore.getState().setStudentAxis("b1", 25);
+    cancelGesture();
+    expect(useSceneStore.getState().studentAxes).toEqual({});
+    expect(useHistory.getState().exercise).toHaveLength(0);
+  });
 });
