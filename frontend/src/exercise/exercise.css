@@ -33,14 +33,6 @@
 .working-panel { animation: working-in var(--dur-rail) var(--ease-out-expo) both; }
 @keyframes working-settle { from { opacity: 0; transform: translateY(3px); filter: blur(1px); } to { opacity: 1; transform: none; filter: none; } }
 .working-settle { animation: working-settle var(--dur-rail) var(--ease-out-expo) both; }
-/* The working's body when it scrolls: a soft shadow at an edge says there is more past it, and is covered at the end. */
-.working-scroll {
-  background:
-    linear-gradient(var(--panel) 40%, transparent) top / 100% 28px no-repeat local,
-    linear-gradient(transparent, var(--panel) 60%) bottom / 100% 28px no-repeat local,
-    linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent), transparent) top / 100% 10px no-repeat scroll,
-    linear-gradient(transparent, color-mix(in srgb, var(--ink) 16%, transparent)) bottom / 100% 10px no-repeat scroll;
-}
 @media (prefers-reduced-motion: reduce) {
   .axes-gizmo, .axes-gizmo-button { transition: none; }
   .axes-nudge, .axes-snap, .axes-angle, .working-panel, .working-settle { animation: none !important; }

@@ -234,7 +234,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
   line above Check then compares the two motions (the same; another way;
   into or off its surface; faster or slower), and a small key with a close
-  glyph tells the two blocks apart. Escape or an edit ends the play.
+  glyph tells the two blocks apart. Below 960px the key stacks above the
+  button, clear of the bottom-left gravity caption. Escape or an edit ends
+  the play.
 - **Free-body view:** in Analyze, once an answer is shown, clicking a
   block (or Enter on it) opens a 320px Panel card at the canvas's top left
   and highlights the block. It draws the block alone with its forces from
@@ -281,12 +283,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   short fade. Its header holds a second segmented switch of two glyphs,
   **Yours** (a pencil, where it opens) and **Solution** (a numbered
   list), one-word tooltips, the same 40px-high targets. Solution draws the
+  body selector in a quiet Ink tint, leaving Cobalt for the view switch. Its
   solver's real forces on the same x and y, both rows with the solver's
   numbers (= m·ax or = 0, the sum, m·a, a Muted equals glyph when they
-  balance), and only the unknowns acting on the open body, with its real
-  acceleration direction beside `a`. A sticky Panel button takes the student
-  to the steps when they start below the visible body; it leaves as soon as
-  any part of the list is in view. The steps stay under a hairline: each step
+  balance), and only the unknowns acting on the open body, with symbols in
+  Ink, units in Muted Ink, and its real acceleration direction beside `a`.
+  The Solution diagram is 164px high; Yours keeps the 208px diagram. Equation
+  wraps hang below their terms. A Panel fade marks more below while scrolling,
+  without a tinted shadow over the work. A sticky Panel button takes the
+  student to the steps when they start below the visible body; it leaves once
+  a step enters view. Changing view or body returns the scroll body to its top.
+  The steps stay under a hairline: each step
   a short muted "from" phrase in Geist 12px (ΣFy of block A, sliding friction,
   ΣFx of block A − ΣFy of block B, T cancels, … solved together) over its
   line(s) in Geist Mono, Ink when the step uses the open body's equations and

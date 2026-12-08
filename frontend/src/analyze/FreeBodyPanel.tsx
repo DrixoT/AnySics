@@ -42,13 +42,13 @@ export function ArrowLine({ from, to, color, dashed = false, width = 2.5, opacit
  * The diagram: the block at the centre, its forces from the centre (length by size), the two axes (∥ and ⊥, or the
  * student's x and y), the parts of any force that lies along neither, and `a` (along ∥ unless `accelDeg` says otherwise).
  */
-export function Diagram({ view, axisNames = ["∥", "⊥"], accelDeg, label }: { view: FreeBody; axisNames?: [string, string]; accelDeg?: number; label?: string }) {
+export function Diagram({ view, axisNames = ["∥", "⊥"], accelDeg, label, height = H }: { view: FreeBody; axisNames?: [string, string]; accelDeg?: number; label?: string; height?: number }) {
   const largest = Math.max(...view.forces.map(({ magnitude }) => magnitude), 1e-6);
   // Length by size, never so long that the arrow's label leaves the drawing.
   const reach = (magnitude: number, deg: number) => Math.min(20 + 48 * magnitude / largest, room(deg) - 14);
   const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: axisNames[0] }, { deg: view.acrossDeg, name: axisNames[1] }];
   const tilt = view.slopeDeg ?? 0;
-  return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label ?? `Free-body diagram of ${view.shape} ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
+  return <svg width={W} height={height} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label ?? `Free-body diagram of ${view.shape} ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
     {axes.map(({ deg, name }) => {
       const out = step(deg, room(deg) - 12), back = step(deg + 180, room(deg + 180)), label = step(deg, room(deg) - 2);
       return <g key={name || "vertical"}>
@@ -74,7 +74,7 @@ export function Diagram({ view, axisNames = ["∥", "⊥"], accelDeg, label }: {
       const length = reach(force.magnitude, force.angleDeg), tip = step(force.angleDeg, length), label = step(force.angleDeg, length + 12);
       return <g key={`force-${index}`}>
         <ArrowLine from={C} to={{ x: C.x + tip.x, y: C.y + tip.y }} color={colour(force)} />
-        <text x={C.x + label.x} y={C.y + label.y + 4} textAnchor="middle" fill={colour(force)} className="font-mono text-[12px]">{force.symbol}</text>
+        <text x={C.x + label.x} y={C.y + label.y + 4} textAnchor="middle" fill={colour(force)} paintOrder="stroke" stroke="var(--panel)" strokeWidth={4} strokeLinejoin="round" className="font-mono text-[12px]">{force.symbol}</text>
       </g>;
     })}
     {Math.abs(view.accel) >= 0.005 && (() => {
