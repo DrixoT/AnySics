@@ -84,6 +84,8 @@ describe("scene store", () => {
     expect(useSceneStore.getState().checkState).toBe(checkState);
     useSceneStore.getState().setStudentAxis(body.id, 360);
     expect(useSceneStore.getState().studentAxes).toEqual({});
+    useSceneStore.getState().setStudentAxis(body.id, Number.NaN);
+    expect(useSceneStore.getState().studentAxes).toEqual({});
     useSceneStore.getState().setStudentAxis(body.id, 45);
     useSceneStore.getState().resetExercise();
     expect(useSceneStore.getState().studentAxes).toEqual({});

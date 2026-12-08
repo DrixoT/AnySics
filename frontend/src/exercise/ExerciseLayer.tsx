@@ -174,7 +174,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const plan = usePlayForces((state) => state.plan), studentAxes = useSceneStore((state) => state.studentAxes);
   const [workingPick, setWorkingPick] = useState<string | null>(null);
   useEffect(() => { setWorkingPick(null); }, [plan]);
-  const playedReference = plan ? reference : null;
+  const playedReference = plan && reference?.supported ? reference : null;
   const workingBodyId = plan && playedReference ? (workingPick && plan.bodies.some(({ bodyId }) => bodyId === workingPick) ? workingPick : defaultWorkingBody(plan, studentForces)) : null;
   // The panel docks where it covers no body, none of the played copies (from where they start to where the play ends) and no arrowhead of the student's.
   const dock = useMemo(() => {

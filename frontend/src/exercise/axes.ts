@@ -71,7 +71,8 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const surface = supportSurface(scene, body), slope = surface && surface.pivot == null ? surface.angleDeg : null;
   const slopeDeg = slope && Math.abs(slope % 180) !== 0 ? slope : null;
   const played = forces.filter((force) => force.bodyId === bodyId).map<WorkingForce>((force) => {
-    const magnitude = playedSize(force, body, reference, scene.g), angle = norm(force.angleDeg), difference = rad(angle - axisDeg);
+    // Whole degrees, as the arrow is labelled: the terms name the same angle the numbers are worked from.
+    const magnitude = playedSize(force, body, reference, scene.g), angle = norm(Math.round(force.angleDeg)), difference = rad(angle - axisDeg);
     return { id: force.id, type: force.type, symbol: forceSymbol(force.type) ?? (force.type === "motion" ? "Fmot" : "Fair"), magnitude, angleDeg: angle, x: magnitude * Math.cos(difference), y: magnitude * Math.sin(difference) };
   });
   const sum = (axis: "x" | "y") => terms(played, (force) => {
