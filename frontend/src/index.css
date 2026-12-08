@@ -11,6 +11,7 @@
   --grid-dot: #DCE0DA;
   --panel: #FBFBF9;
   --ink: #1C1F1D;
+  --shadow-panel: 0 12px 32px color-mix(in srgb, var(--ink) 12%, transparent);
   --muted: #5F6661;
   --hairline: #D6DAD3;
   --accent: #3451C6;
@@ -40,6 +41,8 @@
   --grid-dot: #262B29;
   --panel: #1E2220;
   --ink: #ECEEEA;
+  /* Dark Ink is near white: a shadow tinted from it would glow, so the dark panel casts a plain dark one. */
+  --shadow-panel: 0 12px 32px rgb(0 0 0 / 0.4);
   --muted: #A3A8A4;
   --hairline: #2E3331;
   --accent: #8FA3F2;

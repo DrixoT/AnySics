@@ -99,7 +99,7 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
     {message && <div>{message}</div>}
     <div role="group" aria-label={`Step ${step} of ${flag.steps}`} className="mt-0.5 -mb-1.5 flex justify-center">
       {Array.from({ length: flag.steps }, (_, index) => <button key={index} type="button" aria-label={`Step ${index + 1}`} aria-current={index + 1 === step ? "step" : undefined} onClick={() => onPick(index + 1)} className="group pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full transition-transform duration-[var(--dur-ui)] group-hover:scale-150 ${index + 1 === step ? "bg-accent" : "bg-muted/60 group-hover:bg-muted"}`} />
+        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full transition-[transform,background-color] duration-[var(--dur-ui)] group-hover:scale-150 ${index + 1 === step ? "bg-accent" : "bg-muted/60 group-hover:bg-muted"}`} />
       </button>)}
     </div>
   </div>
@@ -175,7 +175,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
           {optional && <span aria-hidden="true" className="absolute inset-[5px] rounded-full bg-panel/90" />}
           {optional ? <CircleDashed size={26} className="relative" /> : <FlagPennant size={26} weight={missing ? "regular" : "fill"} />}
           {missing && <span aria-hidden="true" className={`absolute bottom-0 ${(bodies.find(({ id }) => id === flag.findings[0].bodyId)?.x ?? flag.x) > flag.x ? "left-0" : "right-0"} flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums`}>+{count}</span>}
-          {flag.key !== activeKey && <CaretRight className="absolute right-0 top-1" size={12} weight="bold" />}
+          <CaretRight className={`absolute right-0 top-1 transition-opacity duration-[var(--dur-ui)] motion-reduce:transition-none ${flag.key === activeKey ? "opacity-0" : ""}`} size={12} weight="bold" />
         </button>
       </div>;
     })}
