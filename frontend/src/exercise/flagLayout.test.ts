@@ -235,6 +235,19 @@ it("lets a reference arrow stand alone over the ✓ arrow it repeats (same type,
   expect([...referenceMatches(correct, wrap, "b1")]).toEqual(["wrap"]);
 });
 
+describe("a mark on an arrow lying along a line", () => {
+  it("may sit across that line, beside its own head, rather than off along a line that runs close above", () => {
+    // Friction along a level surface from a block, and the x axis running 30px above and beyond it: above the arrow the
+    // axis leaves no room, so the check goes below the surface, by f's head. The head rides a pixel above the line, as drawn.
+    const bodies = [{ id: "a", x: 400, y: 380, halfSize: 20, rotationDeg: 0 }];
+    const arrows = [{ id: "f", bodyId: "a", start: { x: 420, y: 399 }, tip: { x: 500, y: 399 }, angleDeg: 0 }];
+    const segments = [{ from: { x: 100, y: 400 }, to: { x: 1100, y: 400 } }, { from: { x: 400, y: 370 }, to: { x: 700, y: 370 } }];
+    const [mark] = layoutFlags([{ key: "f", bodyId: "a", studentForceId: "f", half: 11 }], bodies, arrows, { width: 1200, height: 800 }, [], [], segments);
+    expect(mark.y).toBeGreaterThan(400);
+    expect(Math.hypot(mark.x - 500, mark.y - 400)).toBeLessThan(60);
+  });
+});
+
 describe("moment chip placement", () => {
   const size = { width: 1200, height: 800 };
   const centre = (spot: { left: number; top: number }) => ({ x: spot.left + 65, y: spot.top + 22 });
