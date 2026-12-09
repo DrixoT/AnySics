@@ -161,8 +161,12 @@
 ::view-transition-new(root) { animation: ui-fade-in 200ms var(--ease-out-expo); mix-blend-mode: normal; }
 
 * { box-sizing: border-box; }
-html, body, #root { width: 100%; height: 100%; margin: 0; }
-body { background: var(--paper); color: var(--ink); font-family: var(--font-sans), sans-serif; -webkit-font-smoothing: antialiased; }
+html, body, #root { width: 100%; height: 100%; margin: 0; overscroll-behavior: none; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-sans), sans-serif; -webkit-font-smoothing: antialiased; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* On a tablet a finger on the canvas only ever drives the scene (never pans or zooms the page), and holding a button
+   never selects its label or opens the system's callout. A quick second tap is a tap, not a zoom (manipulation). */
+#stage-host { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, [role="button"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 ::selection { color: var(--on-accent); background: var(--accent); }
 input, textarea { caret-color: var(--accent); }
 @layer base {
