@@ -54,6 +54,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const [enteringId, setEnteringId] = useState<string | null>(null);
   const previousScene = useRef(scene), enteringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastValidatedScene = useRef(scene);
+  const pendingPlace = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const before = new Set(SceneIds(previousScene.current)), added = SceneIds(scene).find((elementId) => !before.has(elementId));
@@ -139,15 +140,19 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const screenAnchor = transform.worldToScreen(anchor.x, anchor.y), screenSelected = transform.worldToScreen(selectedPose.x, selectedPose.y);
   const chips = scrubberSpecs(scene, selectionId);
 
+  const cancelPlace = () => { pendingPlace.current = null; };
   const onStageDown = (event: Konva.KonvaEventObject<MouseEvent>) => {
+    if ("touches" in event.evt && (event.evt as unknown as TouchEvent).touches.length > 1) { pendingPlace.current = null; return; }
     const point = worldPointer();
-    if (mode === "build" && tool && tool !== "rope" && tool !== "spring" && tool !== "applied") { place(point); return; }
+    if (mode === "build" && tool && tool !== "rope" && tool !== "spring" && tool !== "applied") { pendingPlace.current = point; return; }
+    pendingPlace.current = null;
     if (event.target !== event.target.getStage()) { onElementDown?.(); return; }
     setLiveIssue(null);
     useSceneStore.getState().select(null);
     if (mode === "exercise") useSceneStore.getState().selectStudentForce(null);
   };
   const onStageUp = () => {
+    if (pendingPlace.current) { const point = pendingPlace.current; pendingPlace.current = null; place(point); return; }
     if (!forceStart) return;
     const point = worldPointer(), dx = point.x - forceStart.x, dy = point.y - forceStart.y, dragged = Math.hypot(dx, dy) >= 5;
     const pushed = useSceneStore.getState().scene.bodies.find((item) => item.id === forceStart.bodyId), aimed = dragged ? -Math.atan2(dy, dx) * 180 / Math.PI : 0;
@@ -163,7 +168,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
   const onDrop = () => {};
   const stopDragging = () => { stageRef.current?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag()); };
   const escape = () => {
-    cancelGesture(); stopDragging();
+    cancelPlace(); cancelGesture(); stopDragging();
     useSceneStore.getState().setRailDrag(null);
     setDraggedBodyId(null); setPreview(null); setRopePicks([]); setForceStart(null); setLiveIssue(null); setEditorFor(null);
   };
@@ -176,12 +181,13 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
       if (point && store.mode === "build" && !toolIssue(store.scene, drag.tool)) place(point);
       store.setRailDrag(null); store.setTool(null); setPreview(null); endGesture();
     };
-    const cancel = () => { endGesture(); stopDragging(); useSceneStore.getState().setRailDrag(null); useSceneStore.getState().setTool(null); setDraggedBodyId(null); setForceStart(null); setPreview(null); };
+    const cancel = () => { cancelPlace(); endGesture(); stopDragging(); useSceneStore.getState().setRailDrag(null); useSceneStore.getState().setTool(null); setDraggedBodyId(null); setForceStart(null); setPreview(null); };
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); };
   }, [transform, mode]);
   useEffect(() => {
+    cancelPlace();
     if (mode !== "build") { endGesture(); stopDragging(); setDraggedBodyId(null); setForceStart(null); setPreview(null); }
     setRopePicks([]);
   }, [mode, tool]);
@@ -225,7 +231,7 @@ export function useBuildState({ scene, mode, transform, hostRef, stageRef, onBod
 
   return {
     pickBody, tool, selectionId, preview, draggedBodyId, setDraggedBodyId, moveBody, finishBodyDrag, ropePicks, forceStart, setForceStart, hoverId, setHoverId, editorFor, setEditorFor, enteringId,
-    issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
+    issue, blocked, screenAnchor, screenSelected, chips, clickBody, clickPulley, onStageDown, onStageUp, cancelPlace, onMove, clearPreview, onDragOver, onDrop, escape, onKey,
   };
 }
 

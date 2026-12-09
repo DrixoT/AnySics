@@ -83,9 +83,9 @@ export function Stage({ children }: { children?: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, build, exercise]);
 
-  // Moving the board: a drag that starts on empty board pans it, two fingers pan and pinch it, and a trackpad or wheel
-  // scrolls it (pinching or Ctrl zooms). In Sketch the pencil and the mouse draw, so only fingers move the board (one
-  // finger too unless Finger is on), and not while the pencil is down, so a resting palm moves nothing.
+  // Moving the board: a drag that starts on empty board pans it even with a tool armed, two fingers pan and pinch it, and
+  // a trackpad or wheel scrolls it (pinching or Ctrl zooms). In Sketch the pencil and the mouse draw, so only fingers
+  // move the board (one finger too unless Finger is on), and not while the pencil is down, so a resting palm moves nothing.
   const pen = useRef<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ kind: "pan" | "pinch" | "maybe"; x: number; y: number; distance: number } | null>(null);
@@ -98,9 +98,10 @@ export function Stage({ children }: { children?: ReactNode }) {
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size === 2 && event.pointerType === "touch") {
       stage?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag());
+      build.cancelPlace();
       gesture.current = { kind: "pinch", ...pinchOf() };
     } else if (pointers.current.size === 1 && (sketching ? !useFingerDraws.getState().on
-      : stage && stage.content.contains(event.target as Node) && !build.tool && !stage.getIntersection(point))) {
+      : stage && stage.content.contains(event.target as Node) && !stage.getIntersection(point))) {
       gesture.current = { kind: "maybe", ...point, distance: 0 };
     }
   };
@@ -116,7 +117,7 @@ export function Stage({ children }: { children?: ReactNode }) {
       gesture.current = { kind: "pinch", ...next };
     } else if (now.kind !== "pinch") {
       if (now.kind === "maybe" && Math.hypot(point.x - now.x, point.y - now.y) < 6) return;
-      if (now.kind === "maybe") hostRef.current?.setPointerCapture(event.pointerId);
+      if (now.kind === "maybe") { hostRef.current?.setPointerCapture(event.pointerId); build.cancelPlace(); }
       useCameraView.setState({ x: view.x + point.x - now.x, y: view.y + point.y - now.y });
       gesture.current = { kind: "pan", ...point, distance: 0 };
     }
