@@ -8,6 +8,9 @@ import type { Analysis, Judge } from "../analyze/api";
 import { logEvent } from "../events";
 import { usePlayForces } from "./playForces";
 import { aimTargets, stepAim } from "./aim";
+import { applicationPoints, atCentre, nextPoint } from "./points";
+import { frameOf, frameTargets, originPoints } from "./frame";
+import { momentAdvice, momentFindings, nextMoment } from "./moments";
 
 /** Left and right arrows turn an arrow 5° (1° with Shift) either way, stopping on any of `targets` they pass. */
 export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean, targets: number[] = []) {
@@ -31,10 +34,13 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const checkRequest = useRef(0);
 
   useEffect(() => useSceneStore.subscribe((current, previous) => {
-    if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
+    // A check goes with any edit, and with a change of step (or of an axes' origin) that sets the check aside.
+    const checkGone = previous.checkState === "done" && current.checkState === "idle";
+    if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || current.exerciseStep !== previous.exerciseStep || checkGone || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
       setReference(null); setFeedbackFindingId(null); setErrorLine(""); setUnsupportedCheck(false); setAdvice(""); setJudge(null);
-      // A played answer belongs to the forces and the scene it was played from.
-      if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision) usePlayForces.getState().clear();
+      // A played answer belongs to the forces, the scene and the check it was played from (a move of the origin sets
+      // the check aside; turning the axes does not, so the working follows them).
+      if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || checkGone) usePlayForces.getState().clear();
       if (current.feedbackStep) current.setFeedbackStep(0);
       if (current.checkState === "checking") current.setCheckState("idle");
     }
@@ -43,7 +49,11 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   useEffect(() => {
     if (mode !== "exercise") { setRingBodyId(null); setAgentForceId(null); setFeedbackFindingId(null); useSceneStore.getState().setFeedbackStep(0); }
   }, [mode]);
-  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(selectedStudentForceId); }, [mode, selectedStudentForceId]);
+  // Drawing the forces, a selected arrow asks who exerts it; in Sizes and Axes one that says so already opens on its
+  // step's chip (its size, its moment) instead.
+  const asksAgent = (forceId: string) => { const store = useSceneStore.getState(); return store.exerciseStep === "forces" || !store.studentForces.find(({ id }) => id === forceId)?.exertedBy; };
+  const exerciseStep = useSceneStore((state) => state.exerciseStep);
+  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent(selectedStudentForceId) ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
@@ -52,21 +62,29 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const runCheck = async () => {
     const store = useSceneStore.getState();
     if (store.checkState === "checking" || !store.studentForces.length) return;
-    const requestId = ++checkRequest.current, submittedForces = structuredClone(store.studentForces), submittedKey = JSON.stringify(submittedForces), submittedRevision = store.studentForcesRevision, submittedScene = store.scene;
+    const requestId = ++checkRequest.current, submittedForces = structuredClone(store.studentForces), submittedKey = JSON.stringify(submittedForces), submittedRevision = store.studentForcesRevision, submittedScene = store.scene, submittedStep = store.exerciseStep;
+    // The moments marked in the Axes step are taken about the origin as it was when Check was pressed.
+    const submittedOrigin = JSON.stringify(store.studentFrame.origin ?? null), submittedFrame = frameOf(store.scene, store.studentFrame);
+    const stale = (current: ReturnType<typeof useSceneStore.getState>) => requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || current.exerciseStep !== submittedStep || JSON.stringify(current.studentFrame.origin ?? null) !== submittedOrigin || JSON.stringify(current.studentForces) !== submittedKey;
     // A fresh check judges every arrow at once, so no arrow stays focused (and dims the rest).
     store.selectStudentForce(null); setAgentForceId(null);
     store.setCheckState("checking"); store.setFeedbackStep(0); setErrorLine(""); setUnsupportedCheck(false); setFeedbackFindingId(null); setReference(null); setAdvice(""); setJudge(null);
     try {
-      const result = await check(submittedScene, submittedForces), current = useSceneStore.getState();
-      // Both the scene and the student's claims must still match this request.
-      if (requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
-      setReference(result.reference); setUnsupportedCheck(!result.supported); setAdvice(result.supported ? result.advice ?? "" : ""); setJudge(result.supported ? result.judge ?? "solver" : null);
+      const result = await check(submittedScene, submittedForces, submittedStep), current = useSceneStore.getState();
+      // The scene, the student's claims, the step and the origin must all still match this request.
+      if (stale(current)) return;
+      // In the Axes step the app judges the moments itself, on the arrows the check found right, and advises on them
+      // once no force is wrong.
+      const moments = submittedStep === "axes" && result.supported ? momentFindings(submittedScene, submittedForces, result.findings, submittedFrame) : [];
+      const findings = [...result.findings, ...moments], judge = result.supported ? result.judge ?? "solver" : null;
+      const advice = submittedStep === "axes" && result.supported ? momentAdvice(submittedForces, findings, judge === "solver") ?? result.advice ?? "" : result.advice ?? "";
+      setReference(result.reference); setUnsupportedCheck(!result.supported); setAdvice(result.supported ? advice : ""); setJudge(judge);
       if (!result.supported) setErrorLine(result.reason || "This setup is outside what AnySics solves.");
-      current.setFindings(result.findings);
-      logEvent("check", { studentForces: submittedForces.length, findingKinds: [...new Set(result.findings.map(({ kind }) => kind))], judge: result.judge ?? null });
+      current.setFindings(findings);
+      logEvent("check", { studentForces: submittedForces.length, findingKinds: [...new Set(findings.map(({ kind }) => kind))], judge: result.judge ?? null, step: submittedStep });
     } catch (error) {
       const current = useSceneStore.getState();
-      if (requestId !== checkRequest.current || current.scene !== submittedScene || current.studentForcesRevision !== submittedRevision || JSON.stringify(current.studentForces) !== submittedKey) return;
+      if (stale(current)) return;
       setErrorLine(friendlyError(error, "check")); current.setCheckState("error");
     }
   };
@@ -76,7 +94,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     setRingBodyId(body.id); setAgentForceId(null); useSceneStore.getState().selectStudentForce(null);
     setTimeout(() => document.querySelector<HTMLButtonElement>("[data-force-ring] button")?.focus(), 0);
   };
-  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(forceId); };
+  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(asksAgent(forceId) ? forceId : null); };
 
   /** Escape: close the ring and feedback; returns the focus restore to run once the selection is cleared. */
   const escape = () => {
@@ -89,12 +107,33 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
       else hostRef.current?.focus({ preventScroll: true });
     };
   };
+  /** With the axes' button focused: the arrow keys turn them (stopping on the scene's lines), P moves the origin, Home resets. */
+  const onFrameKey = (event: KeyboardEvent, key: string) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const store = useSceneStore.getState(), frame = frameOf(store.scene, store.studentFrame);
+    if (!frame) return;
+    if (key === "Home") { event.preventDefault(); store.setStudentFrame(null); return; }
+    const deg = keyboardAngle(frame.deg, key, event.shiftKey, frameTargets(store.scene));
+    if (deg !== null) { event.preventDefault(); store.setStudentFrame({ deg }); return; }
+    if (key.toLowerCase() !== "p") return;
+    // P steps the origin through every body's application points, body by body (Shift+P the other way).
+    event.preventDefault();
+    const spots = originPoints(store.scene), at = frame.origin.at;
+    const index = spots.findIndex(({ bodyId, point }) => bodyId === frame.origin.bodyId && (atCentre(at) ? atCentre(point.at) : Math.hypot(point.at.x - at!.x, point.at.y - at!.y) < 0.5));
+    const next = spots[((index < 0 ? 0 : index) + (event.shiftKey ? spots.length - 1 : 1)) % spots.length];
+    if (next) store.setStudentFrame({ origin: atCentre(next.point.at) ? { bodyId: next.bodyId } : { bodyId: next.bodyId, at: next.point.at } });
+  };
   const onKey = (event: KeyboardEvent, key: string, canvasFocused: boolean) => {
+    if ((event.target as HTMLElement | null)?.closest?.("[data-frame]")) { onFrameKey(event, key); return; }
     if (canvasFocused && (key === "Delete" || key === "Backspace") && selectedStudentForceId) { event.preventDefault(); useSceneStore.getState().removeStudentForce(selectedStudentForceId); }
     const force = useSceneStore.getState().studentForces.find(({ id }) => id === selectedStudentForceId);
     if (!canvasFocused || !force || event.metaKey || event.ctrlKey || event.altKey) return;
-    const body = useSceneStore.getState().scene.bodies.find(({ id }) => id === force.bodyId);
-    const angleDeg = keyboardAngle(force.angleDeg, key, event.shiftKey, body ? aimTargets(useSceneStore.getState().scene, body) : []);
+    const scene = useSceneStore.getState().scene, body = scene.bodies.find(({ id }) => id === force.bodyId);
+    // P moves the force's point to the body's next application point (Shift+P the one before), then back to its edge.
+    if (body && key.toLowerCase() === "p") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { at: nextPoint(applicationPoints(scene, body), force.at, event.shiftKey) }); return; }
+    // In the Axes step M marks its moment about the origin: out of the page, into it, none, then no mark (Shift+M back).
+    if (key.toLowerCase() === "m" && useSceneStore.getState().exerciseStep === "axes") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { moment: nextMoment(force.moment, event.shiftKey) }); return; }
+    const angleDeg = keyboardAngle(force.angleDeg, key, event.shiftKey, body ? aimTargets(scene, body) : []);
     if (angleDeg !== null) { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { angleDeg }); }
   };
 

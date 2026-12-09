@@ -318,15 +318,24 @@ def _first(findings: list[Finding]) -> Finding:
     return min(findings, key=lambda finding: (finding.kind == "wrong_magnitude", rank.get(finding.forceType, len(ORDER)), KINDS.index(finding.kind)))
 
 
-def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, student_forces=(), judge: str = "solver") -> str:
-    """The one next step for the whole diagram, in one or two short sentences, without giving away a flag's answer."""
+def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, student_forces=(), judge: str = "solver",
+                    step: str = "sizes") -> str:
+    """The one next step for the whole diagram, in one or two short sentences, without giving away a flag's answer.
+
+    `step` is the exercise step checked from: in "forces" sizes are not judged yet, so a right diagram goes on to Sizes;
+    in "axes" they are not judged either, and the moments the student marks are judged in the app.
+    """
     blocking = [finding for finding in findings if finding.kind != "optional"]
     if not blocking:
         if judge == "ai":
             return "Every arrow matches what the AI expects here, though sizes are not judged for this setup."
+        if step == "forces":
+            return "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons."
+        if step == "axes":
+            return "Every force is right. Mark each one's moment about your origin, and press Play my forces to see ΣF = m·a written on your axes."
         if any(force.magnitude is None for force in student_forces or () if force.type not in NOT_FORCES):
             return "Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers."
-        return "Every force is right, sizes included. Press Play my forces to see the motion they give."
+        return "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion."
     if any(finding.forceType in NOT_FORCES for finding in blocking):
         return "A force always has an object that pushes or pulls, so take out any arrow that nothing exerts."
     first = _first(blocking)

@@ -5,7 +5,10 @@ import type { Analysis, Finding, StudentForce } from "../analyze/api";
 import { ForceArrow } from "../canvas/ForceArrow";
 import { forceArrowGeometry, forceColor, forceLabelBox, forceSymbol } from "../canvas/forces";
 import { ActionFeedback, Feedback } from "../canvas/Feedback";
-import { MagnitudeScrubber, StudentArrow } from "./StudentArrow";
+import { MOMENT_CHIP_WIDTH, MagnitudeScrubber, MomentChip, StudentArrow } from "./StudentArrow";
+import { FrameAxes } from "./FrameAxes";
+import { frameOf } from "./frame";
+import { PointTargets } from "./PointTargets";
 import { FLUID_FORCE_TYPES, FORCE_TYPES, ForceRing } from "./ForceRing";
 import { MEDIUM_NAMES, inFluid, mediumOf } from "../scene/fluids";
 import { CheckAction } from "./CheckAction";
@@ -19,11 +22,12 @@ import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tool
 import { useSceneStore } from "../scene/store";
 import { useHistory } from "../scene/history";
 import { aimTargets, snapAim, snappedTarget } from "./aim";
+import { POINT_SNAP_PX, applicationPoints, atCentre, exitPoint, snapPoint, toLocal, toWorld, type Point } from "./points";
 import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, fulcrumOf, isRound, isWall, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
-import { arrowOpacity, blockingFindings, checkCounts, correctForces, feedbackFlags } from "./feedback";
+import { arrowOpacity, blockingFindings, checkCounts, correctForces, feedbackFlags, overlaid } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
 import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
@@ -60,17 +64,40 @@ type Props = {
   runCheck: () => void;
 };
 
-function forceLayout(scene: Scene, force: StudentForce, transform: StageTransform) {
+/**
+ * Where a student's arrow is drawn: from where it leaves the body (`start`, world units) 80 screen px out to its tip,
+ * and `point`, where the force acts when the student set one (else null: the arrow leaves the edge, as from the centre).
+ */
+function forceLayout(scene: Scene, force: StudentForce, transform: StageTransform, dragged?: Point) {
   const body = scene.bodies.find(({ id }) => id === force.bodyId);
   if (!body) return null;
-  const pose = bodyPose(scene, body), start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, isRound(body));
+  // While its tail is dragged, the arrow is drawn from the dragged point, the centre included.
+  const at = dragged ?? (atCentre(force.at) ? undefined : force.at);
+  const pose = bodyPose(scene, body), round = isRound(body), point = at ? toWorld(pose, at) : null;
+  const start = point ? exitPoint(pose, point, force.angleDeg, round) : forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, round);
   const length = 80 / transform.scale, arrow = forceArrowGeometry(start.x, start.y, force.angleDeg, length);
-  return { body, pose, start, tip: transform.worldToScreen(arrow.tipX, arrow.tipY), screenStart: transform.worldToScreen(start.x, start.y), length };
+  return { body, pose, point, start, tip: transform.worldToScreen(arrow.tipX, arrow.tipY), screenStart: transform.worldToScreen(start.x, start.y), length };
 }
 
-export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, reference, feedbackFindingId, feedbackStep, findings, selectedStudentForceId, onSelectForce, onAngleChange }: Pick<Props, "scene" | "tokens" | "transform" | "agentForceId" | "reference" | "feedbackFindingId"> & {
+export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, reference, feedbackFindingId, feedbackStep, findings, selectedStudentForceId, onSelectForce, onAngleChange, onBodyClick }: Pick<Props, "scene" | "tokens" | "transform" | "agentForceId" | "reference" | "feedbackFindingId"> & {
   feedbackStep: number; findings: Finding[]; selectedStudentForceId: string | null; onSelectForce: (id: string) => void; onAngleChange: (id: string, angleDeg: number) => void;
+  /** A tap on the axes' origin, which sits on a body: what a tap on that body does (opens its force ring). */
+  onBodyClick?: (body: Body) => void;
 }) {
+  // In the Axes step the scene's one set of axes is drawn, and each arrow carries its moment; a play shows them as they are.
+  const axesStep = useSceneStore((state) => state.exerciseStep) === "axes", playShown = usePlayForces((state) => state.plan !== null || state.waiting);
+  // Each body's application points (its centre, the middle of each line it touches along, where it is held), and the
+  // one a dragged tail has snapped to, shown while it is dragged.
+  const points = useMemo(() => Object.fromEntries(scene.bodies.map((body) => [body.id, applicationPoints(scene, body)])), [scene]);
+  const [pointDrag, setPointDrag] = useState<{ forceId: string; at: Point; snapped: Point | null } | null>(null);
+  const movePoint = (force: StudentForce, world: Point, done: boolean) => {
+    const body = scene.bodies.find(({ id }) => id === force.bodyId);
+    if (!body) return;
+    const pose = bodyPose(scene, body), { at, snapped } = snapPoint(body, toLocal(pose, world), points[body.id] ?? [], POINT_SNAP_PX / transform.scale);
+    const same = atCentre(at) ? atCentre(force.at) : !!force.at && Math.hypot(force.at.x - at!.x, force.at.y - at!.y) < 1e-6;
+    if (!same) useSceneStore.getState().updateStudentForce(force.id, { at });
+    setPointDrag(done ? null : { forceId: force.id, at: at ?? { x: 0, y: 0 }, snapped: snapped?.at ?? null });
+  };
   const forces = useSceneStoreForces();
   const highlightedAgent = useSceneStore((state) => state.selectionId);
   const checked = useSceneStore((state) => state.checkState) === "done";
@@ -79,25 +106,28 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
   const springs = agentForceId ? scene.springs.flatMap((spring) => { const layout = spring.id === highlightedAgent && springGeometry(scene, spring); return layout ? [{ id: spring.id, points: springPoints(layout) }] : []; }) : [];
   const tethers = agentForceId ? scene.tethers.flatMap((tether) => { const layout = tether.id === highlightedAgent && tetherGeometry(scene, tether); return layout ? [{ id: tether.id, points: tetherPoints(layout) }] : []; }) : [];
   const flag = feedbackFlags(findings).find(({ key }) => key === feedbackFindingId);
-  const overlayBody = flag && flag.findings[0].kind !== "optional" && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
+  const overlayBody = flag && overlaid(flag) && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
   const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
   const matched = overlayBody && reference ? referenceMatches(correctForces(forces, findings), reference, overlayBody) : null;
   // Each body's snap directions: straight up, down and sideways, along and across its surface, along its rope and its push.
   const aim = useMemo(() => Object.fromEntries(scene.bodies.map((body) => [body.id, aimTargets(scene, body)])), [scene]);
   const aimed = forces.find(({ id }) => id === selectedStudentForceId), aiming = useAiming(aimed);
   const snapped = aimed && aiming ? snappedTarget(aimed.angleDeg, aim[aimed.bodyId] ?? []) : null;
+  const dragged = pointDrag && forces.find(({ id }) => id === pointDrag.forceId), draggedBody = dragged && scene.bodies.find(({ id }) => id === dragged.bodyId);
   return <>
     {aimed && snapped !== null && <AimGuide scene={scene} force={aimed} angleDeg={snapped} transform={transform} color={tokens.accent} />}
+    {pointDrag && draggedBody && <PointTargets bodies={[{ pose: bodyPose(scene, draggedBody), points: points[draggedBody.id] ?? [] }]} snapped={pointDrag.snapped} snappedPose={bodyPose(scene, draggedBody)} tokens={tokens} />}
+    {axesStep && <FrameAxes scene={scene} transform={transform} tokens={tokens} editable={!playShown} onBodyClick={onBodyClick} />}
     {surface && <Line points={[surface.x, surface.y, ...Object.values(surfaceEnd(surface))]} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />}
     {ropes.map((rope) => <Line key={rope.id} points={ropePath(scene, rope)} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />)}
     {springs.map((spring) => <Line key={spring.id} points={spring.points} stroke={tokens.accent} strokeWidth={6 / transform.scale} lineJoin="round" opacity={.72} listening={false} />)}
     {tethers.map((tether) => <Line key={tether.id} points={tether.points} stroke={tokens.accent} strokeWidth={6 / transform.scale} lineCap="round" opacity={.72} listening={false} />)}
     {forces.map((item) => {
-      const layout = forceLayout(scene, item, transform);
+      const layout = forceLayout(scene, item, transform, pointDrag?.forceId === item.id ? pointDrag.at : undefined);
       if (!layout) return null;
       const selected = item.id === selectedStudentForceId, focusId = agentForceId ?? selectedStudentForceId;
       return <Group key={item.id} onMouseDown={(event) => { event.cancelBubble = true; onSelectForce(item.id); }} onTap={(event) => { event.cancelBubble = true; onSelectForce(item.id); }}>
-        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={arrowOpacity(item, { focusId, checked, flag, step: feedbackStep })} hideSymbol={!!crowded?.has(item.id)} hideHead={!!matched?.has(item.id)} knockout={tokens.panel} onAngleChange={(angleDeg) => onAngleChange(item.id, snapAim(angleDeg, aim[item.bodyId] ?? []))} />
+        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} point={layout.point} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={arrowOpacity(item, { focusId, checked, flag, step: feedbackStep })} hideSymbol={!!crowded?.has(item.id)} hideHead={!!matched?.has(item.id)} knockout={tokens.panel} showMoment={axesStep} onAngleChange={(angleDeg) => onAngleChange(item.id, snapAim(angleDeg, aim[item.bodyId] ?? []))} onPointMove={(world, done) => movePoint(item, world, done)} />
       </Group>;
     })}
     {overlayBody && reference && <ReferenceOverlay key={feedbackFindingId} scene={scene} reference={reference} bodyId={overlayBody} transform={transform} tokens={tokens} />}
@@ -125,12 +155,15 @@ function useAiming(force: StudentForce | undefined) {
   return !!force && (gesture || recent);
 }
 
-/** A dashed Cobalt line through the body along the direction its arrow snapped to, from behind it to past the arrowhead. */
+/**
+ * A dashed Cobalt line through the body along the direction its arrow snapped to, through the force's point (its
+ * centre when it has none), from behind the body to past the arrowhead.
+ */
 function AimGuide({ scene, force, angleDeg, transform, color }: { scene: Scene; force: StudentForce; angleDeg: number; transform: StageTransform; color: string }) {
   const body = scene.bodies.find(({ id }) => id === force.bodyId);
   if (!body) return null;
   const pose = bodyPose(scene, body), round = isRound(body), r = angleDeg * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r);
-  const back = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg, BODY_SIZE, round), front = forceEdgePoint(pose, angleDeg, pose.rotationDeg, BODY_SIZE, round);
+  const through = atCentre(force.at) ? pose : toWorld(pose, force.at!), back = exitPoint(pose, through, angleDeg + 180, round), front = exitPoint(pose, through, angleDeg, round);
   const past = 20 / transform.scale, reach = 80 / transform.scale + 28 / transform.scale;
   return <Line points={[back.x - ux * past, back.y - uy * past, front.x + ux * reach, front.y + uy * reach]} stroke={color} strokeWidth={1.5 / transform.scale} dash={[5 / transform.scale, 4 / transform.scale]} opacity={.6} lineCap="round" listening={false} />;
 }
@@ -149,10 +182,11 @@ function useSceneStoreForces() {
   return useSceneStore((state) => state.studentForces);
 }
 
-type Coach = { added: boolean; aimed: boolean; agent: boolean; checked: boolean; flagged: boolean };
+type Coach = { added: boolean; aimed: boolean; agent: boolean; checked: boolean; flagged: boolean; turned: boolean; marked: boolean };
 const COACH_KEY = "anysics.coach";
+const NEW_COACH: Coach = { added: false, aimed: false, agent: false, checked: false, flagged: false, turned: false, marked: false };
 function readCoach(): Coach {
-  try { return { added: false, aimed: false, agent: false, checked: false, flagged: false, ...JSON.parse(localStorage.getItem(COACH_KEY) ?? "{}") }; } catch { return { added: false, aimed: false, agent: false, checked: false, flagged: false }; }
+  try { return { ...NEW_COACH, ...JSON.parse(localStorage.getItem(COACH_KEY) ?? "{}") }; } catch { return NEW_COACH; }
 }
 
 /** The hand at the push's tail: shows where the scene is pushed without drawing the F arrow the student must place. */
@@ -167,7 +201,7 @@ function PushHands({ scene, transform }: { scene: Scene; transform: StageTransfo
 }
 
 export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, advice = "", aiJudged = false, runCheck, reference }: Omit<Props, "tokens">) {
-  const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch), exerciseStep = useSceneStore((state) => state.exerciseStep);
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId);
   const findings = useSceneStore((state) => state.findings), checkState = useSceneStore((state) => state.checkState), feedbackStep = useSceneStore((state) => state.feedbackStep);
   const setFeedbackStep = useSceneStore((state) => state.setFeedbackStep);
@@ -208,6 +242,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   }, [showResult, counts.correct, counts.wrong, counts.missing, counts.optional]);
   useEffect(() => { useSceneStore.getState().select(null); }, [agentForceId]);
   const [coach, setCoach] = useState(readCoach);
+  const studentFrame = useSceneStore((state) => state.studentFrame);
   useEffect(() => {
     const next = { ...coach };
     if (studentForces.length) next.added = true;
@@ -215,8 +250,10 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     if (studentForces.some((force) => force.exertedBy)) next.agent = true;
     if (checkState === "done") next.checked = true;
     if (feedbackFindingId) next.flagged = true;
+    if (studentFrame.deg !== undefined || studentFrame.origin) next.turned = true;
+    if (studentForces.some((force) => force.moment)) next.marked = true;
     if (Object.keys(next).some((key) => next[key as keyof Coach] !== coach[key as keyof Coach])) { setCoach(next); try { localStorage.setItem(COACH_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ } }
-  }, [studentForces, checkState, feedbackFindingId, coach]);
+  }, [studentForces, studentFrame, checkState, feedbackFindingId, coach]);
   const agentForce = studentForces.find(({ id }) => id === agentForceId), agentLayout = agentForce && forceLayout(scene, agentForce, transform);
   // While a play of the student's forces is shown, its blocks and its one line take the stage: flags and coach lines wait.
   const playShown = usePlayForces((state) => state.plan !== null || state.waiting);
@@ -230,6 +267,9 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     : !studentForces.length && !coach.added && scene.bodies.length ? { message: "Tap a block to add a force.", style: coachSpot }
     : agentLayout && agentForce?.angleDeg === 45 && !coach.aimed ? { message: "Drag the arrowhead or use arrow keys to aim it.", style: coachSpot }
     : agentLayout && !coach.agent ? { message: "Tap what exerts this force.", style: coachSpot }
+    // The Axes step's own two: turning the axes, then marking a moment.
+    : exerciseStep === "axes" && !agentForceId && !coach.turned ? { message: "Drag a tip of the axes to turn them, or their origin to move it.", style: coachSpot }
+    : exerciseStep === "axes" && studentForces.length && !agentForceId && checkState !== "done" && !coach.marked ? { message: "Tap an arrow and mark which way it turns its body about the origin.", style: coachSpot }
     : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: coachSpot }
     : blockingFindings(findings).length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: coachSpot }
     // The check's advice: what to look at next across the whole diagram, or the next step once it is right.
@@ -259,13 +299,22 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const segments = (points: number[]) => points.slice(0, -2).flatMap((_, index) => index % 2 ? [] : [{ from: transform.worldToScreen(points[index], points[index + 1]), to: transform.worldToScreen(points[index + 2], points[index + 3]) }]);
     return [...scene.surfaces.flatMap((surface) => { const end = surfaceEnd(surface); return segments([surface.x, surface.y, end.x, end.y]).map((line) => ({ ...line, solid: true })); }), ...scene.ropes.flatMap((rope) => segments(ropePath(scene, rope)))];
   }, [scene, transform]);
-  // Marks also keep off a slope wedge's upright side and base, which the surface line alone leaves out.
-  const markLines = useMemo(() => [...lines, ...scene.surfaces.flatMap((surface) => {
+  // Marks also keep off a slope wedge's upright side and base, which the surface line alone leaves out, and in the Axes
+  // step off the axes (from the origin to about their tips).
+  const studentFrameNow = useSceneStore((state) => state.studentFrame);
+  const axisLines = useMemo(() => {
+    const frame = exerciseStep === "axes" ? frameOf(scene, studentFrameNow) : null;
+    if (!frame) return [];
+    // Past the tip to beyond its name.
+    const from = transform.worldToScreen(frame.point.x, frame.point.y), reach = BODY_SIZE / 2 * transform.scale + 112 + 18;
+    return [frame.deg, frame.deg + 90].map((deg) => { const r = deg * Math.PI / 180; return { from, to: { x: from.x + Math.cos(r) * reach, y: from.y - Math.sin(r) * reach } }; });
+  }, [exerciseStep, scene, studentFrameNow, transform]);
+  const markLines = useMemo(() => [...lines, ...axisLines, ...scene.surfaces.flatMap((surface) => {
     if (!surface.angleDeg || isWall(surface) || fulcrumOf(surface)) return [];
     const end = surfaceEnd(surface), at = (x: number, y: number) => transform.worldToScreen(x, y);
     const corner = surface.angleDeg > 0 ? at(end.x, surface.y) : at(surface.x, end.y);
     return [{ from: at(end.x, end.y), to: corner }, { from: at(surface.x, surface.y), to: corner }].filter(({ from, to }) => Math.hypot(from.x - to.x, from.y - to.y) > 1);
-  })], [lines, scene.surfaces, transform]);
+  })], [lines, axisLines, scene.surfaces, transform]);
   return <>
     <PushHands scene={scene} transform={transform} />
     {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
@@ -309,10 +358,15 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       if (!layout) return null;
       const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy) ?? scene.tethers.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
       const radius = length * transform.scale / 2 + 8;
+      // The agent's badge sits at the arrow's tail; when the arrow starts right at its point, it moves up the shaft off the point's dot.
+      const onDot = layout.point && Math.hypot(layout.point.x - layout.start.x, layout.point.y - layout.start.y) < 1, way = force.angleDeg * Math.PI / 180;
+      const badge = onDot ? { x: screenStart.x + Math.cos(way) * 16, y: screenStart.y - Math.sin(way) * 16 } : screenStart;
       return <span key={`exercise-ui-${force.id}`}>
-        {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: screenStart.x - 12, top: screenStart.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : force.exertedBy === "fluid" ? <Drop size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
+        {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: badge.x - 12, top: badge.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : force.exertedBy === "fluid" ? <Drop size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
-        {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
+        {/* The chip of the step: the force's size in Sizes, its moment about the origin in Axes. */}
+        {exerciseStep === "sizes" && selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
+        {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size, MOMENT_CHIP_WIDTH)} />}
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />

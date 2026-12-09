@@ -94,10 +94,33 @@ def test_advice_once_every_arrow_is_right():
     exact = [arrow(id=f"sf{i}", type=force.type, exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude)
              for i, force in enumerate(reference.forces)]
     assert compare(reference, exact) == []
-    assert advice_template([], reference, on_slope, exact) == "Every force is right, sizes included. Press Play my forces to see the motion they give."
+    assert advice_template([], reference, on_slope, exact) == \
+        "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion."
     unsized = [force.model_copy(update={"magnitude": None}) for force in exact]
     assert advice_template([], reference, on_slope, unsized).startswith("Every arrow points the right way. Give each force its size")
     assert "sizes are not judged" in advice_template([], reference, on_slope, unsized, judge="ai")
+
+
+def test_advice_names_the_next_step():
+    on_slope = slope()
+    reference = solve(on_slope)
+    exact = [arrow(id=f"sf{i}", type=force.type, exertedBy=force.exertedBy, angleDeg=force.angleDeg) for i, force in enumerate(reference.forces)]
+    # Drawing the forces: sizes come next, in their own step.
+    assert advice_template([], reference, on_slope, exact, step="forces") == \
+        "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons."
+    # Choosing the axes: the moments come next, then the working on them.
+    assert advice_template([], reference, on_slope, exact, step="axes") == \
+        "Every force is right. Mark each one's moment about your origin, and press Play my forces to see ΣF = m·a written on your axes."
+
+
+def test_the_forces_step_never_flags_a_size():
+    # A right arrow with a wrong size gets no flag while the forces are being drawn; the Sizes step judges it.
+    sliding = slope(mu_s=0.2, mu_k=0.1)
+    reference = solve(sliding)
+    wrong = [arrow(id=f"sf{i}", type=force.type, exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude + 5)
+             for i, force in enumerate(reference.forces)]
+    assert compare(reference, wrong, sizes=False) == []
+    assert {finding.kind for finding in compare(reference, wrong)} == {"wrong_magnitude"}
 
 
 def test_advice_on_sizes_says_whether_the_forces_balance():

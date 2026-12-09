@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "y", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m", "L", "kg/m³"]);
 // The names painted under the tool glyphs (the last one the fluid the scene is in, and the fluids in its list) and beside the mode
-// glyphs, the Describe and Sketch buttons in Build and the Play my forces button in Exercise.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Car", "Pendulum", "Seesaw", "Dominoes", "Bricks", "Vacuum", "Air", "Water", "Oil", "Honey", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
+// glyphs, the Describe and Sketch buttons in Build, and the Play my forces button and the three steps in Exercise.
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Car", "Pendulum", "Seesaw", "Dominoes", "Bricks", "Vacuum", "Air", "Water", "Oil", "Honey", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces", "Forces", "Sizes", "Axes"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {

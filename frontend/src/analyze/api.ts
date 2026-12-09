@@ -18,8 +18,15 @@ export type Analysis = {
   motion: Motion[];
   hint: string;
 };
-export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number };
-export type Finding = { kind: "missing" | "extra" | "optional" | "misdirected" | "wrong_agent" | "wrong_magnitude"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
+/**
+ * A force the student drew. `at`: where it acts, when they set it, in world units in the body's own frame (from its
+ * centre, x along its base and y down it, turning with it; see exercise/points.ts); absent, at the centre, and the
+ * arrow leaves the edge. `moment`: the student's mark for its moment about the axes' origin (Axes step): out of the
+ * page (counter-clockwise), into it, or none (its line passes through the origin).
+ */
+export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number; at?: { x: number; y: number }; moment?: "out" | "in" | "none" };
+/** A verdict of a check. `wrong_moment` is the app's own, on a moment marked in the Axes step (see `momentFindings`). */
+export type Finding = { kind: "missing" | "extra" | "optional" | "misdirected" | "wrong_agent" | "wrong_magnitude" | "wrong_moment"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
 export type Event = { ts: number; sessionId: string; kind: string; payload: Record<string, unknown> };
 
 export class ApiError extends Error {
@@ -75,8 +82,9 @@ export function analyze(scene: Scene) {
 export type Judge = "solver" | "ai";
 /** `advice`: one line on what to look at next across the whole diagram, written by the AI when there is a key. */
 export type CheckResponse = { findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null; advice?: string | null; judge?: Judge | null };
-export function check(scene: Scene, studentForces: StudentForce[]) {
-  return request<CheckResponse>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+/** `step`: the exercise step checked from; "forces" judges which forces act and which way, never their sizes. */
+export function check(scene: Scene, studentForces: StudentForce[], step: "forces" | "sizes" | "axes" = "sizes") {
+  return request<CheckResponse>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces, step }) });
 }
 /** What the AI took for granted (assumed), could not draw (left out) or drew more simply (simplified), and on what. */
 export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: string; elementId: string | null };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { presets } from "../scene/presets";
-import { axisChoices, naturalAxes, naturalAxis, workingOf } from "./axes";
+import { axisChoices, workingOf } from "./axes";
 
 const incline: Analysis = {
   supported: true,
@@ -26,13 +26,6 @@ describe("exercise axes", () => {
     expect(axisChoices(scene, scene.bodies[0])).toEqual([{ deg: 0, kind: "level" }, { deg: 30, kind: "slope" }]);
     const descending = { ...scene, surfaces: scene.surfaces.map((surface) => ({ ...surface, angleDeg: -30 })) };
     expect(axisChoices(descending, descending.bodies[0])).toEqual([{ deg: 0, kind: "level" }, { deg: 330, kind: "slope" }]);
-  });
-
-  it("writes the working along the slope a body rests on, and level otherwise", () => {
-    expect(naturalAxis(presets[0], presets[0].bodies[0])).toBe(0);
-    expect(naturalAxes(scene)).toEqual({ b1: 30, b2: 0 });
-    const descending = { ...scene, surfaces: scene.surfaces.map((surface) => ({ ...surface, angleDeg: -30 })) };
-    expect(naturalAxis(descending, descending.bodies[0])).toBe(330);
   });
 
   it("writes the correct incline equations and keeps acceleration size independent of axes", () => {

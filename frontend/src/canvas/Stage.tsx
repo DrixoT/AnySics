@@ -15,6 +15,7 @@ import { useBuildState } from "./useBuildState";
 import { HistoryControls } from "./HistoryControls";
 import { ExerciseCanvasLayer, ExerciseLayer } from "../exercise/ExerciseLayer";
 import { useExerciseState } from "../exercise/useExerciseState";
+import { ExerciseSteps } from "../exercise/ExerciseSteps";
 import { ACTION_BAND } from "../analyze/timeline";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
 import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/AnalyzeOverlay";
@@ -92,7 +93,7 @@ export function Stage({ children }: { children?: ReactNode }) {
         springReadout={mode === "build" || mode === "exercise" && !exercise.ringBodyId || mode === "analyze" && !(playback.answer?.supported && playback.elapsed > 0)}
         analyzePush={playback.answer?.supported && playback.elapsed > 0 ? false : playback.status === "unsupported" ? "pulse" : "show"}
         analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} time={analyze.t} travel={analyze.travel} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
-        exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} />}
+        exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} onBodyClick={exercise.openRingOnBody} />}
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
     <div key={mode} className="mode-overlays pointer-events-none absolute inset-0">
@@ -100,6 +101,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} advice={exercise.advice} aiJudged={exercise.judge === "ai"} runCheck={exercise.runCheck} />}
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
     {mode !== "analyze" && !sketching && <HistoryControls mode={mode} />}
+    {mode === "exercise" && <ExerciseSteps />}
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />

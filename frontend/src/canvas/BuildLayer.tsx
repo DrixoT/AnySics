@@ -6,7 +6,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Pieces, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isPendulum, isRound, isSeesaw, joinSurface, snapTarget, slopeUnit, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, tiltSeesaw, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isCar, isPendulum, isRound, isSeesaw, joinSurface, snapTarget, slopeUnit, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, tiltSeesaw, touchSnap } from "../scene/geometry";
 import { isMoving, piecesSpan } from "../scene/validate";
 import { PiecesElement } from "./elements/Pieces";
 import { SurfaceElement } from "./elements/Surface";
@@ -25,6 +25,8 @@ import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
 import { MEDIUM_NAMES, inFluid, mediumOf } from "../scene/fluids";
 import { densityText, useMediumPicker } from "../app/MediumPicker";
+import { frameOf } from "../exercise/frame";
+import { atCentre } from "../exercise/points";
 
 /** How close (screen px) a dragged surface's start comes to another's end, or its end to another's start, to join it. */
 const JOIN_REACH = 16;
@@ -75,6 +77,9 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   const issue = build.issue === build.blocked ? null : build.issue, lit = build.blocked?.elementId;
   const picking = mode === "build" && (tool === "rope" || tool === "applied" || tool === "spring");
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" || tool === "spring" ? "pointer" : tool ? "crosshair" : "grab";
+  // In Exercise's Axes step the axes' origin may sit at a body's centre: that body's mass label moves up off its ⊙.
+  const axesStep = useSceneStore((state) => state.exerciseStep) === "axes", studentFrame = useSceneStore((state) => state.studentFrame);
+  const origin = mode === "exercise" && axesStep ? frameOf(scene, studentFrame)?.origin : undefined, centred = origin && atCentre(origin.at) ? origin.bodyId : null;
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
   const held = draggedBody && (scene.ropes.some((rope) => rope.fromBodyId === draggedBody.id || rope.toBodyId === draggedBody.id) || [...scene.springs, ...scene.tethers].some((item) => item.bodyId === draggedBody.id));
@@ -108,7 +113,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} labelLift={centred === body.id && !isCar(body) ? 11 : 0} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
     })}
     {mode === "analyze" && analyzePush && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };

@@ -6,7 +6,9 @@ import { Diagram } from "../analyze/FreeBodyPanel";
 import { logEvent } from "../events";
 import { bodyName, bodyNoun } from "../scene/geometry";
 import type { Scene } from "../scene/types";
-import { naturalAxes, workingOf } from "./axes";
+import { workingOf } from "./axes";
+import { frameAxes } from "./frame";
+import { useSceneStore } from "../scene/store";
 import { solutionOf } from "./solution";
 import type { PlayPlan } from "./playForces";
 import type { Rect } from "./workingDock";
@@ -35,14 +37,16 @@ const switchButton = (on: boolean) => `flex h-10 items-center justify-center rou
 /**
  * The student's working, while a play of their forces is on screen: their forces on one body resolved along x and y,
  * Newton's second law written on each axis with their numbers, and each result beside the real motion. The axes are the
- * ones a textbook would take (`naturalAxes`): along the slope for a body resting on one, else level; the mini diagram
- * draws them. The Solution view writes the solver's answer on the same axes instead: the real forces, both rows
- * balanced, and the steps that give each unknown, shown only when every step reproduced the solver's number.
+ * scene's one set (`frameAxes`): where the app places them (along the slope most bodies rest on, else level) or as the
+ * student turned them in the Axes step, live; the mini diagram draws them. The Solution view writes the solver's answer
+ * on the same axes instead: the real forces, both rows balanced, and the steps that give each unknown, shown only when
+ * every step reproduced the solver's number.
  */
 export function WorkingPanel({ scene, forces, reference, bodyId, onBody, dock }: {
   scene: Scene; forces: StudentForce[]; reference: Analysis; bodyId: string; onBody: (id: string) => void; dock: Rect & { compact: boolean };
 }) {
-  const axes = useMemo(() => naturalAxes(scene), [scene]), axisDeg = axes[bodyId] ?? 0;
+  const studentFrame = useSceneStore((state) => state.studentFrame);
+  const axes = useMemo(() => frameAxes(scene, studentFrame), [scene, studentFrame]), axisDeg = axes[bodyId] ?? 0;
   const working = useMemo(() => workingOf(scene, forces, reference, bodyId, axisDeg), [scene, forces, reference, bodyId, axisDeg]);
   const [view, setView] = useState<View>("yours");
   const scrollRef = useRef<HTMLDivElement>(null), stepsRef = useRef<HTMLOListElement>(null);

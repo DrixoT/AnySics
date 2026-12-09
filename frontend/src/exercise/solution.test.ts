@@ -4,6 +4,7 @@ import { fmt } from "../analyze/freeBody";
 import { presets } from "../scene/presets";
 import type { Scene } from "../scene/types";
 import { axisChoices } from "./axes";
+import { frameAxes } from "./frame";
 import { solutionOf, type Solution } from "./solution";
 
 // The solver's answers (backend `solve`) for the preset scenes, keyed by preset number.
@@ -82,6 +83,13 @@ describe("worked solution", () => {
       expectSolverNumbers(solution, references[key]);
     });
   }
+
+  for (const key of ["01", "02", "03", "04", "05", "06"]) it(`derives preset ${key} on the scene's one set of axes, where the app places them`, () => {
+    const solution = solutionOf(scene(key), references[key], frameAxes(scene(key), {}))!;
+    expect(solution.derived).toBe(true);
+    expect(solution.bodies.every(({ rows }) => rows.every(({ balanced }) => balanced))).toBe(true);
+    expectSolverNumbers(solution, references[key]);
+  });
 
   it("is shorter on axes along the slope than on level or free axes", () => {
     for (const key of ["02", "03", "05"]) {

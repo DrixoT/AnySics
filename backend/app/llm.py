@@ -206,7 +206,10 @@ HINT_SYSTEM = (
     "starts to move), the correct forces, the student's arrows, the findings, and for each finding a diagnosis in "
     "words: what the student drew, what is right, and a plain baseline hint. checkedBy is \"solver\", or \"ai\" "
     "when the solver could not settle the scene and the correct forces are an AI's answer: sizes are then not "
-    "judged and Play is off, so suggest neither.\n\n"
+    "judged and Play is off, so suggest neither. step is the exercise step the student checked from: \"forces\" "
+    "(only which forces act, what exerts each and which way it points are judged; sizes come in the next step, "
+    "Sizes), \"sizes\" (the typed sizes are judged too) or \"axes\" (the student turns the axes and marks each "
+    "force's moment about their origin, which the app judges itself; as in forces, sizes are not judged).\n\n"
     "Answer with JSON in the required format.\n"
     "- hints: one per finding, in the same order as the findings, each with one question and one explanation. The "
     "question nudges the student toward what to look at (what the body touches, which way it would slide, where the "
@@ -220,7 +223,9 @@ HINT_SYSTEM = (
     "say it beside the Check button: start from the most basic force still wrong (the weight, then what touches the "
     "body, then ropes and springs, then the hand and the fluid) and say how to find it, without giving away what a "
     "question asks. With no findings, or only optional ones, say briefly that the diagram is right and suggest the "
-    "next step: giving each force its size where one has none, else pressing Play my forces to see the motion.\n"
+    "next step: in forces, going on to Sizes to give each force its size; in sizes, giving each force its size where "
+    "one has none, else going on to Axes or pressing Play my forces to see the motion; in axes, marking each force's "
+    "moment about their origin and pressing Play my forces to see ΣF = m·a written on their axes.\n"
     "Each question and each explanation must be ONE short sentence for a high school student; write warmly and "
     "directly, with no dashes and no lists. Fit each sentence to this scene (a slope, a rope, a surface without "
     "friction), name bodies as the scene labels them (block A), use only the symbols mg, N, f, T, F, Fs, Fb and Fd, "
@@ -321,7 +326,8 @@ def analyze_unsolved(scene: Scene, key: str, reason: str | None) -> Analysis | N
     return answer.model_copy(update={"forces": forces, "motion": [item for item in answer.motion if item.bodyId in bodies], "reason": None})
 
 
-def hint_request(findings: list[Finding], reference: Analysis, scene: Scene, student_forces: list[StudentForce] = (), judge: str = "solver") -> str:
+def hint_request(findings: list[Finding], reference: Analysis, scene: Scene, student_forces: list[StudentForce] = (), judge: str = "solver",
+                 step: str = "sizes") -> str:
     """What the hint writer sees: the scene and what happens in it, the correct forces and the student's arrows (each
     with its direction in words), the findings to word, and each finding's diagnosis with its written baseline."""
     bodies = {body.id: body for body in scene.bodies}
@@ -336,28 +342,28 @@ def hint_request(findings: list[Finding], reference: Analysis, scene: Scene, stu
         for f in student_forces
     ]
     return json.dumps({
-        "scene": physical_scene(scene), "situation": situation(reference, scene), "checkedBy": judge,
+        "scene": physical_scene(scene), "situation": situation(reference, scene), "checkedBy": judge, "step": step,
         "correctForces": forces, "studentForces": drawn, "findings": [f.model_dump() for f in findings],
         "diagnosis": [diagnosis(f, reference, scene, student_forces) for f in findings],
     }, ensure_ascii=False)
 
 
 def feedback(findings: list[Finding], reference: Analysis, scene: Scene, key: str, student_forces: list[StudentForce] = (),
-             judge: str = "solver") -> tuple[list[dict[str, str]], str]:
+             judge: str = "solver", step: str = "sizes") -> tuple[list[dict[str, str]], str]:
     """The hints for the findings, in their order, and one line of advice for the whole diagram.
 
     The AI words both when there is a key; the written ones stand in for whatever part of its reply fails the checks
     (a hint per finding, one clean sentence each; advice of at most two), and for all of it without a key.
     """
     hints = templates(findings, reference, scene, student_forces)
-    advice = advice_template(findings, reference, scene, student_forces, judge)
+    advice = advice_template(findings, reference, scene, student_forces, judge, step)
     if stub_mode() or not key:
         return hints, advice
     try:
         # Two sentences per finding and a line of advice need little thought, and the student is waiting on Check.
         response = client_for_key(key).messages.create(
             model=MODEL, max_tokens=HINT_MAX_TOKENS, system=HINT_SYSTEM,
-            messages=[{"role": "user", "content": hint_request(findings, reference, scene, student_forces, judge)}],
+            messages=[{"role": "user", "content": hint_request(findings, reference, scene, student_forces, judge, step)}],
             output_config={"effort": "low", "format": HINT_FORMAT},
         )
         answer = _json_answer(response)

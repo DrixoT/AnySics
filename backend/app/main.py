@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import time
+from typing import Literal
 
 import anthropic
 from fastapi import FastAPI, Header, HTTPException, Response
@@ -39,6 +40,10 @@ class AnalyzeRequest(BaseModel):
 class CheckRequest(BaseModel):
     scene: Scene
     studentForces: list[StudentForce]
+    # The exercise step the student checks from: "forces" and "axes" judge which forces act, who exerts them and which
+    # way they point, never their sizes (Axes judges the moments marked about the student's origin itself); "sizes"
+    # judges the typed sizes too.
+    step: Literal["forces", "sizes", "axes"] = "sizes"
 
 
 class DescribeRequest(BaseModel):
@@ -189,12 +194,12 @@ def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=No
             return {"findings": [], "reference": reference, "supported": False, "reason": reference.reason or "This scene cannot be evaluated.",
                     "advice": None, "judge": None}
         reference, judge = answer, "ai"
-    findings = compare(reference, request.studentForces, sizes=judge == "solver")
-    hints, advice = llm.feedback(findings, reference, request.scene, key, request.studentForces, judge)
+    findings = compare(reference, request.studentForces, sizes=judge == "solver" and request.step == "sizes")
+    hints, advice = llm.feedback(findings, reference, request.scene, key, request.studentForces, judge, request.step)
     if judge == "ai":
         advice = f"{AI_CHECKED} {advice}"
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
-    write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": drawn, "findings": rows, "advice": advice, "judge": judge})
+    write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": drawn, "findings": rows, "advice": advice, "judge": judge, "step": request.step})
     return {"findings": rows, "reference": reference, "supported": True, "reason": None, "advice": advice, "judge": judge}
 
 

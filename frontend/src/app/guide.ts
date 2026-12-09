@@ -26,7 +26,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   },
   {
     target: '[role="radio"][aria-label="Exercise"]', side: "bottom", title: "2. Draw the forces",
-    body: "In Exercise, click a block to add each force acting on it, then press Check: flags mark what is missing or wrong, and a line beside Check says what to look at next. Drag an arrowhead to aim it: it snaps straight up, down and sideways, along the slope and along a rope. Play my forces shows what your forces would do, with ΣF = ma written out.",
+    body: "In Exercise, click a block to add each force acting on it, then press Check: flags mark what is missing or wrong, and a line beside Check says what to look at next. Drag an arrowhead to aim it (it snaps straight up, down and sideways, along the slope and along a rope) and its tail to where it acts. Then give the sizes in Sizes, and in Axes turn the x and y axes and mark each force's moment. Play my forces shows what your forces would do, with ΣF = ma written on your axes.",
   },
   {
     target: '[role="radio"][aria-label="Analyze"]', side: "bottom", title: "3. Let the AI solve it",

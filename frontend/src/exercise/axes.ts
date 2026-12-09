@@ -19,19 +19,6 @@ export function axisChoices(scene: Scene, body: Body): AxisChoice[] {
   return choices;
 }
 
-/**
- * The x axis the working is written on for a body, in degrees: along the slope the body rests on (x up the slope, y out
- * of it), as a textbook resolves an incline, else level (x to the right, y up).
- */
-export function naturalAxis(scene: Scene, body: Body) {
-  return axisChoices(scene, body).at(-1)!.deg;
-}
-
-/** Every body's natural x axis (see `naturalAxis`), by body id. */
-export function naturalAxes(scene: Scene): Record<string, number> {
-  return Object.fromEntries(scene.bodies.map((body) => [body.id, naturalAxis(scene, body)]));
-}
-
 /** One of a student's force arrows, resolved along the working's x and y axes. */
 export type WorkingForce = { id: string; type: StudentForce["type"]; symbol: string; magnitude: number; angleDeg: number; x: number; y: number };
 /** Newton's second law written on one of the working's axes. */
@@ -99,7 +86,7 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const aligned = realSize >= STILL ? closeToAxis(realDirection) : closeToAxis(surface ? surface.angleDeg : 90);
   const alongX = [axisDeg, axisDeg + 180].some((axis) => lineDistance(realDirection, axis) <= 1);
   const note = realSize >= STILL
-    ? aligned ? `The real motion lies along ${alongX ? "x" : "y"}, so ΣF${alongX ? "y" : "x"} = 0: one equation gives a.` : "a has an x part and a y part."
+    ? aligned ? `The real motion lies along ${alongX ? "x" : "y"}, so ΣF${alongX ? "y" : "x"} = 0: one equation gives a.` : "a has an x part and a y part: with x along the motion, one equation would give it."
     : "Nothing moves, so ΣFx = 0 and ΣFy = 0.";
   return { bodyId, label: body.label, noun: bodyNoun(body), mass, axisDeg, slopeDeg, forces: played, rows, size, directionDeg, resultant, real: { x: realX, y: realY, size: realSize }, matches: agrees(playedBody.mine, playedBody.real), aligned, note };
 }

@@ -42,7 +42,8 @@ function CarShape({ body, outline, stroke, tokens }: { body: Body; outline: Shap
   </>;
 }
 
-export function BlockElement({ body, scene, tokens, selected = false, invalid = false, highlighted = false, opacity = 1, preview = false, draggable = true, onSelect, onMove, onDragStart, onDragEnd, onDown }: { body: Body; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; opacity?: number; preview?: boolean; draggable?: boolean; onSelect?: () => void; onMove?: (x: number, y: number) => void; onDragStart?: () => void; onDragEnd?: (x: number, y: number) => void; onDown?: () => void }) {
+/** `labelLift`: how far the mass label moves toward the body's top, off a mark at its centre (the Exercise axes' origin). */
+export function BlockElement({ body, scene, tokens, selected = false, invalid = false, highlighted = false, opacity = 1, preview = false, draggable = true, labelLift = 0, onSelect, onMove, onDragStart, onDragEnd, onDown }: { body: Body; scene: Scene; tokens: ThemeTokens; selected?: boolean; invalid?: boolean; highlighted?: boolean; opacity?: number; preview?: boolean; draggable?: boolean; labelLift?: number; onSelect?: () => void; onMove?: (x: number, y: number) => void; onDragStart?: () => void; onDragEnd?: (x: number, y: number) => void; onDown?: () => void }) {
   const pose = bodyPose(scene, body), round = isRound(body), label = massLabel(body, pose.rotationDeg);
   const stroke = preview ? invalid ? tokens.signal : tokens.accent : highlighted ? tokens.accent : invalid ? tokens.signal : selected ? tokens.accent : tokens.ink;
   const outline = { fill: tokens.panel, stroke, strokeWidth: 2, strokeScaleEnabled: false, hitStrokeWidth: 44, dash: preview ? [6, 4] : undefined, shadowColor: tokens.ink, shadowBlur: 4, shadowOffsetY: 2, shadowOpacity: preview ? 0 : .1 };
@@ -54,6 +55,6 @@ export function BlockElement({ body, scene, tokens, selected = false, invalid = 
       ? <><Circle radius={RADIUS} {...outline} /><RoundMarks body={body} stroke={stroke} tokens={tokens} dash={outline.dash} /></>
       : isCar(body) ? <CarShape body={body} outline={outline} stroke={stroke} tokens={tokens} />
       : <Rect offsetX={RADIUS} offsetY={RADIUS} width={BODY_SIZE} height={BODY_SIZE} cornerRadius={4} {...outline} />}
-    <Text x={-RADIUS} y={label.y} width={BODY_SIZE} text={label.text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={label.fontSize} fill={tokens.ink} listening={false} />
+    <Text x={-RADIUS} y={label.y - labelLift} width={BODY_SIZE} text={label.text} align="center" wrap="none" fontFamily="Geist Mono Variable" fontSize={label.fontSize} fill={tokens.ink} listening={false} />
   </Group>;
 }

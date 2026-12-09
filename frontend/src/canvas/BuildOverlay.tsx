@@ -12,6 +12,10 @@ import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import "./build.css";
 import { forceNames } from "../glyphs/forces";
+import { applicationPoints, pointName } from "../exercise/points";
+import { frameOf, originName } from "../exercise/frame";
+import { useFrameFocus } from "../exercise/FrameAxes";
+import { MOMENT_NAMES } from "../exercise/moments";
 import { Feedback } from "./Feedback";
 import { CHIP_HEIGHT, LINE_ROOM, Scrubber, type Kind } from "./Scrubber";
 import { RegimeStrip } from "./RegimeStrip";
@@ -205,6 +209,7 @@ const PICK_TOOLS = ["spring", "rope", "applied"];
  */
 export function CanvasElementButtons({ scene, mode, studentForces, openRing, build, onInspect }: { scene: Scene; mode: Mode; studentForces: StudentForce[]; openRing: (bodyId: string) => void; build?: BuildState; onInspect?: (bodyId: string) => void }) {
   const picking = mode === "build" && !!build?.tool && PICK_TOOLS.includes(build.tool);
+  const axesStep = useSceneStore((state) => state.exerciseStep) === "axes", studentFrame = useSceneStore((state) => state.studentFrame), frame = axesStep ? frameOf(scene, studentFrame) : null;
   const springOf = (bodyId: string) => scene.springs.find((spring) => spring.bodyId === bodyId);
   const items = [
     ...scene.bodies.map((item) => { const base = scene.bodies.find(({ id }) => id === item.onBodyId); return { id: item.id, label: base ? `Block ${item.label}, on block ${base.label}` : `${bodyName(item)} ${item.label}`, describedBy: springOf(item.id) && `spring-state-${springOf(item.id)!.id}` }; }),
@@ -227,7 +232,15 @@ export function CanvasElementButtons({ scene, mode, studentForces, openRing, bui
     {items.map((item) => <button key={item.id} data-body-id={scene.bodies.some(({ id }) => id === item.id) ? item.id : undefined} className="canvas-element-button" aria-label={item.label} aria-describedby={item.describedBy}
       onFocus={() => { if (picking) build!.setHoverId(item.id); else useSceneStore.getState().select(item.id); }} onBlur={() => { if (picking) build!.setHoverId(null); }}
       onClick={() => { if (picking) pick(item.id); else if (mode === "exercise" && scene.bodies.some((body) => body.id === item.id)) openRing(item.id); else if (mode === "analyze" && onInspect && scene.bodies.some((body) => body.id === item.id)) onInspect(item.id); else useSceneStore.getState().select(item.id); }} />)}
-    {mode === "exercise" && studentForces.map((force) => <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°`} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />)}
+    {mode === "exercise" && studentForces.map((force) => {
+      const body = scene.bodies.find(({ id }) => id === force.bodyId), at = body && force.at ? pointName(applicationPoints(scene, body), force.at) : "";
+      // In the Axes step an arrow also says the moment it is marked with, and M marks it.
+      const moment = axesStep && force.moment ? `, ${MOMENT_NAMES[force.moment].toLowerCase()}` : "";
+      return <button key={force.id} className="canvas-element-button" aria-label={`${forceNames[force.type]}, ${((Math.round(force.angleDeg) % 360) + 360) % 360}°${at ? `, ${at}` : ""}${moment}`} aria-description={axesStep ? "Arrow keys aim it, Shift for 1°; P moves where it acts; M marks its moment" : "Arrow keys aim it, Shift for 1°; P moves where it acts"} aria-keyshortcuts={axesStep ? "ArrowLeft ArrowRight P Shift+P M Shift+M Delete" : "ArrowLeft ArrowRight P Shift+P Delete"} onFocus={() => useSceneStore.getState().selectStudentForce(force.id)} onClick={() => useSceneStore.getState().selectStudentForce(force.id)} />;
+    })}
+    {/* The scene's axes, in the Axes step: the arrow keys turn them, P moves their origin, Home puts them back. */}
+    {mode === "exercise" && axesStep && frame && <button data-frame className="canvas-element-button" aria-label={`Axes, x at ${Math.round(frame.deg) % 360}°, origin ${originName(scene, frame)}`} aria-description="Arrow keys turn them, Shift for 1°; P moves their origin; Home puts them back where the app placed them" aria-keyshortcuts="ArrowLeft ArrowRight P Shift+P Home"
+      onFocus={() => { useSceneStore.getState().selectStudentForce(null); useFrameFocus.setState({ focused: true }); }} onBlur={() => useFrameFocus.setState({ focused: false })} />}
   </div>;
 }
 

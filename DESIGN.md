@@ -192,8 +192,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   of position). A 22px Cobalt disc with a Panel check sits 24px off the tip
   of a correct drawn arrow (non-interactive, no leader). A filled Signal
   pennant with a chevron feed-forward marks a drawn arrow that is wrong
-  (extra, misdirected, wrong agent, wrong size), stepping question,
-  explanation, overlay. A Muted Ink dashed circle with a chevron
+  (extra, misdirected, wrong agent, wrong size in the Sizes step), stepping
+  question, explanation, overlay; a moment marked wrong in the Axes step
+  steps question, explanation, with no overlay. A Muted Ink dashed circle with a chevron
   feed-forward marks an optional force (question, explanation). Each wrong
   pennant and optional circle tied to a drawn arrow connects to its
   arrowhead tip with a 1px leader in the mark's colour at 60% opacity,
@@ -236,8 +237,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   left, on what to look at next across the whole diagram, starting from
   the most basic force still wrong (the weight, then what the body
   touches, then ropes and springs, then the hand and the fluid) without
-  giving a flag's answer away; once nothing blocks, the next step (give
-  each force its size, or Play my forces). The AI writes it with the
+  giving a flag's answer away; once nothing blocks, the next step (in
+  Forces, on to Sizes; in Sizes, give each force its size, then Axes or
+  Play my forces; in Axes, mark the moments, fix a flagged one, then Play
+  my forces). The AI writes it with the
   hints when there is a key, else a written one stands in. The one-time
   coach lines go first; the advice waits while a flag is open, a force's
   agent buttons show or a play runs, and leaves with any edit.
@@ -337,18 +340,80 @@ AI glow. Shadows are tinted from Ink at low alpha.
   one stops on it. While a drag snaps, and for a moment after a key lands
   on a line, a 1.5px dashed Cobalt guide at 60% opacity runs through the
   body along that line, past the arrowhead. Each drag or key press is one
-  undo step. No axes are drawn beside the bodies: the working takes the
-  axes a textbook would (see Working panel).
+  undo step. No axes are drawn beside the bodies: the scene's one set of
+  axes shows in the Axes step, at its origin (see Exercise axes).
+- **Where a force acts:** a student arrow acts at its body's centre, and
+  leaves the body's edge, until the student moves its point. It then
+  starts from a 3.5px dot in its colour (Panel ring) at the point, with a
+  1.5px dashed lead (4 3) in its colour through the body to where the
+  arrow leaves it; an arrow pointing out of the body or along its face
+  starts at the dot. Selected, a 5.5px Panel ring with a 2.5px stroke in
+  its colour marks its tail, and a 32px target there drags the point.
+  Within 8px of an application point it lands on it: the centre, the
+  middle of each line along which the body touches a surface, a wall or
+  another body (a car at its two wheels), and where a rope, a spring or
+  the scene's push holds it. While dragged, a 3px Muted ring marks each
+  and a 9px Cobalt ring the one it took. P steps the point through them
+  from the centre (Shift+P back); the arrow's hidden button names where it
+  acts, and its agent badge moves 16px up the shaft off the dot.
+- **Exercise steps:** right of the undo and redo, a Panel segmented group
+  (hairline border, 8px radius) of three 40px-high radio buttons, each a
+  Cobalt glyph and its name in Geist 14px: **Forces** (an arrow), **Sizes**
+  (a ruler) and **Axes** (x and y from a ⊙); the chosen one has a Cobalt
+  fill with on-accent glyph and name, and each tooltip says what Check
+  judges in it. Forces: which forces act, what exerts each and which way
+  it points, never sizes; no size chip shows. Sizes: the typed sizes too,
+  from the magnitude chip. Axes: the forces as in Forces, and the moments
+  marked about the scene's origin. In Sizes and Axes a selected arrow that
+  already names what exerts it opens on its step's chip, not on the agent
+  buttons. Changing step sets the last check aside.
+- **Exercise axes:** in the Axes step the scene's one set of axes is drawn
+  at its origin: x and y reaching 112px past the edge of the origin's body
+  (so an axis shows past an arrow lying along it), 1.5px Muted Ink with
+  open 8px heads and mono `x` and `y` 10px past their tips, a light 1px
+  dash (3 3, 55%) where they cross the body, and a 4.5px Panel ⊙ at the
+  origin with a mono `z` off it, away from both axes; a body whose centre
+  is the origin lifts its mass label 11px off the ⊙. The app places them
+  where a textbook would, by a fixed rule (no AI call): x along the
+  surface most bodies rest on, pointing right, else level (as many on
+  level ground, hanging bodies, a seesaw); the origin at the centre of the
+  first body resting along x. Dragging a tip (a 28px target) turns them,
+  snapping within 6° to the scene's lines as an arrow does; dragging the
+  origin moves it onto any body, snapping within 8px to its application
+  points (marked meanwhile as for an arrow's tail); a tap on the origin
+  opens its body's force ring. They draw Cobalt while held, hovered or
+  focused. A hidden Axes button names x's angle and the origin: the arrow
+  keys turn them 5° (1° with Shift), stopping on the scene's lines; P
+  steps the origin through every body's application points (Shift+P
+  back); Home puts them back. Each drag or key press is one undo step.
+  Moving the origin sets the check aside; turning does not, and the
+  working follows a turn live. While a play shows they stay drawn and
+  still. Flags and check marks keep off them.
+- **Moments:** in the Axes step the selected arrow's chip is its moment
+  about the origin: a 44px Panel chip of three 40px glyph buttons, ⊙ out
+  of the page (it turns the body counter-clockwise), ⊗ into the page
+  (clockwise) and 0, no moment (its line passes through the origin), the
+  chosen one Cobalt; choosing it again takes the mark off. M steps the
+  selected arrow's mark (Shift+M back). A marked arrow carries its mark in
+  its colour 13 units off the middle of its shaft, on its
+  counter-clockwise side, over a Panel knockout: a 6px ⊙ or ⊗, or a mono
+  `M=0`. Check judges each mark on an arrow that is otherwise right,
+  about the origin as set and from where the arrow acts (a line passing
+  within 1.5 units of the origin counts as through it). Once no force is
+  wrong, the advice asks for the marks still missing, points at a flagged
+  one, or sends the student to Play my forces.
 - **Working panel:** while a play of the student's forces is on screen,
   a 320px Panel card with the student's working for one body: its name
   and mass (a segmented switch of letters when there are two bodies),
-  the free-body diagram on the x and y axes a textbook takes, along the
-  slope for a body resting on one and level otherwise (dashed hairlines,
+  the free-body diagram on the scene's one set of x and y axes, where the
+  app places them (see Exercise axes) or as the student turned them, the
+  turn followed live (dashed hairlines,
   dashed parts of any force along neither, the student's `a` in Cobalt),
   then ΣFx = … = m·ax and ΣFy = … = m·ay with their numbers, a Cobalt
   tick when a row matches the real motion and a Signal warning with the
   real value when it does not, the resultant `a`, and one muted sentence
-  on what the axes did. It docks top right, else top left under the undo
+  on what the axes did (when `a` has both parts, that x along the motion
+  would need one equation). It docks top right, else top left under the undo
   and redo, without the diagram if it must, so it covers no body, played
   copy or arrowhead; it leaves with the play. A row whose terms change
   settles in with a short fade. Its header holds a second segmented switch of two glyphs,
@@ -614,7 +679,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 
 No headings, section titles or empty-state copy; the only labels are the
 tool and mode names, the fluid names (Vacuum, Air, Water, Oil, Honey),
-Describe, Sketch and its Pen and Text, and the
+Describe, Sketch and its Pen and Text, Play my forces and the Exercise
+steps (Forces, Sizes, Axes), and the
 only helper text is the tooltips, the key dialog's sentence, the describe
 box's line, Sketch's line and the
 first-run guide. No

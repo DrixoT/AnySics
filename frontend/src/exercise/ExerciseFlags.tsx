@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { CaretRight, Check, CircleDashed, FlagPennant } from "@phosphor-icons/react";
 import type { StudentForce } from "../analyze/api";
 import { forceNames } from "../glyphs/forces";
-import { exerciseFindingKey, feedbackMessage, nextFeedbackStep } from "./feedback";
+import { exerciseFindingKey, feedbackMessage, nextFeedbackStep, overlaid } from "./feedback";
 import type { FeedbackFlag } from "./feedback";
 import { crosses, layoutFlags } from "./flagLayout";
 import type { FlagArrow, FlagBody, FlagObstacle, FlagPosition, FlagSegment } from "./flagLayout";
@@ -147,7 +147,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
     })), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
     return () => clearTimeout(timer);
   }, [placed]);
-  const active = placed.flags.find((flag) => flag.key === activeKey && !flag.exiting), overlay = active && active.findings[0].kind !== "optional" && step === active.steps;
+  const active = placed.flags.find((flag) => flag.key === activeKey && !flag.exiting), overlay = active && overlaid(active) && step === active.steps;
   const activeFlagOrder = new Map(placed.flags.filter((flag) => !flag.exiting).map((flag, index) => [flag.key, index]));
   const activeCheckOrder = new Map(placed.checks.filter((check) => !check.exiting).map((check, index) => [check.key, activeFlagOrder.size + index]));
   return <>

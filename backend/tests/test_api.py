@@ -266,6 +266,24 @@ def test_check_gives_one_line_of_advice_and_says_the_solver_judged(client):
     assert rows()[0].payload["advice"] == body["advice"]
 
 
+def test_the_forces_step_judges_directions_and_leaves_sizes_to_the_sizes_step(client):
+    reference = solve(Scene.model_validate(PRESET))
+    oversized = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"}), "magnitude": force.magnitude + 7} for i, force in enumerate(reference.forces)]
+    drawing = client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "forces"}).json()
+    assert drawing["findings"] == []
+    assert drawing["advice"].startswith("Every arrow is right") and "Sizes" in drawing["advice"]
+    assert rows()[-1].payload["step"] == "forces"
+    sizing = client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "sizes"}).json()
+    assert {finding["kind"] for finding in sizing["findings"]} == {"wrong_magnitude"}
+    # Without a step, a check judges sizes as before.
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": oversized}).json()["findings"] == sizing["findings"]
+    # Taking the axes judges the forces as drawing them does: the sizes stay the Sizes step's.
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "axes"}).json()["findings"] == []
+    # Where the student says a force acts travels with it.
+    placed = [{**oversized[0], "at": {"x": 0, "y": 28}}]
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": placed, "step": "forces"}).status_code == 200
+
+
 def test_a_scene_the_solver_cannot_settle_is_checked_by_the_ai_with_a_key(client, monkeypatch):
     answer = {"supported": True, "reason": None, "drive": 0, "maxStaticFriction": 0, "regime": "moving", "acceleration": 10.2,
               "tension": None, "hint": "The push beats the weight.", "motion": [{"bodyId": "a", "directionDeg": 90, "acceleration": 10.2}],

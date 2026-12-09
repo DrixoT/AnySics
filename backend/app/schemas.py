@@ -181,6 +181,12 @@ class Analysis(SchemaModel):
     hint: str = ""
 
 
+class BodyPoint(SchemaModel):
+    """A point on a body in its own frame, in world units: from its centre, x along its base and y down it."""
+    x: float = Field(ge=-100, le=100)
+    y: float = Field(ge=-100, le=100)
+
+
 class StudentForce(SchemaModel):
     id: StrictStr
     bodyId: StrictStr
@@ -188,6 +194,11 @@ class StudentForce(SchemaModel):
     exertedBy: StrictStr
     angleDeg: float
     magnitude: float | None = None
+    # Where the student says the force acts, when they set it (else at its centre, the arrow leaving the body's edge).
+    at: BodyPoint | None = None
+    # The student's mark for its moment about their axes' origin (counter-clockwise out of the page, or into it, or
+    # none); the frontend judges it from the drawing, so the check only carries it.
+    moment: Literal["out", "in", "none"] | None = None
 
 
 class Finding(SchemaModel):

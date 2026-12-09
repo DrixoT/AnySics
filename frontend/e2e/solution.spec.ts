@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("solution: the solver's answer worked on the textbook axes, along the slope for the block on it", async ({ page }) => {
+test("solution: the solver's answer worked on the scene's one set of axes, along the slope the block rests on", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 768 });
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
@@ -26,10 +26,12 @@ test("solution: the solver's answer worked on the textbook axes, along the slope
   await solution.click();
   await expect(solution).toHaveAttribute("aria-pressed", "true");
 
-  // Block A rests on the slope, so its axes run along it: N comes straight from ΣFy and T cancels between the two blocks.
+  // Block A rests on the slope, so the scene's axes run along it: N comes straight from ΣFy, and block B, hanging, is
+  // written on the same axes, so the two blocks' equations are solved together.
   const steps = panel.getByRole("list", { name: "Solution steps" });
   await expect(panel.locator('[aria-label="balanced"]')).toHaveCount(2);
-  await expect(steps).toContainText("T cancels");
+  await expect(steps).toContainText("N = m₁g cos θ");
+  await expect(steps).toContainText("solved together");
   await expect(steps).toContainText(/a = .* = 2\.90 m\/s²/);
   await expect(steps).toContainText(/T = .* = 20\.70 N/);
   const scroll = panel.locator(".working-scroll");

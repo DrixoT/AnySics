@@ -8,6 +8,12 @@ export type FeedbackFlag = { key: string; findings: Finding[]; steps: number };
 
 export const blockingFindings = (findings: Finding[]) => findings.filter((finding) => finding.kind !== "optional");
 
+/**
+ * Whether a flag ends on the overlay step, the dashed reference arrows over its body: every flag on a force, except an
+ * optional one and a moment's (the right forces would not say which way one turns the body).
+ */
+export const overlaid = (flag: FeedbackFlag) => flag.findings[0].kind !== "optional" && flag.findings[0].kind !== "wrong_moment";
+
 export function feedbackFlags(findings: Finding[]): FeedbackFlag[] {
   const flags: FeedbackFlag[] = [];
   for (const finding of findings) {
@@ -16,7 +22,7 @@ export function feedbackFlags(findings: Finding[]): FeedbackFlag[] {
     if (existing) existing.findings.push(finding);
     else flags.push({ key, findings: [finding], steps: 3 });
   }
-  return flags.map((flag) => ({ ...flag, steps: flag.findings[0].kind === "missing" ? flag.findings.length + 2 : flag.findings[0].kind === "optional" ? 2 : 3 }));
+  return flags.map((flag) => ({ ...flag, steps: flag.findings[0].kind === "missing" ? flag.findings.length + 2 : overlaid(flag) ? 3 : 2 }));
 }
 
 /** The line under the overlay step, where the dashed reference arrows appear. */
@@ -24,7 +30,7 @@ export const OVERLAY_LINE = "Dashed arrows show the expected forces.";
 
 export function feedbackMessage(flag: FeedbackFlag, step: number) {
   if (step === 1) return flag.findings[0].question;
-  if (flag.findings[0].kind === "optional") return step === 2 ? flag.findings[0].explanation : null;
+  if (!overlaid(flag)) return step === 2 ? flag.findings[0].explanation : null;
   if (step === flag.steps) return OVERLAY_LINE;
   if (step <= 1 || step > flag.steps) return null;
   return flag.findings[flag.findings[0].kind === "missing" ? step - 2 : 0].explanation;
@@ -63,7 +69,7 @@ export function nextFeedbackStep(current: number, sameFlag: boolean, steps = 3) 
  */
 export function arrowOpacity(force: StudentForce, { focusId, checked, flag, step }: { focusId: string | null; checked: boolean; flag?: FeedbackFlag; step: number }) {
   if (flag && step >= 1) {
-    if (flag.findings[0].kind !== "optional" && step === flag.steps && flag.findings[0].bodyId === force.bodyId) return .25;
+    if (overlaid(flag) && step === flag.steps && flag.findings[0].bodyId === force.bodyId) return .25;
     return flag.findings.some((finding) => finding.studentForceId === force.id || (!finding.studentForceId && finding.bodyId === force.bodyId)) ? 1 : .4;
   }
   return !checked && focusId && focusId !== force.id ? .4 : 1;
