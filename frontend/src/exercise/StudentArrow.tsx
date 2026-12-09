@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { PointerEvent } from "react";
-import type Konva from "konva";
 import { Circle, Group, Line, Rect, Text } from "react-konva";
-import { ForceArrow, useCanvasScale } from "../canvas/ForceArrow";
+import { ForceArrow, useViewZoom } from "../canvas/ForceArrow";
 import { forceSymbol } from "../canvas/forces";
 import { beginGesture, endGesture } from "../scene/history";
 import type { StudentForce } from "../analyze/api";
@@ -22,7 +21,7 @@ export function StudentArrow({ force, x, y, point, color, length, selected, opac
   force: StudentForce; x: number; y: number; point: Point | null; color: string; length: number; selected: boolean; opacity?: number; hideSymbol?: boolean; hideHead?: boolean; knockout?: string; showMoment?: boolean;
   onAngleChange: (angleDeg: number) => void; onPointMove?: (world: Point, done: boolean) => void;
 }) {
-  const groupRef = useRef<Konva.Group>(null), scale = useCanvasScale(groupRef), px = (value: number) => value / scale;
+  const scale = useViewZoom(), px = (value: number) => value / scale;
   // The moment's mark: halfway along the shaft, 13 screen px off it on its counter-clockwise side.
   const way = force.angleDeg * Math.PI / 180, mark = { x: x + Math.cos(way) * length / 2 - Math.sin(way) * px(13), y: y - Math.sin(way) * length / 2 - Math.cos(way) * px(13) };
   const tail = point ?? { x, y }, lead = point && Math.hypot(point.x - x, point.y - y) > 0.5;
@@ -30,16 +29,16 @@ export function StudentArrow({ force, x, y, point, color, length, selected, opac
     onPointMove?.({ x: event.target.x(), y: event.target.y() }, done);
     if (done) event.target.position(tail);
   };
-  return <Group ref={groupRef}>
-    {lead && <Line points={[point.x, point.y, x, y]} stroke={color} strokeWidth={1.5} strokeScaleEnabled={false} dash={[4, 3]} opacity={opacity} lineCap="round" listening={false} />}
+  return <>
+    {lead && <Line points={[point.x, point.y, x, y]} stroke={color} strokeWidth={px(1.5)} dash={[4, 3]} opacity={opacity} lineCap="round" listening={false} />}
     <ForceArrow x={x} y={y} angleDeg={force.angleDeg} length={length} color={color} symbol={hideSymbol || hideHead ? undefined : forceSymbol(force.type)} head={!hideHead} knockout={knockout} interactive={selected} highlight={selected} opacity={opacity} scale={scale} onAngleChange={onAngleChange} />
-    {point && !selected && <Circle x={point.x} y={point.y} radius={px(3.5)} fill={color} stroke={knockout} strokeWidth={1.5} strokeScaleEnabled={false} opacity={opacity} listening={false} />}
+    {point && !selected && <Circle x={point.x} y={point.y} radius={px(3.5)} fill={color} stroke={knockout} strokeWidth={px(1.5)} opacity={opacity} listening={false} />}
     {showMoment && force.moment && <MomentMark moment={force.moment} x={mark.x} y={mark.y} color={color} knockout={knockout} opacity={opacity} scale={scale} />}
     {selected && onPointMove && <>
-      <Circle x={tail.x} y={tail.y} radius={px(5.5)} fill={knockout} stroke={color} strokeWidth={2.5} strokeScaleEnabled={false} listening={false} />
+      <Circle x={tail.x} y={tail.y} radius={px(5.5)} fill={knockout} stroke={color} strokeWidth={px(2.5)} listening={false} />
       <Circle name="point-handle" x={tail.x} y={tail.y} radius={px(22)} fill="transparent" draggable onDragStart={beginGesture} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => { onDrag(event, true); endGesture(); }} />
     </>}
-  </Group>;
+  </>;
 }
 
 /** A moment's mark on the canvas, in its force's colour: ⊙ out of the page, ⊗ into it, a mono `M=0` for none. */
