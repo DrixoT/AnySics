@@ -90,7 +90,7 @@ export function KeyGate({ onVerified, onFailed }: { onVerified: (verified: boole
           {checking ? <Skeleton className="h-11 w-11 rounded-[8px]" /> : <Button type="submit" size="icon" disabled={!key} aria-label="Continue"><ArrowRight size={20} /></Button>}
         </div>
         <DialogDescription className="pl-14 font-sans text-[14px] leading-snug text-ink">
-          Analyze asks Claude to solve your diagram, so it needs an Anthropic API key. Build and Exercise work without one.
+          Describe, Sketch and Analyze ask Claude to read and solve your diagram, so they need an Anthropic API key. Building by hand and Exercise work without one.
         </DialogDescription>
         <a href={CONSOLE_KEYS_URL} target="_blank" rel="noreferrer" className="ml-14 inline-flex w-fit items-center gap-1 rounded-[4px] font-sans text-[14px] text-accent underline-offset-2 hover:underline focus-visible:underline">
           Get a key in Anthropic Console<ArrowSquareOut size={14} aria-hidden="true" />
