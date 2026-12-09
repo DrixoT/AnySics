@@ -156,22 +156,46 @@ def analyze(request: AnalyzeRequest, x_anthropic_key: str | None = Header(defaul
     return {"answer": answer}
 
 
+# The note that opens the advice when the AI, not the solver, gave the correct forces.
+AI_CHECKED = "The AI checked this setup, since the solver doesn't cover it yet."
+
+
+def _ai_reference(scene: Scene, key: str, reason: str | None) -> Analysis | None:
+    """The AI's forces for a scene the solver cannot settle, when there is a key; None without one, in the stub, or
+    when the AI cannot settle it either (its failure is logged, and Check then gives the solver's reason)."""
+    if not key or llm.stub_mode() or not scene.bodies:
+        return None
+    try:
+        return llm.analyze_unsolved(scene, key, reason)
+    except Exception as exc:
+        logger.warning("The AI could not check a scene the solver cannot settle: %s: %s", type(exc).__name__, str(exc)[:300])
+        return None
+
+
 @app.post("/api/check")
 def check(request: CheckRequest, x_anthropic_key: str | None = Header(default=None, alias="X-Anthropic-Key")):
-    # The solver decides every finding, so Check works without a key; the AI only rewords the hints when there is one.
+    # The solver decides every finding, so Check works without a key; the AI words the hints and the advice when there
+    # is one, and gives the correct forces itself for a scene the solver cannot settle (their sizes are then not judged).
     key = _key(x_anthropic_key)
     issues = validate_scene(request.scene)
     if issues:
         raise HTTPException(status_code=422, detail=[issue.model_dump() for issue in issues])
-    reference = solve(request.scene)
+    drawn = [force.model_dump() for force in request.studentForces]
+    reference, judge = solve(request.scene), "solver"
     if not reference.supported:
-        write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": []})
-        return {"findings": [], "reference": reference, "supported": False, "reason": reference.reason or "This scene cannot be evaluated."}
-    findings = compare(reference, request.studentForces)
-    hints = llm.phrase(findings, reference, request.scene, key)
+        answer = _ai_reference(request.scene, key, reference.reason)
+        if answer is None:
+            write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": drawn, "findings": []})
+            return {"findings": [], "reference": reference, "supported": False, "reason": reference.reason or "This scene cannot be evaluated.",
+                    "advice": None, "judge": None}
+        reference, judge = answer, "ai"
+    findings = compare(reference, request.studentForces, sizes=judge == "solver")
+    hints, advice = llm.feedback(findings, reference, request.scene, key, request.studentForces, judge)
+    if judge == "ai":
+        advice = f"{AI_CHECKED} {advice}"
     rows = [{**finding.model_dump(), "question": hint["question"], "explanation": hint["explanation"]} for finding, hint in zip(findings, hints)]
-    write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": [force.model_dump() for force in request.studentForces], "findings": rows})
-    return {"findings": rows, "reference": reference, "supported": True, "reason": None}
+    write_event(engine, time.time(), "server", "check", {"scene": request.scene.model_dump(), "studentForces": drawn, "findings": rows, "advice": advice, "judge": judge})
+    return {"findings": rows, "reference": reference, "supported": True, "reason": None, "advice": advice, "judge": judge}
 
 
 @app.post("/api/describe")

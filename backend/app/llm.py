@@ -5,9 +5,10 @@ import logging
 
 import anthropic
 
+from app.directions import direction_words
 from app.encode import physical_scene
-from app.schemas import Analysis, Finding, Scene
-from app.hints import templates
+from app.schemas import Analysis, Finding, Scene, StudentForce
+from app.hints import advice_template, diagnosis, situation, templates
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +72,14 @@ def schema_text(schema) -> str:
 
 
 ANALYSIS_FORMAT = answer_format(Analysis)
-HINT_FORMAT = answer_format({"type": "object", "properties": {"hints": {"type": "array", "items": {
-    "type": "object", "properties": {"question": {"type": "string"}, "explanation": {"type": "string"}},
-    "required": ["question", "explanation"], "additionalProperties": False,
-}}}, "required": ["hints"], "additionalProperties": False})
-ANALYSIS_SYSTEM = (
+HINT_FORMAT = answer_format({"type": "object", "properties": {
+    "hints": {"type": "array", "items": {
+        "type": "object", "properties": {"question": {"type": "string"}, "explanation": {"type": "string"}},
+        "required": ["question", "explanation"], "additionalProperties": False,
+    }},
+    "advice": {"type": "string"},
+}, "required": ["hints", "advice"], "additionalProperties": False})
+ANALYSIS_RULES = (
     "You solve a 2D Newtonian mechanics problem for a high school student. Your answer is one JSON object in the "
     "required format.\n\n"
     "The user message is a JSON scene in a physical frame: x points right, y points UP, and every angle, in the scene "
@@ -174,19 +178,54 @@ ANALYSIS_SYSTEM = (
     "when static.\n"
     "- With a spring, every value is the one at the instant the scene is let go: from rest, or for a body that already "
     "moves along its surface (a car pulling the spring, say), at its starting speed.\n"
-    "- supported true, reason null.\n"
-    "- hint: one short sentence a high school student can follow, with no dashes."
+)
+ANALYSIS_HINT = "- hint: one short sentence a high school student can follow, with no dashes."
+ANALYSIS_SYSTEM = ANALYSIS_RULES + "- supported true, reason null.\n" + ANALYSIS_HINT
+# For a scene the solver cannot settle: Check then judges the student's arrows against the AI's own forces.
+UNSOLVED_SYSTEM = (
+    ANALYSIS_RULES
+    + "- supported: true when Newton's laws settle every force at that instant, else false, with reason, one short "
+      "sentence for the student on why (the scene leaves out a value the forces need, say).\n"
+    + ANALYSIS_HINT + "\n\n"
+    "AnySics's own solver could not settle this scene, and the second part of the user message says why. Work the "
+    "forces out yourself from the rules above, for the instant the scene is let go. A body that a push lifts off its "
+    "surface, or that a fluid floats up off it, no longer touches it, so that surface gives it no normal force and no "
+    "friction; a rope that would go slack pulls with no force, so leave its tension out; a body in the air feels only "
+    "its weight, the hand and the fluid; a body that already moves along a curve (a pendulum, a seesaw) still feels "
+    "only the forces of the objects that touch it, the rope or the plank then also turning its path. A student's "
+    "free-body diagram is checked against the directions and agents of your forces, not their sizes, so list every "
+    "force that acts, each pointing the right way, and no other."
 )
 HINT_SYSTEM = (
-    "The solver has already established that the student is wrong about each listed force. Do not contradict it. "
-    "An optional finding is not a mistake and must not be worded as one. "
-    "The user message holds the scene (same conventions as the solver: y up, angles in degrees counter-clockwise "
-    "from +x), the solver's correct forces, and the findings. "
-    "Answer with JSON in the required format: one hint per finding, each with one question and one explanation, in "
-    "the same order as the findings. Each must be ONE short sentence "
-    "for a high school student, with no dashes. The question must not give away the answer. "
-    "Fit each sentence to this scene (a slope, a rope, a surface without friction), and say directions in words "
-    "such as straight down, up the slope or straight out of the surface, never as an angle in degrees."
+    "You are a physics tutor for a high school student who is drawing the free-body diagram of a 2D mechanics scene "
+    "and has just pressed Check. The checker has already decided which of the student's arrows are right and what is "
+    "wrong with the others (the findings). Do not contradict it. An optional finding is not a mistake and must not be "
+    "worded as one: the student may draw that force or leave it out.\n\n"
+    "The user message is JSON: the scene (same conventions as the solver: x right, y up, angles in degrees "
+    "counter-clockwise from +x), the situation (each body in words: what it rests on, what holds or pushes it, how it "
+    "starts to move), the correct forces, the student's arrows, the findings, and for each finding a diagnosis in "
+    "words: what the student drew, what is right, and a plain baseline hint. checkedBy is \"solver\", or \"ai\" "
+    "when the solver could not settle the scene and the correct forces are an AI's answer: sizes are then not "
+    "judged and Play is off, so suggest neither.\n\n"
+    "Answer with JSON in the required format.\n"
+    "- hints: one per finding, in the same order as the findings, each with one question and one explanation. The "
+    "question nudges the student toward what to look at (what the body touches, which way it would slide, where the "
+    "rope runs) and must not give the answer away. The explanation gives the answer and its physical reason. Improve "
+    "on the baseline: fit it to this scene and to the arrow the student actually drew, and when the mistake is a common "
+    "misconception, name the idea that fixes it (motion is not a force; a surface pushes straight out of itself, so N "
+    "equals mg only on level ground with nothing else pressing; friction acts against the slide, or the slide there "
+    "would be without it; static friction is only as large as it must be; a rope only pulls, along itself; weight "
+    "points straight down even on a slope; a fluid buoys every body in it up and drags only on one that moves).\n"
+    "- advice: the single most useful next step for the whole diagram, at most two short sentences, as a tutor would "
+    "say it beside the Check button: start from the most basic force still wrong (the weight, then what touches the "
+    "body, then ropes and springs, then the hand and the fluid) and say how to find it, without giving away what a "
+    "question asks. With no findings, or only optional ones, say briefly that the diagram is right and suggest the "
+    "next step: giving each force its size where one has none, else pressing Play my forces to see the motion.\n"
+    "Each question and each explanation must be ONE short sentence for a high school student; write warmly and "
+    "directly, with no dashes and no lists. Fit each sentence to this scene (a slope, a rope, a surface without "
+    "friction), name bodies as the scene labels them (block A), use only the symbols mg, N, f, T, F, Fs, Fb and Fd, "
+    "and say directions in words such as straight down, up the slope or straight out of the surface, never as an "
+    "angle in degrees."
 )
 
 
@@ -241,8 +280,14 @@ def _lowercase_labels(answer):
     return answer
 
 
+def _clean_sentences(value, most: int) -> bool:
+    """A non-empty string of at most `most` sentences, with no dashes."""
+    return isinstance(value, str) and bool(value.strip()) and not any(mark in value for mark in ("—", "–")) \
+        and len(re.findall(r"[.!?](?:\s|$)", value.strip())) <= most
+
+
 def _one_clean_sentence(value: str) -> bool:
-    return not any(mark in value for mark in ("—", "–")) and len(re.findall(r"[.!?](?:\s|$)", value.strip())) <= 1
+    return _clean_sentences(value, 1)
 
 
 def analyze(scene: Scene, key: str, reference: Analysis) -> Analysis:
@@ -256,37 +301,86 @@ def analyze(scene: Scene, key: str, reference: Analysis) -> Analysis:
     return Analysis.model_validate(_lowercase_labels(_json_answer(response)))
 
 
-def hint_request(findings: list[Finding], reference: Analysis, scene: Scene) -> str:
-    """What the hint writer sees: the scene, the solver's correct forces, and the findings to phrase."""
+def analyze_unsolved(scene: Scene, key: str, reason: str | None) -> Analysis | None:
+    """The AI's own forces for a scene the solver cannot settle, so Check can still judge the student's arrows; None
+    when the AI cannot settle it either. Forces on a body the scene lacks are dropped, and an answer left with none is
+    no answer. Getting every force right matters more here than speed, so it takes medium effort."""
+    response = client_for_key(key).messages.create(
+        model=MODEL, max_tokens=ANALYSIS_MAX_TOKENS, system=UNSOLVED_SYSTEM,
+        messages=[{"role": "user", "content": [
+            {"type": "text", "text": json.dumps(physical_scene(scene))},
+            {"type": "text", "text": f"The solver stopped with: {reason or 'no reason given'}"},
+        ]}],
+        output_config={"effort": "medium", "format": ANALYSIS_FORMAT},
+    )
+    answer = Analysis.model_validate(_lowercase_labels(_json_answer(response)))
+    bodies = {body.id for body in scene.bodies}
+    forces = [force for force in answer.forces if force.bodyId in bodies]
+    if not answer.supported or not forces:
+        return None
+    return answer.model_copy(update={"forces": forces, "motion": [item for item in answer.motion if item.bodyId in bodies], "reason": None})
+
+
+def hint_request(findings: list[Finding], reference: Analysis, scene: Scene, student_forces: list[StudentForce] = (), judge: str = "solver") -> str:
+    """What the hint writer sees: the scene and what happens in it, the correct forces and the student's arrows (each
+    with its direction in words), the findings to word, and each finding's diagnosis with its written baseline."""
+    bodies = {body.id: body for body in scene.bodies}
     forces = [
-        {"bodyId": f.bodyId, "type": f.type, "magnitudeN": f.magnitude, "angleDeg": f.angleDeg, "exertedBy": f.exertedBy}
+        {"bodyId": f.bodyId, "type": f.type, "magnitudeN": f.magnitude, "angleDeg": f.angleDeg, "exertedBy": f.exertedBy,
+         "direction": direction_words(f.angleDeg, scene, bodies.get(f.bodyId)), **({"optional": True} if f.optional else {})}
         for f in reference.forces
     ]
-    return json.dumps({"scene": physical_scene(scene), "correctForces": forces, "findings": [f.model_dump() for f in findings]})
+    drawn = [
+        {"id": f.id, "bodyId": f.bodyId, "type": f.type, "exertedBy": f.exertedBy or None, "angleDeg": f.angleDeg,
+         "direction": direction_words(f.angleDeg, scene, bodies.get(f.bodyId)), "magnitudeN": f.magnitude}
+        for f in student_forces
+    ]
+    return json.dumps({
+        "scene": physical_scene(scene), "situation": situation(reference, scene), "checkedBy": judge,
+        "correctForces": forces, "studentForces": drawn, "findings": [f.model_dump() for f in findings],
+        "diagnosis": [diagnosis(f, reference, scene, student_forces) for f in findings],
+    }, ensure_ascii=False)
+
+
+def feedback(findings: list[Finding], reference: Analysis, scene: Scene, key: str, student_forces: list[StudentForce] = (),
+             judge: str = "solver") -> tuple[list[dict[str, str]], str]:
+    """The hints for the findings, in their order, and one line of advice for the whole diagram.
+
+    The AI words both when there is a key; the written ones stand in for whatever part of its reply fails the checks
+    (a hint per finding, one clean sentence each; advice of at most two), and for all of it without a key.
+    """
+    hints = templates(findings, reference, scene, student_forces)
+    advice = advice_template(findings, reference, scene, student_forces, judge)
+    if stub_mode() or not key:
+        return hints, advice
+    try:
+        # Two sentences per finding and a line of advice need little thought, and the student is waiting on Check.
+        response = client_for_key(key).messages.create(
+            model=MODEL, max_tokens=HINT_MAX_TOKENS, system=HINT_SYSTEM,
+            messages=[{"role": "user", "content": hint_request(findings, reference, scene, student_forces, judge)}],
+            output_config={"effort": "low", "format": HINT_FORMAT},
+        )
+        answer = _json_answer(response)
+    except Exception as exc:
+        logger.warning("LLM hints fell back to templates: %s: %s", type(exc).__name__, exc)
+        return hints, advice
+    worded = answer.get("hints") if isinstance(answer, dict) else None
+    if not isinstance(worded, list) or len(worded) != len(findings) or any(
+        not isinstance(h, dict) or not _one_clean_sentence(h.get("question")) or not _one_clean_sentence(h.get("explanation"))
+        for h in worded
+    ):
+        logger.warning("LLM hints fell back to templates: %s hints for %d findings, or one is not a single clean sentence",
+                       len(worded) if isinstance(worded, list) else "no", len(findings))
+    else:
+        hints = [{"question": h["question"].strip(), "explanation": h["explanation"].strip()} for h in worded]
+    said = answer.get("advice") if isinstance(answer, dict) else None
+    if _clean_sentences(said, 2):
+        advice = said.strip()
+    else:
+        logger.warning("LLM advice fell back to the written one: %r", said)
+    return hints, advice
 
 
 def phrase(findings: list[Finding], reference: Analysis, scene: Scene, key: str) -> list[dict[str, str]]:
-    fallback = templates(findings, reference, scene)
-    if stub_mode() or not findings or not key:
-        return fallback
-    try:
-        # Phrasing two sentences needs little thought, and the student is waiting on Check: low effort.
-        response = client_for_key(key).messages.create(
-            model=MODEL, max_tokens=HINT_MAX_TOKENS, system=HINT_SYSTEM,
-            messages=[{"role": "user", "content": hint_request(findings, reference, scene)}],
-            output_config={"effort": "low", "format": HINT_FORMAT},
-        )
-        hints = _json_answer(response)["hints"]
-    except Exception as exc:
-        logger.warning("LLM hints fell back to templates: %s: %s", type(exc).__name__, exc)
-        return fallback
-    if not isinstance(hints, list) or len(hints) != len(findings) or any(
-        not isinstance(h, dict) or not isinstance(h.get("question"), str) or
-        not isinstance(h.get("explanation"), str) or
-        not _one_clean_sentence(h["question"]) or not _one_clean_sentence(h["explanation"])
-        for h in hints
-    ):
-        logger.warning("LLM hints fell back to templates: %s hints for %d findings, or one is not a single clean sentence",
-                       len(hints) if isinstance(hints, list) else "no", len(findings))
-        return fallback
-    return hints
+    """The hints alone, as `feedback` words them."""
+    return feedback(findings, reference, scene, key)[0]

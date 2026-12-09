@@ -14,12 +14,13 @@ def _finding(kind: str, student: StudentForce | None, ref: Force | None, body_id
     )
 
 
-def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Finding]:
+def compare(reference: Analysis, student_forces: list[StudentForce], sizes: bool = True) -> list[Finding]:
     """The student's forces against the solver's, block by block and kind by kind.
 
     A block can feel two forces of one kind (two ropes, or the floor's and the top block's normal force on a block
     under another), so each student arrow is matched to the solver force of its kind with the same agent, else to the
     one closest in direction. Forces the laws leave open (`optional`) are never missing, only checked when drawn.
+    Without `sizes` (an answer the AI worked out, whose numbers nothing checks) a size is never judged.
     """
     unmatched = list(reference.forces)
     findings: list[Finding] = []
@@ -41,7 +42,7 @@ def compare(reference: Analysis, student_forces: list[StudentForce]) -> list[Fin
         elif ref.optional:
             findings.append(_finding("optional", student, ref, student.bodyId, student.type))
             continue
-        elif student.magnitude is not None and (
+        elif sizes and student.magnitude is not None and (
             (ref.magnitude == 0 and student.magnitude != 0)
             or (ref.magnitude != 0 and abs(student.magnitude - ref.magnitude) / ref.magnitude > 0.05)
         ):

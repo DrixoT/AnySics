@@ -7,7 +7,8 @@ import pytest
 
 from app import llm
 from app.encode import physical_scene
-from app.schemas import Analysis, Finding, Scene
+from app.hints import advice_template, templates
+from app.schemas import Analysis, Finding, Scene, StudentForce
 from app.solver import compare, solve
 
 SCENES = Path(__file__).parents[2] / "scenes"
@@ -189,7 +190,7 @@ def test_findings_are_still_decided_by_the_solver_not_the_model(monkeypatch, cap
         hints = llm.phrase(findings, reference, scene, "sk-ant-test")
 
     assert len(hints) == len(findings)
-    assert hints[0]["question"] == "Is anything else pushing or pulling on this block?"
+    assert hints[0]["question"] == "What pulls on every object with mass, this block included?"
     assert "fell back to templates" in caplog.text  # a silent fallback hid the forced tool use failure
 
 
@@ -207,3 +208,90 @@ def test_the_analysis_prompt_says_how_a_rope_tied_to_a_post_pulls():
     assert "tethers (a massless rope that ties a block to a fixed post" in llm.ANALYSIS_SYSTEM
     assert "never pushes, and is slack" in llm.ANALYSIS_SYSTEM and "only what friction cannot hold" in llm.ANALYSIS_SYSTEM
     assert "exertedBy the rope id or the tether id" in llm.ANALYSIS_SYSTEM
+
+
+def test_the_hint_writer_is_told_the_arrows_drawn_and_each_finding_in_words():
+    scene = load("03-incline-hanging.json")
+    reference = solve(scene)
+    drawn = [StudentForce(id="sf1", bodyId="b1", type="normal", exertedBy="s1", angleDeg=90)]
+    findings = compare(reference, drawn)
+
+    body = json.loads(llm.hint_request(findings, reference, scene, drawn))
+
+    assert body["checkedBy"] == "solver"
+    assert body["studentForces"] == [{"id": "sf1", "bodyId": "b1", "type": "normal", "exertedBy": "s1", "angleDeg": 90.0,
+                                      "direction": "straight up", "magnitudeN": None}]
+    assert len(body["diagnosis"]) == len(findings) == len(body["findings"])
+    turned = body["diagnosis"][[f.kind for f in findings].index("misdirected")]
+    assert turned["drawn"].startswith("points straight up") and turned["correct"].startswith("points straight out of the slope")
+    assert {item["name"] for item in body["situation"]} == {"block A", "block B"}
+    assert all("direction" in force for force in body["correctForces"])
+
+
+def test_feedback_takes_the_ai_advice_and_keeps_each_part_it_gets_right(monkeypatch, caplog):
+    scene = load("03-incline-hanging.json")
+    reference = solve(scene)
+    findings = compare(reference, [])
+    hints = [{"question": f"Question {i}?", "explanation": f"Explanation {i}."} for i, _ in enumerate(findings)]
+    recorder = Recorder({"hints": hints, "advice": "Start with the weight of each block. Then look at what touches it."})
+    use(monkeypatch, recorder)
+
+    worded, advice = llm.feedback(findings, reference, scene, "sk-ant-test")
+
+    assert worded == hints and advice == "Start with the weight of each block. Then look at what touches it."
+    assert "advice" in recorder.calls[0]["system"] and "Play my forces" in recorder.calls[0]["system"]
+    # Advice of three sentences, or with a dash, gives way to the written one while good hints stay.
+    recorder.payload = {"hints": hints, "advice": "One. Two. Three."}
+    with caplog.at_level(logging.WARNING, logger="app.llm"):
+        worded, advice = llm.feedback(findings, reference, scene, "sk-ant-test")
+    assert worded == hints and advice == advice_template(findings, reference, scene)
+    recorder.payload = {"hints": hints[:-1], "advice": "Look at block A first."}
+    worded, advice = llm.feedback(findings, reference, scene, "sk-ant-test")
+    assert worded == templates(findings, reference, scene) and advice == "Look at block A first."
+
+
+def test_feedback_without_a_key_is_the_written_one_and_calls_no_one(monkeypatch):
+    scene = load("03-incline-hanging.json")
+    reference = solve(scene)
+    findings = compare(reference, [])
+    recorder = Recorder({"hints": [], "advice": ""})
+    use(monkeypatch, recorder)
+
+    assert llm.feedback(findings, reference, scene, "") == (templates(findings, reference, scene), advice_template(findings, reference, scene))
+    assert recorder.calls == []
+
+
+def lifted():
+    """A 1 kg block on level ground pushed straight up with 20 N: the push lifts it off, which the solver leaves out."""
+    return Scene.model_validate({"g": 9.8, "surfaces": [{"id": "s1", "x": 0, "y": 0, "length": 500, "angleDeg": 0, "muS": 0.5, "muK": 0.4}],
+                                 "bodies": [{"id": "a", "label": "A", "mass": 1, "surfaceId": "s1", "s": 0.5, "x": 0, "y": 0}],
+                                 "pulleys": [], "ropes": [], "appliedForces": [{"id": "push", "bodyId": "a", "magnitude": 20, "angleDeg": 90}]})
+
+
+LIFTED_ANSWER = {
+    "supported": True, "reason": None, "drive": 0, "maxStaticFriction": 0, "regime": "moving", "acceleration": 10.2, "tension": None,
+    "forces": [
+        {"bodyId": "a", "type": "gravity", "magnitude": 9.8, "angleDeg": 270, "exertedBy": "earth", "regime": None, "optional": False},
+        {"bodyId": "a", "type": "applied", "magnitude": 20, "angleDeg": 90, "exertedBy": "hand", "regime": None, "optional": False},
+        {"bodyId": "ghost", "type": "gravity", "magnitude": 1, "angleDeg": 270, "exertedBy": "earth", "regime": None, "optional": False},
+    ],
+    "motion": [{"bodyId": "a", "directionDeg": 90, "acceleration": 10.2}], "hint": "The push beats the weight, so the block rises.",
+}
+
+
+def test_the_ai_answers_for_a_scene_the_solver_cannot_settle(monkeypatch):
+    scene = lifted()
+    assert not solve(scene).supported
+    recorder = Recorder(LIFTED_ANSWER)
+    use(monkeypatch, recorder)
+
+    answer = llm.analyze_unsolved(scene, "sk-ant-test", solve(scene).reason)
+
+    assert answer is not None and [(f.bodyId, f.type) for f in answer.forces] == [("a", "gravity"), ("a", "applied")]
+    call = recorder.calls[0]
+    assert call["system"] == llm.UNSOLVED_SYSTEM and "could not settle this scene" in call["system"]
+    assert call["output_config"] == {"effort": "medium", "format": llm.ANALYSIS_FORMAT}
+    assert json.loads(call["messages"][0]["content"][0]["text"]) == physical_scene(scene)
+    assert "lifts the block off" in call["messages"][0]["content"][1]["text"]
+    recorder.payload = {**LIFTED_ANSWER, "supported": False, "reason": "It needs a value the scene leaves out.", "forces": []}
+    assert llm.analyze_unsolved(scene, "sk-ant-test", "why") is None

@@ -192,9 +192,13 @@ def test_hints_on_a_rolling_ball_speak_of_rolling():
     size = next(finding for finding in wrong if finding.kind == "wrong_magnitude")
     assert templates([size], reference, scene)[0]["explanation"] == "Rolling without slipping takes f = 2/5·m·a, so f is 2.8 N here."
     turned = next(finding for finding in compare(reference, [drawn.model_copy(update={"angleDeg": 210})]) if finding.kind == "misdirected")
-    assert templates([turned], reference, scene)[0]["explanation"] == "The friction points along the surface, against the way its contact point would slide."
+    assert templates([turned], reference, scene)[0] == {"question": "Which way would the ball's contact point skid?",
+                                                        "explanation": "Friction acts against that skid, so f points up the slope."}
+    # Shown the arrow the student drew, the hint says where it pointed instead.
+    assert templates([turned], reference, scene, [drawn.model_copy(update={"angleDeg": 210})])[0]["explanation"] == \
+        "Friction acts against that skid, so f points up the slope, not down the slope."
     missing = next(finding for finding in wrong if finding.kind == "missing")
-    assert templates([missing], reference, scene)[0]["question"] == "Is anything else pushing or pulling on this ball?"
+    assert templates([missing], reference, scene)[0]["question"] == "What pulls on every object with mass, this ball included?"
 
 
 def test_a_tension_hint_says_a_turning_pulley_pulls_each_side_differently():
@@ -222,7 +226,7 @@ def test_a_rope_to_a_post_is_named_as_a_rope_and_its_share_with_friction_is_left
     reference = solve(scene)
     wrong = student_force(id="sf1", type="tension", exertedBy="hand", angleDeg=30, magnitude=None)
     finding = next(finding for finding in compare(reference, [wrong]) if finding.kind == "wrong_agent")
-    assert templates([finding], reference, scene)[0]["explanation"] == "The tension is exerted by the rope."
+    assert templates([finding], reference, scene)[0]["explanation"] == "The tension is exerted by the rope, which pulls along itself."
     # Friction and the rope share the pull: a drawing with the rope alone, at any size, leaves out nothing that is required.
     alone = [student_force(), student_force(id="sf2", type="normal", exertedBy="s1", angleDeg=120, magnitude=None),
              student_force(id="sf3", type="tension", exertedBy="t1", angleDeg=30, magnitude=9.8)]
