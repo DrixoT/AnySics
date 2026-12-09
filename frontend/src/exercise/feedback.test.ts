@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { arrowOpacity, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, OVERLAY_LINE } from "./feedback";
+import { arrowOpacity, blockingFindings, checkCounts, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -44,6 +44,56 @@ it("only rewards arrows without a finding, including unlinked findings of the sa
     { id: "gravity-B", bodyId: "B", type: "gravity", angleDeg: 270, exertedBy: "earth" },
   ];
   expect(correctForces(forces, [missing("normal"), { ...missing("gravity"), kind: "wrong_agent", studentForceId: "gravity" }])).toEqual([forces[2]]);
+});
+
+it("treats optional findings as nonblocking and gives them only a question and explanation", () => {
+  const push: StudentForce = { id: "push", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
+  const finding: Finding = { ...missing("applied"), kind: "optional", studentForceId: "push", question: "Must a push (F) act here?", explanation: "This push is optional." };
+  const [flag] = feedbackFlags([finding]);
+  expect(blockingFindings([finding])).toEqual([]);
+  expect(flag.steps).toBe(2);
+  expect([1, 2, 3].map((step) => feedbackMessage(flag, step))).toEqual([finding.question, finding.explanation, null]);
+  expect(nextFeedbackStep(2, true, flag.steps)).toEqual({ active: false, step: 0 });
+  expect(correctForces([push], [finding])).toEqual([]);
+  expect(optionalForces([push], [finding])).toEqual([push]);
+});
+
+it("flags a drawn optional non-applied force instead of counting it correct", () => {
+  const friction: StudentForce = { id: "friction", bodyId: "A", type: "friction", angleDeg: 0, exertedBy: "surface" };
+  const finding: Finding = { ...missing("friction"), kind: "optional", studentForceId: friction.id, question: "Must this friction (f) act here?", explanation: "It may act here, but Newton's laws leave its size open, so it is optional." };
+  expect(correctForces([friction], [finding])).toEqual([]);
+  expect(optionalForces([friction], [finding])).toEqual([friction]);
+  expect(checkCounts([friction], [finding])).toEqual({ correct: 0, wrong: 0, missing: 0, optional: 1 });
+});
+
+describe("checkCounts", () => {
+  const gravity: StudentForce = { id: "g", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" };
+  const normal: StudentForce = { id: "n", bodyId: "A", type: "normal", angleDeg: 45, exertedBy: "surface" };
+  const push: StudentForce = { id: "p", bodyId: "A", type: "applied", angleDeg: 30, exertedBy: "hand" };
+
+  it("counts correct, wrong drawn, missing, and optional findings separately", () => {
+    const findings: Finding[] = [
+      { ...missing("normal"), kind: "misdirected", studentForceId: "n" },
+      missing("friction"),
+      missing("tension", "B"),
+      missing("gravity", "B"),
+      { ...missing("applied"), kind: "optional", studentForceId: "p" },
+    ];
+    expect(checkCounts([gravity, normal, push], findings)).toEqual({ correct: 1, wrong: 1, missing: 3, optional: 1 });
+  });
+
+  it("returns only correct when nothing is wrong, missing, or optional", () => {
+    expect(checkCounts([gravity, normal], [])).toEqual({ correct: 2, wrong: 0, missing: 0, optional: 0 });
+  });
+
+  it("counts optional findings alongside all-correct required forces with zero wrong and missing", () => {
+    const optional: Finding = { ...missing("applied"), kind: "optional", studentForceId: "p" };
+    expect(checkCounts([gravity, push], [optional])).toEqual({ correct: 1, wrong: 0, missing: 0, optional: 1 });
+  });
+
+  it("returns zeros when nothing was drawn or found", () => {
+    expect(checkCounts([], [])).toEqual({ correct: 0, wrong: 0, missing: 0, optional: 0 });
+  });
 });
 
 describe("arrow opacity", () => {

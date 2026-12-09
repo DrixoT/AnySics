@@ -187,16 +187,49 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and drag join it and wind leaves it, since the fluid's resistance is its
   drag; the fluid is then an agent the student can name, with a drop glyph
   and the fluid's name.
-- **Flag:** small pennant in Signal colour with a chevron feed-forward.
-  A filled pennant at an arrow head marks a drawn arrow that is wrong
-  (extra, misdirected, wrong agent, wrong size). An outlined pennant at the
-  body marks missing forces, one per body with a `+n` count; its flow is the
-  question once, one explanation per missing force, then the overlay.
-  Arrow flags go question, explanation, overlay. A step-dot row sits under
-  the line. Visited flags turn Muted Ink. On re-check, resolved flags scale
-  and fade out. Correct arrows get an 18px Cobalt check badge at the tail.
-  Flags never overlap each other, a body or an arrowhead, and the line never
-  covers the arrow or body it talks about.
+- **Flag:** after a Check, every drawn arrow carries one verdict mark at its
+  arrowhead, laid out together in one slot family (flags taking first choice
+  of position). A 22px Cobalt disc with a Panel check sits 24px off the tip
+  of a correct drawn arrow (non-interactive, no leader). A filled Signal
+  pennant with a chevron feed-forward marks a drawn arrow that is wrong
+  (extra, misdirected, wrong agent, wrong size), stepping question,
+  explanation, overlay. A Muted Ink dashed circle with a chevron
+  feed-forward marks an optional force (question, explanation). Each wrong
+  pennant and optional circle tied to a drawn arrow connects to its
+  arrowhead tip with a 1px leader in the mark's colour at 60% opacity,
+  stopping 14px short of the mark's centre; the leader sits under the marks,
+  enters, leaves, mutes and hides during overlays with its mark. An outlined
+  Signal pennant anchored like a badge at a corner of its body marks missing
+  forces, one per body, always showing `+1`, `+2`, …; it starts at the four
+  corners pushed 14px outward in the body's rotation, taking the clear
+  corner farthest from that body's drawn arrows (hugging its own block
+  without entering the mass label while keeping clear of other blocks) and
+  falling back to the spiral search; its flow is the question once, one
+  explanation per missing force, then the overlay. The hint bubble tries the
+  four spots beside its mark first, then falls back to the nearest clear
+  spot around it (including left and right of the mark's column), with its
+  pointer on the mark's side. It covers no arrow, arrow symbol, body, mark,
+  slope, wall or rope, and prefers spots whose pointer reaches the mark
+  without crossing a drawn line; with none, it takes any clear spot. A row of step dots sits under the feedback line, each a 24px target that opens its step.
+  When the bubble sits farther from its mark than a beside spot, it drops its caret and a 1px dashed Muted
+  leader runs from its edge to the mark. The open mark carries a 2px Ink ring just around its glyph and drops its chevron.
+  Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
+  staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
+  never overlap each other, another body, an arrowhead, an axes gizmo, a
+  surface, a wedge side or a rope, no drawn line ever runs between a mark and
+  the arrowhead it judges, and
+  the line never covers the arrow or body it talks about.
+- **Result row:** right of the Check button (12px apart), a 44px Panel chip
+  (8px radius, hairline border) appears once a supported check completes. It
+  shows non-zero counts in Geist Mono tabular figures beside 16px glyphs, in
+  order: a Cobalt check for correct drawn forces, a filled Signal pennant
+  for wrong drawn forces, an outlined Signal pennant for missing forces (the
+  same total as the `+n` badges), and a Muted Ink dashed circle for optional
+  findings, each with a one-word tooltip (`Correct`, `Wrong`, `Missing`,
+  `Optional`). When a supported check finishes with nothing blocking, the
+  chip's border turns Cobalt and its correct glyph becomes the same 16px
+  filled Cobalt disc with a Panel check. It enters with the same 180ms
+  expo-out scale-in; when both show, the coach line starts after the chip.
 - **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
   and its name, bottom-centre with 24px clearance. It opens, in the same
   place, a Panel card (8px radius, at most 640px wide): a three-line text
@@ -251,16 +284,24 @@ AI glow. Shadows are tinted from Ink at low alpha.
   description (edits included) and goes on undo, on a preset or another
   description, or from its close glyph.
 - **Play my forces:** in Exercise, a 44px Panel button with a Cobalt play
-  glyph and its name, left of Check. It checks first if needed, then plays
+  glyph and its name, left of Check. When a supported check passes with
+  nothing blocking, it becomes the primary action (Cobalt fill, on-accent
+  text and glyph) with a single 400ms Cobalt ring pulse spreading 8px out
+  (colour change only under reduced motion), while Check turns quiet (Panel
+  fill, hairline border, Cobalt glyph), both returning to their usual look
+  as soon as a force is edited or a play is shown. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
   one, else the real force's of that kind, else the block's weight) beside
   the real motion: each block's copy moves by s = ½at² under the student's
-  ΣF (solid Ink outline, Ink dots, a ΣF arrow), and a dashed Muted ghost
+  ΣF (opaque Panel fill, solid Ink outline, Ink dots, a ΣF arrow; dots inside the
+  block's own square are skipped), and a dashed Muted ghost drawn over it
   moves as the block really does. The run lasts until the furthest block
   has gone 3 m (0.6 to 1.6 s). Flags and coach lines wait meanwhile; one
-  line above Check then compares the two motions (the same; another way;
+  line, anchored over the Play group with its pointer on Play, then compares the two motions (the same; another way;
   into or off its surface; faster or slower), and a small key with a close
-  glyph tells the two blocks apart. Escape or an edit ends the play.
+  glyph tells the two blocks apart. Below 960px the key stacks above the
+  button, clear of the bottom-left gravity caption. Escape or an edit ends
+  the play.
 - **Free-body view:** in Analyze, once an answer is shown, clicking a
   block (or Enter on it) opens a 320px Panel card at the canvas's top left
   and highlights the block. It draws the block alone with its forces from
@@ -273,6 +314,60 @@ AI glow. Shadows are tinted from Ink at low alpha.
   (the AI's answer then breaks Newton's second law). Escape or its close
   glyph ends it; a new answer closes it. Before it is first opened, a
   one-time note in the same corner says it exists.
+- **Axes gizmo:** in Exercise, beside each body, the x and y axes the
+  student resolves its forces on: two 28px arrows from one origin,
+  labelled `x` and `y` in Geist Mono 12px, inside a 64px round target
+  (Fitts: a large target right where the eye already is, beside the
+  block). It sits at the block's lower-left, else the next free corner,
+  else straight above, left, right or below it a little further out
+  (a block on a slope with N, f and mg drawn has no free corner),
+  clear of every body, arrow, surface (and the ground under it), rope,
+  the undo and redo, the bottom action row and the working panel. Muted
+  Ink at rest, Ink once turned, Cobalt while turning (with the angle in
+  mono in the quarter the axes leave open behind them) and while its
+  working is shown. A tap flips between
+  the two presets, level and along the slope (Hick: two choices); with
+  only the level one it nudges a few degrees and back. Dragging either
+  arrow turns the axes freely, snapping to the presets with one faint
+  Cobalt ring; arrow keys turn them 5° (1° with Shift). Each tap, key
+  or drag is one undo step; Escape mid-drag puts them back. Turns ease
+  over 400ms expo-out the short way round. Hidden while the body's
+  force ring or agent buttons are open.
+- **Working panel:** while a play of the student's forces is on screen,
+  a 320px Panel card with the student's working for one body: its name
+  and mass (a segmented switch of letters when there are two bodies),
+  the free-body diagram on the student's x and y axes (dashed hairlines,
+  dashed parts of any force along neither, the student's `a` in Cobalt),
+  then ΣFx = … = m·ax and ΣFy = … = m·ay with their numbers, a Cobalt
+  tick when a row matches the real motion and a Signal warning with the
+  real value when it does not, the resultant `a`, and one muted sentence
+  on what the axes did. It docks top right, else top left under the undo
+  and redo, without the diagram if it must, so it covers no body, played
+  copy or arrowhead; it leaves with the play. Turning the gizmo turns the
+  diagram's axes with it, and a row whose terms change settles in with a
+  short fade. Its header holds a second segmented switch of two glyphs,
+  **Yours** (a pencil, where it opens) and **Solution** (a numbered
+  list), one-word tooltips, the same 40px-high targets. Solution draws the
+  body selector in a quiet Ink tint, leaving Cobalt for the view switch. Its
+  solver's real forces on the same x and y, both rows with the solver's
+  numbers (= m·ax or = 0, the sum, m·a, a Muted check when they
+  balance), and only the unknowns acting on the open body, with symbols in
+  Ink, units in Muted Ink, and its real acceleration direction beside `a`.
+  The Solution diagram is 164px high; Yours keeps the 208px diagram. Equation
+  wraps hang below their terms. A Panel fade marks more below while scrolling,
+  without a tinted shadow over the work. A sticky Panel button takes the
+  student to the steps when they start below the visible body; it leaves once
+  a step enters view. Changing view or body returns the scroll body to its top.
+  The steps stay under a hairline: each step
+  a short muted "from" phrase in Geist 12px (ΣFy of block A, sliding friction,
+  ΣFx of block A − ΣFy of block B, T cancels, … solved together) over its
+  line(s) in Geist Mono, Ink when the step uses the open body's equations and
+  Muted when it uses only another body's. Steps appear only when every
+  one reproduces the solver's number; otherwise the rows stand alone.
+  Axes along the slope give a short chain, level or free axes a system
+  solved together, so turning the gizmo rewrites the steps live with the
+  same settle. The panel never grows past its dock: its body scrolls and
+  takes keyboard focus.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
   point it refers to.

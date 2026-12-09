@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
+const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "y", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m", "L", "kg/m³"]);
 // The names painted under the tool glyphs (the last one the fluid the scene is in, and the fluids in its list) and beside the mode
 // glyphs, the Describe and Sketch buttons in Build and the Play my forces button in Exercise.
@@ -21,7 +21,7 @@ async function assertTextCensus(page: Page) {
   let remainder = census.text;
   for (const line of census.feedback) remainder = remainder.replace(line, " ");
   for (const token of remainder.split(/\s+/).filter(Boolean)) {
-    expect(token === "AnySics" || allowedNotation.has(token) || allowedUnits.has(token) || allowedLabels.has(token) || /^[-+]?\d+(?:\.\d+)?$/.test(token), `Unexpected painted text: ${token}`).toBeTruthy();
+    expect(token === "AnySics" || allowedNotation.has(token) || allowedUnits.has(token) || allowedLabels.has(token) || /^[-+]?\d+(?:\.\d+)?°?$/.test(token), `Unexpected painted text: ${token}`).toBeTruthy();
   }
 }
 
@@ -156,7 +156,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
   await page.getByRole("radio", { name: "Exercise" }).click();
-  const blockA = page.getByRole("button", { name: "Block A" });
+  const blockA = page.getByRole("button", { name: "Block A", exact: true });
   await blockA.focus();
   await blockA.press("Enter");
   await page.getByRole("button", { name: "Force of motion" }).click();
@@ -176,6 +176,88 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
 });
 
+test("axes: choose, play, read the working", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 2", exact: true }).click();
+  await page.getByRole("radio", { name: "Exercise" }).click();
+  // The gizmo beside the block flips between level axes and axes along the slope; each flip is one undo step.
+  const gizmo = page.getByRole("button", { name: /^Axes of block A/ });
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 0°");
+  await gizmo.focus();
+  await gizmo.press("Enter");
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
+  await assertTextCensus(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 0°");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
+
+  // One force, played: the working writes ΣF = m·a on the chosen axes, and turning the axes rewrites it.
+  const blockA = page.locator('#stage-host .canvas-element-button[aria-label="Block A"]');
+  await blockA.focus();
+  await blockA.press("Enter");
+  await page.getByRole("button", { name: "Weight", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Play my forces" }).click();
+  const working = page.getByRole("region", { name: "Working of block A" });
+  await expect(working).toContainText("ΣFx =", { timeout: 8000 });
+  await expect(working).toContainText("ΣFy =");
+  const before = await working.innerText();
+  await gizmo.focus();
+  await gizmo.press("ArrowLeft");
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 35°");
+  await expect.poll(() => working.innerText()).not.toBe(before);
+  // Undoing the turn keeps the check and the play: the working stays and turns back.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
+  await expect.poll(() => working.innerText()).toBe(before);
+  await expect(page.getByRole("status", { name: "Play result" })).toContainText("Your forces");
+});
+
+test("after a check, a flag never takes the tap meant for the force ring or for who exerts a force", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 3", exact: true }).click();
+  await page.getByRole("radio", { name: "Exercise" }).click();
+  const block = (label: string) => page.locator(`#stage-host .canvas-element-button[aria-label="Block ${label}"]`);
+  // What a real tap at the centre of each of these buttons lands on.
+  const covered = (selector: string) => page.evaluate((query) => [...document.querySelectorAll<HTMLElement>(query)].flatMap((button) => {
+    const box = button.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest("button");
+    return top === button ? [] : [`${button.getAttribute("aria-label")} is under ${top?.getAttribute("aria-label") ?? "something else"}`];
+  }), selector);
+  // Four forces at their first aim on block A, none on block B: the check flags all four and block B's missing forces.
+  for (const name of ["Weight", "Normal force", "Friction", "Tension"]) {
+    await block("A").focus();
+    await block("A").press("Enter");
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("button", { name: "2 forces missing on this block" })).toBeVisible();
+  // The flag over block B sits where the ring's Weight button opens: the ring's buttons take the tap.
+  await block("B").focus();
+  await block("B").press("Enter");
+  await expect(page.getByRole("group", { name: "Forces" })).toBeVisible();
+  // (Polled: the ring's buttons fly out from its centre first.)
+  await expect.poll(() => covered("[data-force-ring] button")).toEqual([]);
+  await page.keyboard.press("Escape");
+  // A flagged arrow's own choices open among the flags beside it.
+  await page.getByRole("button", { name: /^Weight, / }).focus();
+  await expect(page.locator("[data-agent-choice]")).toHaveCount(4);
+  await expect.poll(() => covered("[data-agent-choice]")).toEqual([]);
+  await page.keyboard.press("Escape");
+  await block("B").focus();
+  await block("B").press("Enter");
+  await expect.poll(() => covered("[data-force-ring] button")).toEqual([]);
+  await page.getByRole("button", { name: "Weight", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Weight, / })).toHaveCount(2);
+});
+
 test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.key", "sk-ant-test"); localStorage.setItem("anysics.guide.seen", "1"); });
@@ -190,7 +272,7 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
 
   // Exercise: the ring always offers Fs; a spring force drawn the wrong way is flagged.
   await page.getByRole("radio", { name: "Exercise" }).click();
-  const block = page.getByRole("button", { name: "Block A" });
+  const block = page.getByRole("button", { name: "Block A", exact: true });
   await block.focus();
   await block.press("Enter");
   await expect(page.locator("[data-force-ring] button")).toHaveCount(8);
@@ -229,7 +311,7 @@ test("keyboard only: attach a spring, hear its stretch, undo it", async ({ page 
   await page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator('aside[aria-label="Tools"]').getByRole("button", { name: "Spring", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const block = page.getByRole("button", { name: "Block A" });
+  const block = page.getByRole("button", { name: "Block A", exact: true });
   for (let step = 0; step < 40 && !(await block.evaluate((element) => element === document.activeElement)); step++) await page.keyboard.press("Tab");
   await expect(block).toBeFocused();
   // Focus shows the same dashed preview the pointer's hover shows.
