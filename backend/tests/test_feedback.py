@@ -129,12 +129,19 @@ def test_an_arrow_with_no_agent_named_is_judged_on_its_direction_alone():
     assert [finding.kind for finding in compare(reference, turned)] == ["misdirected"]
 
 
+def accelerations(reference: Analysis, extra: float = 0) -> list[StudentForce]:
+    """An `a` arrow on each body that accelerates, the right way, its size off by `extra` m/s²."""
+    return [arrow(id=f"a{i}", bodyId=motion.bodyId, type="acceleration", exertedBy="", angleDeg=motion.directionDeg,
+                  magnitude=(motion.acceleration if motion.acceleration is not None else reference.acceleration) + extra)
+            for i, motion in enumerate(reference.motion)]
+
+
 def test_the_forces_step_never_flags_a_size():
     # A right arrow with a wrong size gets no flag while the forces are being drawn; the Sizes step judges it.
     sliding = slope(mu_s=0.2, mu_k=0.1)
     reference = solve(sliding)
     wrong = [arrow(id=f"sf{i}", type=force.type, exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude + 5)
-             for i, force in enumerate(reference.forces)]
+             for i, force in enumerate(reference.forces)] + accelerations(reference, 1)
     assert compare(reference, wrong, sizes=False) == []
     assert {finding.kind for finding in compare(reference, wrong)} == {"wrong_magnitude"}
 
@@ -143,7 +150,7 @@ def test_advice_on_sizes_says_whether_the_forces_balance():
     sliding = slope(mu_s=0.2, mu_k=0.1)
     reference = solve(sliding)
     wrong = [arrow(id=f"sf{i}", type=force.type, exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude + 5)
-             for i, force in enumerate(reference.forces)]
+             for i, force in enumerate(reference.forces)] + accelerations(reference)
     findings = compare(reference, wrong)
     assert {finding.kind for finding in findings} == {"wrong_magnitude"}
     assert advice_template(findings, reference, sliding, wrong) == \

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Analysis, Finding, Force, StudentForce } from "../analyze/api";
 import { presets } from "../scene/presets";
 import { frameOf } from "./frame";
-import { CHECK_AGAIN, UNNAMED_AGENTS, allRight, judgeLive, liveAdvice, type CheckRecord } from "./live";
+import { ALL_RIGHT, ALL_RIGHT_WITH_A, CHECK_AGAIN, UNNAMED_AGENTS, allRight, judgeLive, liveAdvice, sizeAdvice, type CheckRecord } from "./live";
 
 // Block A sliding down the 30° slope: its weight, the slope's push and friction up the slope.
 const scene = structuredClone(presets[1]), a = scene.bodies[0].id;
@@ -83,12 +83,41 @@ describe("the advice after an edit", () => {
     const fixed = swap(forces, { ...friction, angleDeg: 30 });
     expect(liveAdvice(record(), fixed, judgeLive(record(), fixed))).toBe(UNNAMED_AGENTS);
     const named = fixed.map((item) => ({ ...item, exertedBy: item.type === "gravity" ? "earth" : "s1" }));
-    expect(liveAdvice(record(), named, judgeLive(record(), named))).toBe("Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons.");
+    expect(liveAdvice(record(), named, judgeLive(record(), named))).toBe(ALL_RIGHT);
     expect(liveAdvice(record({ judge: "ai" }), fixed, judgeLive(record({ judge: "ai" }), fixed))).toBe("The AI checked this setup, since the solver doesn't cover it yet. Every arrow matches what the AI expects here, though sizes are not judged for this setup.");
   });
   it("points to the flags left once one is fixed", () => {
     const missing = flag("missing", "normal", null, 120), checked = record({ forces: [weight, friction], findings: [misdirected, missing] });
     const fixed = [weight, { ...friction, angleDeg: 30 }];
     expect(liveAdvice(checked, fixed, judgeLive(checked, fixed))).toBe("Tap a red flag to see what is left to fix.");
+  });
+});
+
+describe("the acceleration arrow (a) after an edit", () => {
+  // The block slides down the slope: its acceleration points down it, the way the net force does.
+  const sliding: Analysis = { ...reference, motion: [{ bodyId: a, directionDeg: 210 }] };
+  const right = [weight, normal, { ...friction, angleDeg: 30 }], accel = arrow("acc", "acceleration", 210);
+  const checked = record({ reference: sliding, forces: right, findings: [flag("missing", "acceleration", null, 210)], advice: "Add up the forces on block A." });
+
+  it("drops the missing flag once an `a` points the way the net force does, and waits for a check on one that does not", () => {
+    const drawn = judgeLive(checked, [...right, accel]);
+    expect(drawn).toEqual({ findings: [], unjudged: [], open: 0 });
+    expect(allRight(drawn)).toBe(true);
+    expect(judgeLive(checked, [...right, { ...accel, angleDeg: 30 }])).toEqual({ findings: [], unjudged: ["acc"], open: 0 });
+  });
+
+  it("never asks which object exerts the `a`, and says the acceleration is right too", () => {
+    const named = right.map((item) => ({ ...item, exertedBy: item.type === "gravity" ? "earth" : "s1" }));
+    expect(liveAdvice(checked, [...named, accel], judgeLive(checked, [...named, accel]))).toBe(ALL_RIGHT_WITH_A);
+    expect(liveAdvice(checked, [...right, accel], judgeLive(checked, [...right, accel]))).toBe(UNNAMED_AGENTS);
+  });
+
+  it("asks for the size of `a` in m/s² in the Sizes step, apart from the forces' in newtons", () => {
+    const sized = right.map((item) => ({ ...item, magnitude: 10 }));
+    expect(sizeAdvice([...right, accel])).toBe("Every arrow points the right way. Give each force its size in newtons and a its size in m/s², then check again to test the numbers.");
+    expect(sizeAdvice([...right, { ...accel, magnitude: 3.2 }])).toBe("Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers.");
+    expect(sizeAdvice([...sized, accel])).toBe("Every arrow points the right way. Give a its size in m/s², the net force over the mass, then check again to test it.");
+    expect(sizeAdvice([...sized, { ...accel, magnitude: 3.2 }])).toBe("Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion.");
+    expect(sizeAdvice(sized)).toBe(sizeAdvice([...sized, { ...accel, magnitude: 3.2 }]));
   });
 });

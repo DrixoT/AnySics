@@ -201,16 +201,21 @@ HINT_SYSTEM = (
     "and has just pressed Check. The checker has already decided which of the student's arrows are right and what is "
     "wrong with the others (the findings). Do not contradict it. An optional finding is not a mistake and must not be "
     "worded as one: the student may draw that force or leave it out. An arrow with no object named yet (exertedBy "
-    "null) is judged on its direction alone, so never call it wrong for that.\n\n"
+    "null) is judged on its direction alone, so never call it wrong for that. Beside its forces the student draws each "
+    "body's acceleration as an arrow of type acceleration (a), which is no force: it has no object behind it and its "
+    "size is in m/s². A body that accelerates takes one a arrow, pointing the way its forces add up to (the net "
+    "force), with size ΣF/m; a body whose forces cancel (at rest, or at a steady speed) has a = 0 and takes none. "
+    "Findings on an a arrow are about the body's acceleration, never about a force.\n\n"
     "The user message is JSON: the scene (same conventions as the solver: x right, y up, angles in degrees "
     "counter-clockwise from +x), the situation (each body in words: what it rests on, what holds or pushes it, how it "
     "starts to move), the correct forces, the student's arrows, the findings, and for each finding a diagnosis in "
     "words: what the student drew, what is right, and a plain baseline hint. checkedBy is \"solver\", or \"ai\" "
     "when the solver could not settle the scene and the correct forces are an AI's answer: sizes are then not "
     "judged and Play is off, so suggest neither. step is the exercise step the student checked from: \"forces\" "
-    "(only which forces act, which way each points and, once named, what exerts it are judged; sizes come in the next step, "
-    "Sizes), \"sizes\" (the typed sizes are judged too) or \"axes\" (the student turns the axes and marks each "
-    "force's moment about their origin, which the app judges itself; as in forces, sizes are not judged).\n\n"
+    "(only which forces act, which way each points and, once named, what exerts it are judged, and which way each "
+    "a points; sizes come in the next step, Sizes), \"sizes\" (the typed sizes are judged too, a's in m/s²) or "
+    "\"axes\" (the student turns the axes and marks each force's moment about their origin, which the app judges "
+    "itself; as in forces, sizes are not judged).\n\n"
     "Answer with JSON in the required format.\n"
     "- hints: one per finding, in the same order as the findings, each with one question and one explanation. The "
     "question nudges the student toward what to look at (what the body touches, which way it would slide, where the "
@@ -219,18 +224,19 @@ HINT_SYSTEM = (
     "misconception, name the idea that fixes it (motion is not a force; a surface pushes straight out of itself, so N "
     "equals mg only on level ground with nothing else pressing; friction acts against the slide, or the slide there "
     "would be without it; static friction is only as large as it must be; a rope only pulls, along itself; weight "
-    "points straight down even on a slope; a fluid buoys every body in it up and drags only on one that moves).\n"
+    "points straight down even on a slope; a fluid buoys every body in it up and drags only on one that moves; the "
+    "acceleration points along the net force, which need not be the way the body moves).\n"
     "- advice: the single most useful next step for the whole diagram, at most two short sentences, as a tutor would "
     "say it beside the Check button: start from the most basic force still wrong (the weight, then what touches the "
-    "body, then ropes and springs, then the hand and the fluid) and say how to find it, without giving away what a "
-    "question asks. With no findings, or only optional ones, say briefly that the diagram is right and suggest the "
+    "body, then ropes and springs, then the hand and the fluid, and the acceleration last) and say how to find it, "
+    "without giving away what a question asks. With no findings, or only optional ones, say briefly that the diagram is right and suggest the "
     "next step: in forces, naming what exerts each arrow that names no object yet (tap it and pick), then going on to "
-    "Sizes to give each force its size; in sizes, giving each force its size where "
+    "Sizes to give each force its size; in sizes, giving each force its size (and a its size in m/s²) where "
     "one has none, else going on to Axes or pressing Play my forces to see the motion; in axes, marking each force's "
     "moment about their origin and pressing Play my forces to see ΣF = m·a written on their axes.\n"
     "Each question and each explanation must be ONE short sentence for a high school student; write warmly and "
     "directly, with no dashes and no lists. Fit each sentence to this scene (a slope, a rope, a surface without "
-    "friction), name bodies as the scene labels them (block A), use only the symbols mg, N, f, T, F, Fs, Fb and Fd, "
+    "friction), name bodies as the scene labels them (block A), use only the symbols mg, N, f, T, F, Fs, Fb, Fd and a, "
     "and say directions in words such as straight down, up the slope or straight out of the surface, never as an "
     "angle in degrees."
 )
@@ -338,9 +344,10 @@ def hint_request(findings: list[Finding], reference: Analysis, scene: Scene, stu
          "direction": direction_words(f.angleDeg, scene, bodies.get(f.bodyId)), **({"optional": True} if f.optional else {})}
         for f in reference.forces
     ]
+    # The student's `a` arrow has no agent, and its size is in m/s².
     drawn = [
-        {"id": f.id, "bodyId": f.bodyId, "type": f.type, "exertedBy": f.exertedBy or None, "angleDeg": f.angleDeg,
-         "direction": direction_words(f.angleDeg, scene, bodies.get(f.bodyId)), "magnitudeN": f.magnitude}
+        {"id": f.id, "bodyId": f.bodyId, "type": f.type, "angleDeg": f.angleDeg, "direction": direction_words(f.angleDeg, scene, bodies.get(f.bodyId)),
+         **({"accelerationMs2": f.magnitude} if f.type == "acceleration" else {"exertedBy": f.exertedBy or None, "magnitudeN": f.magnitude})}
         for f in student_forces
     ]
     return json.dumps({

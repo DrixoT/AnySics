@@ -4,6 +4,7 @@ import type { Scene } from "../scene/types";
 import { blockingFindings } from "./feedback";
 import type { Frame } from "./frame";
 import { NOT_FORCES, judgeForces } from "./judge";
+import { isAcceleration } from "./acceleration";
 import { momentAdvice, momentFindings } from "./moments";
 import { atCentre } from "./points";
 
@@ -32,6 +33,19 @@ export const AI_CHECKED = "The AI checked this setup, since the solver doesn't c
 export const UNNAMED_AGENTS = "Every arrow points the right way. Tap any arrow with no object named and pick what exerts it, then go on to Sizes.";
 /** The advice while an arrow changed since the check (or a force taken out) waits to be judged. */
 export const CHECK_AGAIN = "Check again to judge what you changed.";
+/** The advice in Forces once every arrow is right, without an `a` drawn and with one (the backend's ALL_RIGHT and ALL_RIGHT_WITH_A). */
+export const ALL_RIGHT = "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons.";
+export const ALL_RIGHT_WITH_A = "Every arrow is right: the right forces and the acceleration, each the right way. Go on to Sizes to give each one its size.";
+
+/** The advice in Sizes once every arrow points the right way: the backend's `size_advice`. */
+export function sizeAdvice(forces: StudentForce[]) {
+  const drawn = forces.filter(({ type }) => !NOT_FORCES.includes(type));
+  const unsized = drawn.filter((force) => !isAcceleration(force)).some(({ magnitude }) => magnitude == null), unsizedA = drawn.filter(isAcceleration).some(({ magnitude }) => magnitude == null);
+  if (unsized && unsizedA) return "Every arrow points the right way. Give each force its size in newtons and a its size in m/s², then check again to test the numbers.";
+  if (unsized) return "Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers.";
+  if (unsizedA) return "Every arrow points the right way. Give a its size in m/s², the net force over the mass, then check again to test it.";
+  return "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion.";
+}
 
 const samePoint = (first: StudentForce["at"], second: StudentForce["at"]) =>
   atCentre(first) ? atCentre(second) : !atCentre(second) && Math.hypot(first!.x - second!.x, first!.y - second!.y) < 1e-6;
@@ -88,9 +102,8 @@ export function liveAdvice(record: CheckRecord, forces: StudentForce[], verdict:
   if (moments) return prefix + moments;
   if (blockingFindings(verdict.findings).length) return "Tap a red flag to see what is left to fix.";
   if (ai) return `${prefix}Every arrow matches what the AI expects here, though sizes are not judged for this setup.`;
-  const drawn = forces.filter(({ type }) => !NOT_FORCES.includes(type));
-  if (record.step === "forces") return drawn.some(({ exertedBy }) => !exertedBy) ? UNNAMED_AGENTS : "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons.";
-  return drawn.some(({ magnitude }) => magnitude == null)
-    ? "Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers."
-    : "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion.";
+  // The `a` arrow has no object behind it, so it never asks for one.
+  const named = forces.filter(({ type }) => !NOT_FORCES.includes(type) && type !== "acceleration");
+  if (record.step === "forces") return named.some(({ exertedBy }) => !exertedBy) ? UNNAMED_AGENTS : forces.some(isAcceleration) ? ALL_RIGHT_WITH_A : ALL_RIGHT;
+  return sizeAdvice(forces);
 }

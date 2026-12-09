@@ -12,6 +12,7 @@ import { applicationPoints, atCentre, nextPoint } from "./points";
 import { frameOf, frameTargets, originPoints } from "./frame";
 import { momentAdvice, momentFindings, nextMoment } from "./moments";
 import { liveAdvice, type CheckRecord } from "./live";
+import { isAcceleration } from "./acceleration";
 
 /** Left and right arrows turn an arrow 5° (1° with Shift) either way, stopping on any of `targets` they pass. */
 export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean, targets: number[] = []) {
@@ -59,10 +60,14 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     if (mode !== "exercise") { setRingBodyId(null); setAgentForceId(null); setFeedbackFindingId(null); useSceneStore.getState().setFeedbackStep(0); }
   }, [mode]);
   // Drawing the forces, a selected arrow asks who exerts it; in Sizes and Axes it opens on its step's chip (its size,
-  // its moment) instead, named or not, since an arrow with no agent named is judged on its direction alone.
-  const asksAgent = () => useSceneStore.getState().exerciseStep === "forces";
+  // its moment) instead, named or not, since an arrow with no agent named is judged on its direction alone. Nothing
+  // exerts an acceleration, so its `a` arrow never asks.
+  const asksAgent = (forceId: string) => {
+    const store = useSceneStore.getState(), force = store.studentForces.find(({ id }) => id === forceId);
+    return store.exerciseStep === "forces" && !!force && !isAcceleration(force);
+  };
   const exerciseStep = useSceneStore((state) => state.exerciseStep);
-  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent() ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
+  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent(selectedStudentForceId) ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
@@ -108,7 +113,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     setRingBodyId(body.id); setAgentForceId(null); useSceneStore.getState().selectStudentForce(null);
     setTimeout(() => document.querySelector<HTMLButtonElement>("[data-force-ring] button")?.focus(), 0);
   };
-  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(asksAgent() ? forceId : null); };
+  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(asksAgent(forceId) ? forceId : null); };
 
   /** Escape: close the ring and feedback; returns the focus restore to run once the selection is cleared. */
   const escape = () => {
@@ -143,10 +148,12 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     const force = useSceneStore.getState().studentForces.find(({ id }) => id === selectedStudentForceId);
     if (!canvasFocused || !force || event.metaKey || event.ctrlKey || event.altKey) return;
     const scene = useSceneStore.getState().scene, body = scene.bodies.find(({ id }) => id === force.bodyId);
+    // The `a` arrow acts nowhere and turns nothing: P and M pass it by; the arrow keys aim it as they aim a force.
+    const acceleration = isAcceleration(force);
     // P moves the force's point to the body's next application point (Shift+P the one before), then back to its edge.
-    if (body && key.toLowerCase() === "p") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { at: nextPoint(applicationPoints(scene, body), force.at, event.shiftKey) }); return; }
+    if (body && !acceleration && key.toLowerCase() === "p") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { at: nextPoint(applicationPoints(scene, body), force.at, event.shiftKey) }); return; }
     // In the Axes step M marks its moment about the origin: out of the page, into it, none, then no mark (Shift+M back).
-    if (key.toLowerCase() === "m" && useSceneStore.getState().exerciseStep === "axes") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { moment: nextMoment(force.moment, event.shiftKey) }); return; }
+    if (!acceleration && key.toLowerCase() === "m" && useSceneStore.getState().exerciseStep === "axes") { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { moment: nextMoment(force.moment, event.shiftKey) }); return; }
     const angleDeg = keyboardAngle(force.angleDeg, key, event.shiftKey, body ? aimTargets(scene, body) : []);
     if (angleDeg !== null) { event.preventDefault(); useSceneStore.getState().updateStudentForce(force.id, { angleDeg }); }
   };

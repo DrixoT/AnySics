@@ -24,7 +24,11 @@ export type Analysis = {
  * arrow leaves the edge. `moment`: the student's mark for its moment about the axes' origin (Axes step): out of the
  * page (counter-clockwise), into it, or none (its line passes through the origin).
  */
-export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number; at?: { x: number; y: number }; moment?: "out" | "in" | "none" };
+/**
+ * An arrow the student draws on a body: a force, a misconception that is none ("motion", "air"), or the body's
+ * acceleration ("acceleration", drawn beside it: no agent, its size in m/s²; see exercise/acceleration.ts).
+ */
+export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air" | "acceleration"; exertedBy: string; angleDeg: number; magnitude?: number; at?: { x: number; y: number }; moment?: "out" | "in" | "none" };
 /** A verdict of a check. `wrong_moment` is the app's own, on a moment marked in the Axes step (see `momentFindings`). */
 export type Finding = { kind: "missing" | "extra" | "optional" | "misdirected" | "wrong_agent" | "wrong_magnitude" | "wrong_moment"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
 export type Event = { ts: number; sessionId: string; kind: string; payload: Record<string, unknown> };

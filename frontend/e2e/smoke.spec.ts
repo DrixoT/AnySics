@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "y", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
+// "+a": the badge on the flag for a block's missing acceleration (a missing force's badge is a count, "+1").
+const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "+a", "mg", "F∥", "μsN", "=", "t", "x", "y", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
 const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m", "L", "kg/m³"]);
 // The names painted under the tool glyphs (the last one the fluid the scene is in, and the fluids in its list) and beside the mode
 // glyphs, the Describe and Sketch buttons in Build, and the Play my forces button and the three steps in Exercise.
@@ -322,12 +323,12 @@ test("spring: stretch, Fs in exercise, and a decaying swing in analyze", async (
   await expect(page.getByLabel("Massless")).toHaveCount(1);
   await assertTextCensus(page);
 
-  // Exercise: the ring always offers Fs; a spring force drawn the wrong way is flagged.
+  // Exercise: the ring always offers Fs (and a, last); a spring force drawn the wrong way is flagged.
   await page.getByRole("radio", { name: "Exercise" }).click();
   const block = page.getByRole("button", { name: "Block A", exact: true });
   await block.focus();
   await block.press("Enter");
-  await expect(page.locator("[data-force-ring] button")).toHaveCount(8);
+  await expect(page.locator("[data-force-ring] button")).toHaveCount(9);
   await page.getByRole("button", { name: "Spring force" }).click();
   await page.locator('button[title="Spring"]').click();
   await page.getByRole("button", { name: "Check" }).click();

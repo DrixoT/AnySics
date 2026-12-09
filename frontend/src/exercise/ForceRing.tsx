@@ -4,12 +4,13 @@ import type { StudentForce } from "../analyze/api";
 import { ForceGlyph, forceNames } from "../glyphs/forces";
 import "./exercise.css";
 
-export const FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "spring", "motion", "air"];
+/** The ring's arrows: the forces, two misconceptions that are none (motion, air), and last the body's acceleration a. */
+export const FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "spring", "motion", "air", "acceleration"];
 /**
  * In a fluid the ring offers the fluid's buoyancy and drag, real forces in their own colours, and drops air resistance
  * (the misconception glyph), since the drag is the fluid's resistance.
  */
-export const FLUID_FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag", "motion"];
+export const FLUID_FORCE_TYPES: StudentForce["type"][] = ["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag", "motion", "acceleration"];
 export function forceRingPoints(radius = 96, count = FORCE_TYPES.length) {
   return Array.from({ length: count }, (_, index) => { const angle = -Math.PI / 2 + index * Math.PI * 2 / count; return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }; });
 }

@@ -43,6 +43,11 @@ describe("exercise axes", () => {
     expect(level.size).toBeCloseTo(slope.size);
   });
 
+  it("sums the forces alone: an acceleration arrow (a) is no term of ΣF", () => {
+    const accel: StudentForce = { id: "b1-a", bodyId: "b1", type: "acceleration", exertedBy: "", angleDeg: 30, magnitude: 2.9 };
+    expect(workingOf(scene, [...correct, accel], incline, "b1", 30)).toEqual(workingOf(scene, correct, incline, "b1", 30));
+  });
+
   it("compares a wrong force diagram with real motion on both axes", () => {
     const missing = correct.filter((force) => !(force.bodyId === "b1" && force.type === "tension"));
     const working = workingOf(scene, missing, incline, "b1", 30)!;

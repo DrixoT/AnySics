@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, StudentForce } from "../analyze/api";
-import { arrowOpacity, blockingFindings, checkCounts, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
+import { ACCELERATION_OVERLAY_LINE, accelerationOverlay, arrowOpacity, blockingFindings, checkCounts, correctForces, exerciseFindingKey, feedbackFlags, feedbackMessage, nextFeedbackStep, optionalForces, OVERLAY_LINE } from "./feedback";
 
 describe("feedback flag steps", () => {
   it("opens at the question and advances through explanation and reference before closing", () => {
@@ -26,6 +26,29 @@ it("collapses missing forces per body into one question, each explanation, and a
   expect(nextFeedbackStep(5, true, flag.steps)).toEqual({ active: false, step: 0 });
   expect(nextFeedbackStep(4, false, flag.steps)).toEqual({ active: true, step: 1 });
   expect(feedbackFlags(findings.slice().reverse()).find(({ key }) => key === flag.key)?.key).toBe(flag.key);
+});
+
+it("gives a missing acceleration a flag of its own, ending on the expected a alone", () => {
+  const a: Finding = { ...missing("acceleration"), expectedAngleDeg: 210, expectedMagnitude: 3.2, question: "Do the forces on the block cancel out?", explanation: "They add up to a net force, so a is missing." };
+  const flags = feedbackFlags([missing("gravity"), a, missing("normal")]);
+  expect(flags.map(({ key, steps }) => [key, steps])).toEqual([["A:missing", 4], ["A:acceleration:missing", 3]]);
+  expect(accelerationOverlay(flags[1])).toBe(true);
+  expect(accelerationOverlay(flags[0])).toBe(false);
+  expect([1, 2, 3].map((step) => feedbackMessage(flags[1], step))).toEqual([a.question, a.explanation, ACCELERATION_OVERLAY_LINE]);
+  expect(feedbackMessage(flags[0], 4)).toBe(OVERLAY_LINE);
+  // An `a` on a body whose forces cancel has no expected a to show: its overlay shows those forces.
+  const [extra] = feedbackFlags([{ ...a, kind: "extra", studentForceId: "acc", expectedAngleDeg: null, expectedMagnitude: null }]);
+  expect(accelerationOverlay(extra)).toBe(false);
+  expect(feedbackMessage(extra, 3)).toBe(OVERLAY_LINE);
+});
+
+it("counts a right `a` among the correct arrows, and a missing one among the missing", () => {
+  const forces: StudentForce[] = [
+    { id: "g", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" },
+    { id: "acc", bodyId: "A", type: "acceleration", angleDeg: 210, exertedBy: "" },
+  ];
+  expect(checkCounts(forces, [])).toEqual({ correct: 2, wrong: 0, missing: 0, optional: 0 });
+  expect(checkCounts(forces.slice(0, 1), [missing("acceleration")])).toEqual({ correct: 1, wrong: 0, missing: 1, optional: 0 });
 });
 
 it("keeps arrow flags distinct and stable when check results reorder", () => {

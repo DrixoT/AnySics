@@ -4,6 +4,7 @@ import { bodyNoun } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import { blockingFindings, correctForces } from "./feedback";
 import { momentOf, type Frame, type Moment } from "./frame";
+import { forcesOnly } from "./acceleration";
 
 /** The marks a force's moment can take, in the order its chip shows them and the M key steps through them. */
 export const MOMENTS: Moment[] = ["out", "in", "none"];
@@ -30,7 +31,8 @@ export function nextMoment(moment: Moment | undefined, back = false): Moment | u
  */
 export function momentFindings(scene: Scene, forces: StudentForce[], findings: Finding[], frame: Frame | null): Finding[] {
   if (!frame) return [];
-  return correctForces(forces, findings).flatMap((force) => {
+  // The `a` arrow is no force: it has no moment to mark.
+  return forcesOnly(correctForces(forces, findings)).flatMap((force) => {
     const real = momentOf(scene, force, frame), body = scene.bodies.find(({ id }) => id === force.bodyId);
     if (!force.moment || !real || !body || real === force.moment) return [];
     const name = `${bodyNoun(body)} ${body.label}`, what = `the ${forceNames[force.type].toLowerCase()}`;
@@ -53,6 +55,6 @@ export function momentAdvice(forces: StudentForce[], findings: Finding[], canPla
   const blocking = blockingFindings(findings);
   if (blocking.some(({ kind }) => kind !== "wrong_moment")) return null;
   if (blocking.length) return "Every force is right, but a flagged moment is not: about your origin, does that force turn the body counter-clockwise, clockwise or not at all?";
-  if (forces.some((force) => !force.moment)) return "Every force is right. Tap each arrow and mark its moment about your origin: out of the page, into it or none. Then press the check again.";
+  if (forcesOnly(forces).some((force) => !force.moment)) return "Every force is right. Tap each arrow and mark its moment about your origin: out of the page, into it or none. Then press the check again.";
   return canPlay ? "Every force and every moment is right. Press Play my forces to see ΣF = m·a written on your axes." : "Every force and every moment is right.";
 }

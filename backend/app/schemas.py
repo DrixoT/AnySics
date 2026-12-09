@@ -190,7 +190,8 @@ class BodyPoint(SchemaModel):
 class StudentForce(SchemaModel):
     id: StrictStr
     bodyId: StrictStr
-    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag", "motion", "air"]
+    # "acceleration" is the student's arrow for the body's acceleration (a), drawn beside it: no force, and no agent.
+    type: Literal["gravity", "normal", "friction", "tension", "applied", "spring", "buoyancy", "drag", "motion", "air", "acceleration"]
     exertedBy: StrictStr
     angleDeg: float
     magnitude: float | None = None

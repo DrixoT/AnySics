@@ -132,6 +132,9 @@ def test_perfect_student_diagram_for_running_example_has_no_findings():
         id=f"student-{index}", bodyId=force.bodyId, type=force.type,
         exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude,
     ) for index, force in enumerate(result.forces)]
+    # Each body that accelerates takes its `a` arrow too.
+    student += [StudentForce(id=f"a-{motion.bodyId}", bodyId=motion.bodyId, type="acceleration", exertedBy="", angleDeg=motion.directionDeg,
+                             magnitude=motion.acceleration if motion.acceleration is not None else result.acceleration) for motion in result.motion]
     assert compare(result, student) == []
 
 

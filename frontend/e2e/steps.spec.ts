@@ -44,8 +44,9 @@ test("after a check, a fixed arrow's flag turns into a green check mark at once,
   await expect(weight).toHaveAccessibleName("Weight, 270°");
   await expect(normal).toHaveAccessibleName("Normal force, 90°");
   await page.getByRole("button", { name: "Check" }).click();
-  // No agent named is no wrong agent: the weight is right, the normal force straight up is not, friction is missing.
-  await expect(result).toHaveText("1 of 2 forces correct, 1 wrong, 1 missing");
+  // No agent named is no wrong agent: the weight is right, the normal force straight up is not, friction is missing,
+  // and so is the block's acceleration (a), since it slides.
+  await expect(result).toHaveText("1 of 2 arrows correct, 1 wrong, 2 missing");
   await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Flag: Weight" })).toHaveCount(0);
   await expect(marks).toHaveCount(1);
@@ -58,24 +59,33 @@ test("after a check, a fixed arrow's flag turns into a green check mark at once,
   await expect(normal).toHaveAccessibleName("Normal force, 120°");
   await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(0);
   await expect(marks).toHaveCount(2);
-  await expect(result).toHaveText("2 of 2 forces correct, 1 missing");
+  await expect(result).toHaveText("2 of 2 arrows correct, 2 missing");
 
   // Turned off again, it waits for the next check: no mark, no flag, and the advice asks for one.
   for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowLeft");
   await expect(marks).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(0);
-  await expect(result).toHaveText("1 of 2 forces correct, 1 missing, 1 changed since the check");
+  await expect(result).toHaveText("1 of 2 arrows correct, 2 missing, 1 changed since the check");
   await page.keyboard.press("Escape");
   await expect(page.getByText("Check again to judge what you changed.")).toBeVisible();
   await normal.focus();
   for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowRight");
   await expect(marks).toHaveCount(2);
 
-  // The missing friction, drawn up the slope, takes the missing flag's place: every force is right, and Play leads.
+  // The missing friction, drawn up the slope, takes the missing flag's place: every force is right, but a is still missing.
   await draw(page, "Friction", Array(3).fill("ArrowRight"));
   await expect(page.getByRole("button", { name: /forces missing on this block|force missing on this block/ })).toHaveCount(0);
   await expect(marks).toHaveCount(3);
-  await expect(result).toHaveText("3 of 3 forces correct");
+  await expect(result).toHaveText("3 of 3 arrows correct, 1 missing");
+  await expect(page.getByRole("button", { name: "Acceleration missing on this block" })).toHaveCount(1);
+  await expect(page.locator("[data-check-result]")).not.toHaveAttribute("data-all-correct", "true");
+
+  // The acceleration drawn down the slope, the way the net force points: every arrow is right, and Play leads.
+  const acceleration = await draw(page, "Acceleration", Array(33).fill("ArrowLeft"));
+  await expect(acceleration).toHaveAccessibleName("Acceleration, 210°");
+  await expect(page.getByRole("button", { name: "Acceleration missing on this block" })).toHaveCount(0);
+  await expect(marks).toHaveCount(4);
+  await expect(result).toHaveText("4 of 4 arrows correct");
   await expect(page.locator("[data-check-result]")).toHaveAttribute("data-all-correct", "true");
   await expect(page.getByRole("button", { name: "Play my forces" })).toHaveAttribute("data-primary", "true");
   await page.keyboard.press("Escape");
@@ -104,7 +114,7 @@ test("Forces judges which forces act and which way; their sizes wait for the Siz
   await steps.getByRole("radio", { name: "Forces" }).click();
   await expect(page.getByRole("button", { name: "Flag: Weight" })).toHaveCount(0);
   await page.getByRole("button", { name: "Check" }).click();
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("1 of 1 forces correct, 2 missing");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("1 of 1 arrows correct, 3 missing");
   await expect(page.getByRole("button", { name: "Flag: Weight" })).toHaveCount(0);
 });
 
@@ -115,6 +125,8 @@ test("Axes: one set of axes, placed along the slope, turned and moved from the k
   const friction = await add(page, "Friction", "Surface", 1, Array(3).fill("ArrowRight"));
   await expect(normal).toHaveAccessibleName("Normal force, 120°, where it touches the surface");
   await expect(friction).toHaveAccessibleName("Friction, 30°, where it touches the surface");
+  // The block slides, so it has an acceleration too: no force, it takes no moment mark.
+  await draw(page, "Acceleration", Array(33).fill("ArrowLeft"));
 
   // The app lays x along the slope, from block A's centre; the arrow keys turn the axes and Home puts them back.
   await expect(page.getByRole("button", { name: /^Axes, / })).toHaveCount(0);
@@ -146,7 +158,7 @@ test("Axes: one set of axes, placed along the slope, turned and moved from the k
   // Friction up the slope at the base turns the block counter-clockwise about its centre: its mark is flagged.
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Check" }).click();
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 3 forces correct, 1 wrong");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("3 of 4 arrows correct, 1 wrong");
   await page.getByRole("button", { name: "Flag: Friction" }).click();
   await expect(page.locator("[data-feedback]")).toContainText("Which way would the friction alone turn block A about your origin?");
   await page.getByRole("button", { name: "Flag: Friction" }).click();
@@ -216,4 +228,75 @@ test("Axes by pointer: a tip turns them onto the scene's lines, the origin drags
   const moved = (await handle(page, "origin-handle"))!;
   await page.mouse.click(moved.x, moved.y);
   await expect(page.locator("[data-force-ring]")).toHaveCount(1);
+});
+
+test("acceleration: a moving block's a is drawn from the ring beside it, aimed, judged at once, and sized in m/s²", async ({ page }) => {
+  await slope(page);
+  const result = page.getByRole("status", { name: "Check result" }), missing = page.getByRole("button", { name: "Acceleration missing on this block" });
+  await add(page, "Weight", "Earth", 0, Array(27).fill("ArrowRight"));
+  await add(page, "Normal force", "Surface", 0, Array(15).fill("ArrowLeft"));
+  await add(page, "Friction", "Surface", 0, Array(3).fill("ArrowRight"));
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Check" }).click();
+
+  // Every force is right, but the block slides: its acceleration is missing, with a flag of its own.
+  await expect(result).toHaveText("3 of 3 arrows correct, 1 missing");
+  await expect(page.getByRole("button", { name: /forces? missing on this block$/ })).toHaveCount(0);
+  await expect(missing).toHaveText("+a");
+  await expect(page.locator("[data-feedback]")).toHaveText("Add up the forces on block A: they don't cancel out, so draw its acceleration too (tap block A and pick a).");
+  await missing.click();
+  await expect(page.locator("[data-feedback]")).toContainText("Do the forces on the block cancel out, or do they add up to a net force?");
+  await missing.click();
+  await expect(page.locator("[data-feedback]")).toContainText("They add up to a net force down the slope, so the block accelerates that way, and its acceleration (a) is missing.");
+  await missing.click();
+  await expect(page.locator("[data-feedback]")).toContainText("The dashed a shows the expected acceleration.");
+  await page.keyboard.press("Escape");
+
+  // Picked from the ring, a takes no object: it is drawn at once, selected and focused, for the arrow keys to aim.
+  const block = page.locator('#stage-host .canvas-element-button[aria-label="Block A"]');
+  await block.focus();
+  await block.press("Enter");
+  await page.locator("[data-force-ring]").getByRole("button", { name: "Acceleration", exact: true }).click();
+  const acceleration = page.getByRole("button", { name: /^Acceleration, / });
+  await expect(acceleration).toHaveAccessibleName("Acceleration, 45°");
+  await expect(acceleration).toBeFocused();
+  await expect(page.locator("[data-agent-choice]")).toHaveCount(0);
+  // Up the slope it is wrong, though not flagged until the next check; down it, it is right at once.
+  for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowRight");
+  await expect(acceleration).toHaveAccessibleName("Acceleration, 30°");
+  await expect(result).toHaveText("3 of 4 arrows correct, 1 changed since the check");
+  for (let press = 0; press < 36; press++) await page.keyboard.press("ArrowLeft");
+  await expect(acceleration).toHaveAccessibleName("Acceleration, 210°");
+  await expect(result).toHaveText("4 of 4 arrows correct");
+  await expect(missing).toHaveCount(0);
+  // A second pick of a on the block selects the one there: a body has one acceleration.
+  await block.focus();
+  await block.press("Enter");
+  await page.locator("[data-force-ring]").getByRole("button", { name: "Acceleration", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Acceleration, / })).toHaveCount(1);
+  await expect(acceleration).toBeFocused();
+
+  // In Sizes, a is sized in m/s² and judged there: a = ΣF/m is 3.20 m/s² on this slope.
+  await page.getByRole("radiogroup", { name: "Exercise step" }).getByRole("radio", { name: "Sizes" }).click();
+  await acceleration.focus();
+  const size = page.getByRole("group", { name: "Magnitude" });
+  await expect(size).toContainText("m/s²");
+  await size.click();
+  await page.getByRole("textbox", { name: "Magnitude" }).fill("5");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(result).toHaveText("3 of 4 arrows correct, 1 wrong");
+  const flag = page.getByRole("button", { name: "Flag: Acceleration" });
+  await flag.click();
+  await expect(page.locator("[data-feedback]")).toContainText("Is a really that size here?");
+  await flag.click();
+  await expect(page.locator("[data-feedback]")).toContainText("The acceleration is the net force over the mass, a = ΣF/m, so a is 3.20 m/s² here.");
+  await page.keyboard.press("Escape");
+  await acceleration.focus();
+  await size.click();
+  await page.getByRole("textbox", { name: "Magnitude" }).fill("3.2");
+  await page.keyboard.press("Enter");
+  await expect(acceleration).toHaveAccessibleName(/^Acceleration, 210°/);
+  await expect(flag).toHaveCount(0);
 });

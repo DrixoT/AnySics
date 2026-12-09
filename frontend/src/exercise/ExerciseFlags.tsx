@@ -3,13 +3,15 @@ import type { CSSProperties } from "react";
 import { CaretRight, Check, CircleDashed, FlagPennant } from "@phosphor-icons/react";
 import type { StudentForce } from "../analyze/api";
 import { forceNames } from "../glyphs/forces";
-import { exerciseFindingKey, feedbackMessage, nextFeedbackStep, overlaid } from "./feedback";
+import { aboutAcceleration, exerciseFindingKey, feedbackMessage, nextFeedbackStep, overlaid } from "./feedback";
 import type { FeedbackFlag } from "./feedback";
 import { crosses, layoutFlags } from "./flagLayout";
 import type { FlagArrow, FlagBody, FlagObstacle, FlagPosition, FlagSegment } from "./flagLayout";
 
 /** The missing-forces flag's name: "3 forces missing on this block", singular for one. */
 export const missingLabel = (count: number) => `${count} ${count === 1 ? "force" : "forces"} missing on this block`;
+/** The name of the flag for a body's missing acceleration, which has its own flag beside the missing forces'. */
+export const ACCELERATION_MISSING = "Acceleration missing on this block";
 
 type PlacedFlag = FeedbackFlag & FlagPosition & { exiting?: boolean };
 type PlacedCheck = FlagPosition & { forceId: string; exiting?: boolean };
@@ -17,7 +19,7 @@ const noObstacles: FlagObstacle[] = [];
 const noSegments: FlagSegment[] = [];
 const noCorrect: StudentForce[] = [];
 
-function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size, onPick }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; segments: FlagSegment[]; step: number; size: { width: number; height: number }; onPick: (step: number) => void }) {
+function FlagPopover({ flag, flags, checks, bodies, arrows, segments, reserved, step, size, onPick }: { flag: PlacedFlag; flags: PlacedFlag[]; checks: PlacedCheck[]; bodies: FlagBody[]; arrows: FlagArrow[]; segments: FlagSegment[]; reserved: FlagObstacle[]; step: number; size: { width: number; height: number }; onPick: (step: number) => void }) {
   const ref = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 240, height: 80 });
   const maxWidth = Math.min(416, size.width - 32), { width, height } = box, message = feedbackMessage(flag, step);
   useLayoutEffect(() => {
@@ -67,6 +69,7 @@ function FlagPopover({ flag, flags, checks, bodies, arrows, segments, step, size
     ...arrows.flatMap(({ label }) => label ? [{ x: label.x + label.width / 2, y: label.y + label.height / 2, r: Math.max(label.width, label.height) / 2 + 4 }] : []),
     ...flags.map(({ x, y }) => ({ x, y, r: 24 })),
     ...checks.map(({ x, y }) => ({ x, y, r: 15 })),
+    ...reserved.map(({ x, y, radius }) => ({ x, y, r: radius })),
     ...segments.flatMap(({ from, to }) => {
       const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 12));
       return Array.from({ length: n + 1 }, (_, i) => ({ x: from.x + (to.x - from.x) * i / n, y: from.y + (to.y - from.y) * i / n, r: 3 }));
@@ -157,25 +160,25 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
         if (!forceId || (overlay && flag.key !== activeKey)) return null;
         const arrow = arrows.find(({ id }) => id === forceId);
         if (!arrow) return null;
-        const dx = flag.x - arrow.tip.x, dy = flag.y - arrow.tip.y, dist = Math.hypot(dx, dy);
+        const end = arrow.mark?.tie ?? arrow.tip, dx = flag.x - end.x, dy = flag.y - end.y, dist = Math.hypot(dx, dy);
         if (dist <= 14) return null;
         const optional = flag.findings[0].kind === "optional", muted = optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding)));
         const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
-        return <line key={`leader-${flag.key}`} data-flag-leader={forceId} x1={arrow.tip.x} y1={arrow.tip.y} x2={flag.x - dx / dist * 14} y2={flag.y - dy / dist * 14} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} strokeLinecap="round" className={`exercise-leader ${flag.exiting ? "exercise-leader-exit" : ""} ${muted ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} />;
+        return <line key={`leader-${flag.key}`} data-flag-leader={forceId} x1={end.x} y1={end.y} x2={flag.x - dx / dist * 14} y2={flag.y - dy / dist * 14} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} strokeLinecap="round" className={`exercise-leader ${flag.exiting ? "exercise-leader-exit" : ""} ${muted ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} />;
       })}
     </svg>
     {placed.flags.map((flag) => {
-      const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length;
+      const missing = flag.findings[0].kind === "missing", optional = flag.findings[0].kind === "optional", count = flag.findings.length, acceleration = aboutAcceleration(flag.findings[0]);
       const delay = flag.exiting ? undefined : `${(activeFlagOrder.get(flag.key) ?? 0) * 60}ms`;
       return <div key={flag.key} className={`absolute ${behind ? "z-20" : "z-40"} h-11 w-11 -translate-x-1/2 -translate-y-1/2`} hidden={!!overlay && flag.key !== activeKey} style={{ left: flag.x, top: flag.y }}>
-        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full aria-expanded:before:pointer-events-none aria-expanded:before:absolute aria-expanded:before:inset-[5px] aria-expanded:before:rounded-full aria-expanded:before:ring-2 aria-expanded:before:ring-ink aria-expanded:before:content-[''] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
+        <button type="button" aria-label={optional ? `Optional: ${forceNames[flag.findings[0].forceType]}` : missing ? acceleration ? ACCELERATION_MISSING : missingLabel(count) : `Flag: ${forceNames[flag.findings[0].forceType]}`} title={optional ? "Optional" : missing ? "Missing" : "Flag"} aria-expanded={flag.key === activeKey} disabled={flag.exiting} className={`exercise-flag relative flex h-11 w-11 items-center justify-center rounded-full aria-expanded:before:pointer-events-none aria-expanded:before:absolute aria-expanded:before:inset-[5px] aria-expanded:before:rounded-full aria-expanded:before:ring-2 aria-expanded:before:ring-ink aria-expanded:before:content-[''] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${flag.exiting ? "exercise-flag-exit" : ""} ${optional || flag.findings.every((finding) => visited.has(exerciseFindingKey(finding))) ? "text-muted" : "text-signal"}`} style={delay ? { animationDelay: delay } : undefined} onClick={() => {
           const next = nextFeedbackStep(step, activeKey === flag.key, flag.steps);
           if (next.step === flag.steps) setVisited((current) => new Set([...current, ...flag.findings.map(exerciseFindingKey)]));
           onStep(next.active ? flag.key : null, next.step);
         }}>
           {optional && <span aria-hidden="true" className="absolute inset-[5px] rounded-full bg-panel/90" />}
           {optional ? <CircleDashed size={26} className="relative" /> : <FlagPennant size={26} weight={missing ? "regular" : "fill"} />}
-          {missing && <span aria-hidden="true" className={`absolute bottom-0 ${(bodies.find(({ id }) => id === flag.findings[0].bodyId)?.x ?? flag.x) > flag.x ? "left-0" : "right-0"} flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums`}>+{count}</span>}
+          {missing && <span aria-hidden="true" className={`absolute bottom-0 ${(bodies.find(({ id }) => id === flag.findings[0].bodyId)?.x ?? flag.x) > flag.x ? "left-0" : "right-0"} flex h-4 min-w-4 items-center justify-center rounded-full bg-panel px-0.5 font-mono text-[12px] tabular-nums`}>+{acceleration ? "a" : count}</span>}
           <CaretRight className={`absolute right-0 top-1 transition-opacity duration-[var(--dur-ui)] motion-reduce:transition-none ${flag.key === activeKey ? "opacity-0" : ""}`} size={12} weight="bold" />
         </button>
       </div>;
@@ -188,7 +191,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
         </span>
       </div>;
     })}
-    {active && <FlagPopover flag={active} flags={placed.flags.filter((flag) => !overlay || flag.key === activeKey)} checks={overlay ? [] : placed.checks.filter((check) => !check.exiting)} bodies={bodies} arrows={arrows} segments={segments} step={step} size={size} onPick={(next) => {
+    {active && <FlagPopover flag={active} flags={placed.flags.filter((flag) => !overlay || flag.key === activeKey)} checks={overlay ? [] : placed.checks.filter((check) => !check.exiting)} bodies={bodies} arrows={arrows} segments={segments} reserved={obstacles} step={step} size={size} onPick={(next) => {
       if (next === active.steps) setVisited((current) => new Set([...current, ...active.findings.map(exerciseFindingKey)]));
       onStep(active.key, next);
     }} />}
