@@ -339,6 +339,11 @@ def test_a_truck_a_ramp_and_a_house_on_a_tablet_read_as_a_car_a_slope_and_a_bloc
     assert not any("falls freely" in text or "pulley" in text or "weight itself" in text for text in notes)
     assert "No ground is drawn, so it runs along the bottom of the drawing." in notes
     assert len(scene.surfaces) == 3
+    # Laid where it was drawn, the ground on both sides of the ramp is one height.
+    from app.drawn import Frame, place_as_drawn
+    placed = place_as_drawn(lay_out(sketch), sketch.drawn, Frame(left=0, top=0, scale=1, width=1194, height=834)).scene
+    grounds = [s for s in placed.surfaces if float(s.angleDeg) == 0]
+    assert len(grounds) == 2 and grounds[0].y == grounds[1].y
     # The wheels alone, the ramp alone, the house alone: two wheels without a body are no car, nor is a lone ramp a block.
     assert [b.form for b in classify(TRUCK[3:]).blocks] == []
     assert classify(RAMP).blocks == [] and len(classify(RAMP).lines) == 1

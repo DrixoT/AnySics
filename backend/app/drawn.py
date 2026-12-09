@@ -304,6 +304,22 @@ class _Placer:
         for surface, length, point in zip(chain, lengths, points):
             surface.x, surface.y, surface.length = point[0] + dx, point[1] + dy, length
 
+    def level(self, chains: list[list[Surface]]) -> None:
+        """Level runs drawn at about one height (the ground on either side of a ramp's drop, two tables side by side)
+        are set at exactly one height: the first such run's."""
+        heights: list[float] = []
+        for chain in chains:
+            flat = next((surface for surface in chain if float(surface.angleDeg) == 0), None)
+            if flat is None:
+                continue
+            y = float(flat.y)
+            height = next((h for h in heights if abs(h - y) <= HALF), None)
+            if height is None:
+                heights.append(y)
+                continue
+            for surface in chain:
+                surface.y = float(surface.y) + height - y
+
     def place_blocks(self, surface: Surface) -> None:
         """The blocks on a surface, in their order, each as near where its box is drawn as the others let it be."""
         old = next(item for item in self.old.surfaces if item.id == surface.id)
@@ -384,8 +400,10 @@ class _Placer:
 
     def run(self) -> Scene:
         self.move(*self.offset())
-        for chain in self.chains():
+        chains = self.chains()
+        for chain in chains:
             self.place_chain(chain)
+        self.level(chains)
         for surface in self.scene.surfaces:
             self.place_blocks(surface)
         self.place_pulleys()
