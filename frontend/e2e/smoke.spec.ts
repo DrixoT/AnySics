@@ -226,13 +226,13 @@ test("aim: an arrow snaps to the scene's lines, a check gives one line of advice
   await page.getByRole("button", { name: "Normal force", exact: true }).click();
   await page.locator('[data-agent-choice][aria-label="Surface"]').click();
   await page.getByRole("button", { name: /^Normal force, / }).focus();
-  // Dropped a few degrees off the line straight out of the 30° slope, the arrow lands on it; far from every line, it stays put.
+  // Dropped within 10° of the line straight out of the 30° slope (Check's own tolerance), the arrow lands on it; between two lines, it stays put.
   await aimTo(page, 116);
   await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 120°");
   await aimTo(page, 86);
   await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 90°");
-  await aimTo(page, 104);
-  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 104°");
+  await aimTo(page, 60);
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 60°");
   // One drag is one undo step.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 90°");
