@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { useSceneStore } from "../scene/store";
 import { useHistory } from "../scene/history";
 import type { Scene } from "../scene/types";
@@ -17,6 +18,22 @@ export function easeCamera(from: CameraFrame, to: CameraFrame, progress: number,
   const offsetX = from.offsetX + (to.offsetX - from.offsetX) * t, offsetY = from.offsetY + (to.offsetY - from.offsetY) * t;
   return { scale, offsetX, offsetY, worldToScreen: (x, y) => ({ x: offsetX + x * scale, y: offsetY + y * scale }), screenToWorld: (x, y) => ({ x: (x - offsetX) / scale, y: (y - offsetY) / scale }) };
 }
+
+/**
+ * How far the student has moved and zoomed the board on top of the fit: a point the fit draws at p is drawn at
+ * p * zoom + (x, y). A new scene, and Sketch (whose ink is read against the fit), start from the fit again.
+ */
+export const useCameraView = create<{ x: number; y: number; zoom: number }>(() => ({ x: 0, y: 0, zoom: 1 }));
+export const resetCameraView = () => useCameraView.setState({ x: 0, y: 0, zoom: 1 });
+/** Zooms the view by `factor` about the screen point (cx, cy), between a quarter and four times the fit. */
+export function zoomCameraView(factor: number, cx: number, cy: number) {
+  const { x, y, zoom } = useCameraView.getState(), next = Math.min(4, Math.max(0.25, zoom * factor)), f = next / zoom;
+  useCameraView.setState({ zoom: next, x: cx + (x - cx) * f, y: cy + (y - cy) * f });
+}
+const viewed = (frame: CameraFrame, view: { x: number; y: number; zoom: number }) => {
+  const moved = { scale: frame.scale * view.zoom, offsetX: frame.offsetX * view.zoom + view.x, offsetY: frame.offsetY * view.zoom + view.y };
+  return easeCamera(moved, moved, 1);
+};
 
 const union = (a: Box, b: Box): Box => ({ minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) });
 /** The room a scene built where it was drawn keeps from the edge of the view, in world units. */
@@ -98,5 +115,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
   }, [target, gesture, size.width, size.height]);
   // The frame the ease is heading for: layout that need not move with every eased frame is placed against it once.
   const settled = useMemo(() => easeCamera(target, target, 1), [target]);
-  return useMemo(() => ({ ...transform, target: settled }), [transform, settled]);
+  const view = useCameraView();
+  useLayoutEffect(() => { resetCameraView(); }, [sceneEpoch]);
+  return useMemo(() => ({ ...viewed(transform, view), target: viewed(settled, view) }), [transform, settled, view]);
 }

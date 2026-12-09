@@ -2,6 +2,8 @@ import { create } from "zustand";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { PX_PER_METRE, baseOf, bodyNoun, isWall, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
+import { CHECK_ANGLE_DEG, angleGap } from "./aim";
+import { isAcceleration } from "./acceleration";
 
 /** A vector in the physical frame: x to the right, y up (the frame of every force angle). */
 export type Vec = { x: number; y: number };
@@ -32,6 +34,18 @@ export function playedSize(force: StudentForce, body: Body, reference: Analysis,
   return body.mass * g;
 }
 
+
+/**
+ * The direction an arrow of the student's is played with: the real force's, when Check would call the arrow right (within
+ * CHECK_ANGLE_DEG of the real force of its kind on that block, the same agent's first), so an arrow a finger left a few
+ * degrees off plays as the right one Check said it is; else the student's own.
+ */
+export function playedAngle(force: StudentForce, reference: Analysis) {
+  const same = reference.forces.filter((item) => item.bodyId === force.bodyId && item.type === force.type), agent = same.filter((item) => item.exertedBy === force.exertedBy);
+  const near = (agent.length ? agent : same).filter((item) => angleGap(item.angleDeg, force.angleDeg) <= CHECK_ANGLE_DEG);
+  return near.length ? near.reduce((a, b) => angleGap(b.angleDeg, force.angleDeg) < angleGap(a.angleDeg, force.angleDeg) ? b : a).angleDeg : force.angleDeg;
+}
+
 export type PlayedBody = {
   bodyId: string;
   label: string;
@@ -52,8 +66,9 @@ export type PlayPlan = { bodies: PlayedBody[]; seconds: number; verdict: string;
 /** What the student's forces would do to each block, beside what really happens, and one sentence comparing them. */
 export function planPlay(scene: Scene, forces: StudentForce[], reference: Analysis): PlayPlan {
   const bodies = scene.bodies.map((body) => {
-    const net = forces.filter(({ bodyId }) => bodyId === body.id).reduce<Vec>((sum, force) => {
-      const part = polar(playedSize(force, body, reference, scene.g), force.angleDeg);
+    // The student's `a` is what they say the forces do, not one of them: the play shows what the forces do.
+    const net = forces.filter((force) => force.bodyId === body.id && !isAcceleration(force)).reduce<Vec>((sum, force) => {
+      const part = polar(playedSize(force, body, reference, scene.g), playedAngle(force, reference));
       return { x: sum.x + part.x, y: sum.y + part.y };
     }, { x: 0, y: 0 });
     const motion = reference.regime === "moving" ? reference.motion.find(({ bodyId }) => bodyId === body.id) : undefined;

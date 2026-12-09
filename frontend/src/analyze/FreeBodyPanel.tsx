@@ -19,15 +19,16 @@ function CarMark({ x, y, tilt }: { x: number; y: number; tilt: number }) {
 const W = 288, H = 208, C = { x: W / 2, y: H / 2 }, MARGIN = 10;
 const rad = (deg: number) => deg * Math.PI / 180;
 /** A direction in the physical frame (y up) as an SVG step (y down). */
-const step = (deg: number, length: number) => ({ x: Math.cos(rad(deg)) * length, y: -Math.sin(rad(deg)) * length });
-const colour = (force: FreeBodyForce) => `var(--force-${force.type})`;
+export const step = (deg: number, length: number) => ({ x: Math.cos(rad(deg)) * length, y: -Math.sin(rad(deg)) * length });
+/** A force's colour; a force no real body feels (the force of motion) draws muted, as on the canvas. */
+const colour = (force: FreeBodyForce) => `var(--force-${force.type}, var(--muted))`;
 /** How far from the centre a direction can go and stay inside the drawing, with a margin for its label. */
 function room(deg: number) {
   const d = step(deg, 1), reach = (delta: number, low: number, high: number) => delta > 1e-9 ? (high - MARGIN) / delta : delta < -1e-9 ? (low + MARGIN) / delta : Infinity;
   return Math.min(reach(d.x, -C.x, W - C.x), reach(d.y, -C.y, H - C.y));
 }
 
-function ArrowLine({ from, to, color, dashed = false, width = 2.5, opacity = 1 }: { from: { x: number; y: number }; to: { x: number; y: number }; color: string; dashed?: boolean; width?: number; opacity?: number }) {
+export function ArrowLine({ from, to, color, dashed = false, width = 2.5, opacity = 1 }: { from: { x: number; y: number }; to: { x: number; y: number }; color: string; dashed?: boolean; width?: number; opacity?: number }) {
   const angle = Math.atan2(to.y - from.y, to.x - from.x), head = 8, wing = 4;
   const base = { x: to.x - Math.cos(angle) * head, y: to.y - Math.sin(angle) * head };
   const side = { x: -Math.sin(angle) * wing, y: Math.cos(angle) * wing };
@@ -37,14 +38,17 @@ function ArrowLine({ from, to, color, dashed = false, width = 2.5, opacity = 1 }
   </g>;
 }
 
-/** The diagram: the block at the centre, its forces from the centre (length by size), the ∥ and ⊥ axes, and the parts of any force that lies along neither. */
-function Diagram({ view }: { view: FreeBody }) {
+/**
+ * The diagram: the block at the centre, its forces from the centre (length by size), the two axes (∥ and ⊥, or the
+ * student's x and y), the parts of any force that lies along neither, and `a` (along ∥ unless `accelDeg` says otherwise).
+ */
+export function Diagram({ view, axisNames = ["∥", "⊥"], accelDeg, label, height = H }: { view: FreeBody; axisNames?: [string, string]; accelDeg?: number; label?: string; height?: number }) {
   const largest = Math.max(...view.forces.map(({ magnitude }) => magnitude), 1e-6);
   // Length by size, never so long that the arrow's label leaves the drawing.
   const reach = (magnitude: number, deg: number) => Math.min(20 + 48 * magnitude / largest, room(deg) - 14);
-  const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: "∥" }, { deg: view.acrossDeg, name: "⊥" }];
+  const axes = view.hanging ? [{ deg: view.axisDeg, name: "" }] : [{ deg: view.axisDeg, name: axisNames[0] }, { deg: view.acrossDeg, name: axisNames[1] }];
   const tilt = view.slopeDeg ?? 0;
-  return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Free-body diagram of ${view.shape} ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
+  return <svg width={W} height={height} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label ?? `Free-body diagram of ${view.shape} ${view.label}: ${view.forces.map((force) => `${force.symbol} ${force.magnitude.toFixed(1)} N`).join(", ")}`} className="block">
     {axes.map(({ deg, name }) => {
       const out = step(deg, room(deg) - 12), back = step(deg + 180, room(deg + 180)), label = step(deg, room(deg) - 2);
       return <g key={name || "vertical"}>
@@ -70,12 +74,12 @@ function Diagram({ view }: { view: FreeBody }) {
       const length = reach(force.magnitude, force.angleDeg), tip = step(force.angleDeg, length), label = step(force.angleDeg, length + 12);
       return <g key={`force-${index}`}>
         <ArrowLine from={C} to={{ x: C.x + tip.x, y: C.y + tip.y }} color={colour(force)} />
-        <text x={C.x + label.x} y={C.y + label.y + 4} textAnchor="middle" fill={colour(force)} className="font-mono text-[12px]">{force.symbol}</text>
+        <text x={C.x + label.x} y={C.y + label.y + 4} textAnchor="middle" fill={colour(force)} paintOrder="stroke" stroke="var(--panel)" strokeWidth={4} strokeLinejoin="round" className="font-mono text-[12px]">{force.symbol}</text>
       </g>;
     })}
     {Math.abs(view.accel) >= 0.005 && (() => {
-      const side = step(view.axisDeg + 90, view.hanging ? 30 : -30), from = { x: C.x + side.x + step(view.axisDeg, 16).x, y: C.y + side.y + step(view.axisDeg, 16).y }, to = { x: from.x + step(view.axisDeg, 40).x, y: from.y + step(view.axisDeg, 40).y };
-      return <g><ArrowLine from={from} to={to} color="var(--accent)" dashed width={2} /><text x={to.x + step(view.axisDeg, 10).x} y={to.y + step(view.axisDeg, 10).y + 4} textAnchor="middle" className="fill-accent font-mono text-[12px]">a</text></g>;
+      const deg = accelDeg ?? view.axisDeg, side = step(deg + 90, view.hanging ? 30 : -30), from = { x: C.x + side.x + step(deg, 16).x, y: C.y + side.y + step(deg, 16).y }, to = { x: from.x + step(deg, 40).x, y: from.y + step(deg, 40).y };
+      return <g><ArrowLine from={from} to={to} color="var(--accent)" dashed width={2} /><text x={to.x + step(deg, 10).x} y={to.y + step(deg, 10).y + 4} textAnchor="middle" className="fill-accent font-mono text-[12px]">a</text></g>;
     })()}
   </svg>;
 }
@@ -96,7 +100,7 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
   const balanced = view.rows.every(({ balanced }) => balanced) && (view.roll?.balanced ?? true);
   return <section aria-label={`Free-body diagram of ${view.shape} ${view.label}`} className="free-body absolute top-4 left-4 z-30 w-[320px] rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
     <div className="flex items-center justify-between">
-      <h2 className="font-sans text-[14px] font-semibold">{view.shape[0].toUpperCase() + view.shape.slice(1)} {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(1)} kg</span></h2>
+      <h2 className="font-sans text-[14px] font-semibold">{view.shape[0].toUpperCase() + view.shape.slice(1)} {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(view.mass >= 1000 ? 0 : 1)} kg</span></h2>
       <button type="button" aria-label="Close the free-body diagram" onClick={close} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[8px] text-muted hover:bg-ink/5 hover:text-ink"><X size={16} /></button>
     </div>
     <Diagram view={view} />

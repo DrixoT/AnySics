@@ -72,6 +72,14 @@ def _way(scene: Scene, body: Body, direction_deg: float, slope: bool) -> str:
     surface = _support(scene, body)
     if surface is None:
         return "up" if sin(radians(direction_deg)) > 0 else "down"
+    if surface.pivot is not None:
+        # On a seesaw a load that grips the plank rides round with it, across the plank: it goes up or down. One that
+        # slides or rolls goes along the plank.
+        along = cos(radians(direction_deg - float(surface.angleDeg)))
+        if abs(along) < 0.7:
+            return "up" if sin(radians(direction_deg)) > 0 else "down"
+        rises = along * (1 if float(surface.angleDeg) >= 0 else -1) > 0
+        return "up the plank" if rises else "down the plank"
     if not slope:
         return "to the right" if cos(radians(direction_deg)) > 0 else "to the left"
     # Up the slope is the way that climbs, whichever way the surface leans.

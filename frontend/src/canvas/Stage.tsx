@@ -7,7 +7,7 @@ import { useSceneStore } from "../scene/store";
 import { useThemeTokens } from "../theme";
 import { redo, undo } from "../scene/history";
 import { handleCanvasKey } from "./keyboard";
-import { useStageCamera } from "./camera";
+import { useCameraView, useStageCamera, zoomCameraView } from "./camera";
 import { SceneDrawing } from "./SceneDrawing";
 import { BuildLayer } from "./BuildLayer";
 import { BuildFeedback, BuildScrubbers, CanvasElementButtons, SpringAnnouncer } from "./BuildOverlay";
@@ -15,6 +15,7 @@ import { useBuildState } from "./useBuildState";
 import { HistoryControls } from "./HistoryControls";
 import { ExerciseCanvasLayer, ExerciseLayer } from "../exercise/ExerciseLayer";
 import { useExerciseState } from "../exercise/useExerciseState";
+import { ExerciseSteps } from "../exercise/ExerciseSteps";
 import { ACTION_BAND } from "../analyze/timeline";
 import { AnalyzeLayer } from "../analyze/AnalyzeLayer";
 import { AnalyzeControls, AnalyzeFeedback, AnalyzeNetPull } from "../analyze/AnalyzeOverlay";
@@ -26,6 +27,8 @@ import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
 import { SketchLayer } from "../describe/SketchLayer";
 import { useDescribe } from "../describe/describe";
+import { useFingerDraws } from "../describe/sketchPage";
+import { mediumOf } from "../scene/fluids";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
@@ -80,7 +83,71 @@ export function Stage({ children }: { children?: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, build, exercise]);
 
-  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop} >
+  // Moving the board: a drag that starts on empty board pans it, two fingers pan and pinch it, and a trackpad or wheel
+  // scrolls it (pinching or Ctrl zooms). In Sketch the pencil and the mouse draw, so only fingers move the board (one
+  // finger too unless Finger is on), and not while the pencil is down, so a resting palm moves nothing.
+  const pen = useRef<number | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ kind: "pan" | "pinch" | "maybe"; x: number; y: number; distance: number } | null>(null);
+  const local = (event: { clientX: number; clientY: number }) => { const box = hostRef.current!.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+  const pinchOf = () => { const [a, b] = [...pointers.current.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }; };
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (sketching && event.pointerType !== "touch") { if (event.pointerType === "pen") { pen.current = event.pointerId; pointers.current.clear(); gesture.current = null; } return; }
+    if (sketching && pen.current !== null) return;
+    const point = local(event), stage = stageRef.current;
+    pointers.current.set(event.pointerId, point);
+    if (pointers.current.size === 2 && event.pointerType === "touch") {
+      stage?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag());
+      gesture.current = { kind: "pinch", ...pinchOf() };
+    } else if (pointers.current.size === 1 && (sketching ? !useFingerDraws.getState().on
+      : stage && stage.content.contains(event.target as Node) && !build.tool && !stage.getIntersection(point))) {
+      gesture.current = { kind: "maybe", ...point, distance: 0 };
+    }
+  };
+  const onPointerMove = (event: React.PointerEvent) => {
+    if (!pointers.current.has(event.pointerId) || !gesture.current) return;
+    const point = local(event);
+    pointers.current.set(event.pointerId, point);
+    const now = gesture.current, view = useCameraView.getState();
+    if (now.kind === "pinch" && pointers.current.size === 2) {
+      const next = pinchOf();
+      useCameraView.setState({ x: view.x + next.x - now.x, y: view.y + next.y - now.y });
+      if (now.distance > 0) zoomCameraView(next.distance / now.distance, next.x, next.y);
+      gesture.current = { kind: "pinch", ...next };
+    } else if (now.kind !== "pinch") {
+      if (now.kind === "maybe" && Math.hypot(point.x - now.x, point.y - now.y) < 6) return;
+      if (now.kind === "maybe") hostRef.current?.setPointerCapture(event.pointerId);
+      useCameraView.setState({ x: view.x + point.x - now.x, y: view.y + point.y - now.y });
+      gesture.current = { kind: "pan", ...point, distance: 0 };
+    }
+  };
+  const onPointerEnd = (event: React.PointerEvent) => {
+    if (pen.current === event.pointerId) pen.current = null;
+    pointers.current.delete(event.pointerId);
+    if (gesture.current?.kind === "pinch" && pointers.current.size === 1) gesture.current = null;
+    if (!pointers.current.size) gesture.current = null;
+  };
+  useEffect(() => {
+    const node = hostRef.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.target instanceof Node) || !(stageRef.current?.content.contains(event.target) || event.target instanceof HTMLCanvasElement && event.target.getAttribute("aria-label") === "Drawing area")) return;
+      event.preventDefault();
+      const box = node.getBoundingClientRect();
+      if (event.ctrlKey) zoomCameraView(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
+      else { const view = useCameraView.getState(); useCameraView.setState({ x: view.x - event.deltaX, y: view.y - event.deltaY }); }
+    };
+    // Safari's own pinch would zoom the whole page.
+    const stop = (event: Event) => event.preventDefault();
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("gesturestart", stop);
+    return () => { node.removeEventListener("wheel", onWheel); node.removeEventListener("gesturestart", stop); };
+  }, []);
+
+  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop}
+    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} >
+    {/* The fluid the scene is in washes the board under the drawing. */}
+    <div aria-hidden="true" className="fluid-tint" data-medium={mediumOf(scene)} />
     {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default", opacity: sketching ? 0.25 : 1, transition: "opacity var(--dur-ui) var(--ease-out-expo)" }}>
       <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={build.selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <BuildLayer
         build={build} scene={scene} motionScene={mode === "analyze" && analyze.moving ? analyze.analysisScene : scene} mode={mode} tokens={tokens} transform={transform} size={size}
@@ -89,14 +156,15 @@ export function Stage({ children }: { children?: ReactNode }) {
         springReadout={mode === "build" || mode === "exercise" && !exercise.ringBodyId || mode === "analyze" && !(playback.answer?.supported && playback.elapsed > 0)}
         analyzePush={playback.answer?.supported && playback.elapsed > 0 ? false : playback.status === "unsupported" ? "pulse" : "show"}
         analyzeLayer={mode === "analyze" && playback.answer?.supported && playback.elapsed > 0 && <AnalyzeLayer scene={analyze.analysisScene} origin={scene} answer={playback.answer} elapsed={playback.elapsed} time={analyze.t} travel={analyze.travel} scale={transform.scale} reduced={playback.reduced} tokens={tokens} overlay={analyze.analyzeLayout.overlayWorld} />}
-        exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} />}
+        exerciseLayer={mode === "exercise" && <ExerciseCanvasLayer scene={scene} tokens={tokens} transform={transform} agentForceId={exercise.agentForceId} reference={exercise.reference} feedbackFindingId={exercise.feedbackFindingId} feedbackStep={exercise.feedbackStep} findings={exercise.findings} selectedStudentForceId={exercise.selectedStudentForceId} onSelectForce={exercise.selectForce} onAngleChange={(forceId, angleDeg) => useSceneStore.getState().updateStudentForce(forceId, { angleDeg })} onBodyClick={exercise.openRingOnBody} />}
       />} >{children}</SceneDrawing></Group></Layer>
     </KonvaStage>}
     <div key={mode} className="mode-overlays pointer-events-none absolute inset-0">
     {!sketching && <BuildScrubbers build={build} scene={scene} mode={mode} transform={transform} size={size} />}
-    {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} runCheck={exercise.runCheck} />}
+    {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} advice={exercise.advice} aiJudged={exercise.judge === "ai"} runCheck={exercise.runCheck} />}
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
     {mode !== "analyze" && !sketching && <HistoryControls mode={mode} />}
+    {mode === "exercise" && <ExerciseSteps />}
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />
     <BuildFeedback build={build} mode={mode} size={size} />
     <AnalyzeControls analyze={analyze} mode={mode} />

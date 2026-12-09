@@ -30,6 +30,12 @@ def rows():
         return session.exec(select(Event)).all()
 
 
+def accelerations(reference, extra: float = 0) -> list[dict]:
+    """The student's `a` arrow on each body that accelerates: the right way, its size off by `extra` m/s²."""
+    return [{"id": f"a-{motion.bodyId}", "bodyId": motion.bodyId, "type": "acceleration", "exertedBy": "", "angleDeg": motion.directionDeg,
+             "magnitude": (motion.acceleration if motion.acceleration is not None else reference.acceleration) + extra} for motion in reference.motion]
+
+
 def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
@@ -87,7 +93,7 @@ def test_unsupported_scene_returns_reference(client):
 
 def test_check_motion_finding_and_logs(client):
     reference = solve(Scene.model_validate(PRESET))
-    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"})} for i, force in enumerate(reference.forces)]
+    forces = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"})} for i, force in enumerate(reference.forces)] + accelerations(reference)
     forces.append({"id": "motion", "bodyId": "b1", "type": "motion", "exertedBy": "b1", "angleDeg": 30})
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": forces})
     assert response.status_code == 200
@@ -172,7 +178,7 @@ def test_real_hint_client_failure_uses_templates(client, monkeypatch):
     monkeypatch.setattr(llm, "client_for_key", lambda key: Client())
     response = client.post("/api/check", json={"scene": PRESET, "studentForces": []}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 200
-    assert response.json()["findings"][0]["question"] == "Is anything else pushing or pulling on this block?"
+    assert response.json()["findings"][0]["question"] == "What pulls on every object with mass, this block included?"
 
 
 def test_real_key_check_authentication_error_is_401(client, monkeypatch):
@@ -230,3 +236,91 @@ def test_analyze_unreachable_error_is_502(client, monkeypatch):
     response = client.post("/api/analyze", json={"scene": PRESET}, headers={"X-Anthropic-Key": "sk-ant-test"})
     assert response.status_code == 502
     assert response.json() == {"detail": "Anthropic could not be reached. Try again in a moment."}
+
+
+LIFTED = {"version": 2, "g": 9.8, "surfaces": [{"id": "s1", "x": 0, "y": 0, "length": 500, "angleDeg": 0, "muS": 0.5, "muK": 0.4}],
+          "bodies": [{"id": "a", "label": "A", "mass": 1, "surfaceId": "s1", "s": 0.5, "x": 0, "y": 0}],
+          "pulleys": [], "ropes": [], "appliedForces": [{"id": "push", "bodyId": "a", "magnitude": 20, "angleDeg": 90}]}
+
+
+def answering(payloads):
+    """A stand-in client that answers each request with the next payload, as JSON text after a thinking block."""
+    calls = []
+
+    class Messages:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            payload = payloads[min(len(calls), len(payloads)) - 1]
+            if isinstance(payload, Exception):
+                raise payload
+            return type("Response", (), {"stop_reason": "end_turn", "content": [
+                type("Block", (), {"type": "thinking", "thinking": "", "signature": "sig"})(),
+                type("Block", (), {"type": "text", "text": json.dumps(payload)})(),
+            ]})()
+
+    class Client:
+        messages = Messages()
+
+    return Client(), calls
+
+
+def test_check_gives_one_line_of_advice_and_says_the_solver_judged(client):
+    response = client.post("/api/check", json={"scene": PRESET, "studentForces": []})
+    body = response.json()
+    assert body["judge"] == "solver" and body["supported"] is True
+    assert body["advice"].startswith("Start with the force every object with mass feels")
+    assert rows()[0].payload["advice"] == body["advice"]
+
+
+def test_the_forces_step_judges_directions_and_leaves_sizes_to_the_sizes_step(client):
+    reference = solve(Scene.model_validate(PRESET))
+    oversized = [{"id": f"f{i}", **force.model_dump(exclude={"regime", "optional"}), "magnitude": force.magnitude + 7} for i, force in enumerate(reference.forces)] \
+        + accelerations(reference, 2)
+    drawing = client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "forces"}).json()
+    assert drawing["findings"] == []
+    assert drawing["advice"].startswith("Every arrow is right") and "Sizes" in drawing["advice"]
+    assert rows()[-1].payload["step"] == "forces"
+    sizing = client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "sizes"}).json()
+    assert {finding["kind"] for finding in sizing["findings"]} == {"wrong_magnitude"}
+    # Without a step, a check judges sizes as before.
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": oversized}).json()["findings"] == sizing["findings"]
+    # Taking the axes judges the forces as drawing them does: the sizes stay the Sizes step's.
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": oversized, "step": "axes"}).json()["findings"] == []
+    # Where the student says a force acts travels with it.
+    placed = [{**oversized[0], "at": {"x": 0, "y": 28}}]
+    assert client.post("/api/check", json={"scene": PRESET, "studentForces": placed, "step": "forces"}).status_code == 200
+
+
+def test_a_scene_the_solver_cannot_settle_is_checked_by_the_ai_with_a_key(client, monkeypatch):
+    answer = {"supported": True, "reason": None, "drive": 0, "maxStaticFriction": 0, "regime": "moving", "acceleration": 10.2,
+              "tension": None, "hint": "The push beats the weight.", "motion": [{"bodyId": "a", "directionDeg": 90, "acceleration": 10.2}],
+              "forces": [{"bodyId": "a", "type": "gravity", "magnitude": 9.8, "angleDeg": 270, "exertedBy": "earth", "regime": None, "optional": False},
+                         {"bodyId": "a", "type": "applied", "magnitude": 20, "angleDeg": 90, "exertedBy": "hand", "regime": None, "optional": False}]}
+    fake, calls = answering([answer, RuntimeError("no hints today")])
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    monkeypatch.setattr(llm, "client_for_key", lambda key: fake)
+    drawn = [{"id": "w", "bodyId": "a", "type": "gravity", "exertedBy": "earth", "angleDeg": 270, "magnitude": 3},
+             {"id": "n", "bodyId": "a", "type": "normal", "exertedBy": "s1", "angleDeg": 90}]
+
+    body = client.post("/api/check", json={"scene": LIFTED, "studentForces": drawn}, headers={"X-Anthropic-Key": "sk-ant-test"}).json()
+
+    assert body["supported"] is True and body["judge"] == "ai"
+    # The AI's numbers are not checked, so a weight of the wrong size passes; the normal force is extra, the push missing,
+    # and so is the block's acceleration up, which the AI's motion gives.
+    assert sorted((row["kind"], row["forceType"]) for row in body["findings"]) == [("extra", "normal"), ("missing", "acceleration"), ("missing", "applied")]
+    assert body["advice"].startswith(main.AI_CHECKED)
+    assert len(calls) == 2 and calls[0]["system"] == llm.UNSOLVED_SYSTEM
+    assert rows()[-1].payload["judge"] == "ai"
+
+
+def test_without_a_key_or_an_answer_the_solver_reason_stands(client, monkeypatch):
+    fake, calls = answering([RuntimeError("offline")])
+    monkeypatch.setattr(llm, "client_for_key", lambda key: fake)
+    body = client.post("/api/check", json={"scene": LIFTED, "studentForces": []}).json()
+    assert body["supported"] is False and body["judge"] is None and body["advice"] is None
+    assert body["reason"] == "The push lifts the block off the surface, so make it smaller or aim it lower."
+    assert calls == []  # no key, and the stub besides
+    monkeypatch.setenv("ANYSICS_LLM", "real")
+    body = client.post("/api/check", json={"scene": LIFTED, "studentForces": []}, headers={"X-Anthropic-Key": "sk-ant-test"}).json()
+    assert body["supported"] is False and body["reason"].startswith("The push lifts the block off")
+    assert len(calls) == 1

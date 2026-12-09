@@ -6,7 +6,7 @@ import { useSceneStore } from "../scene/store";
 import type { Mode } from "../scene/store";
 import type { Pieces, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
-import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isPendulum, isRound, isSeesaw, joinSurface, snapTarget, slopeUnit, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, touchSnap } from "../scene/geometry";
+import { BODY_SIZE, bodyPose, cliffDepth, forceEdgePoint, isCar, isPendulum, isRound, isSeesaw, joinSurface, snapTarget, slopeUnit, stackTarget, pointOnSurface, pulleyRadius, ropePath, springGeometry, surfaceEnd, tetherGeometry, tiltSeesaw, touchSnap } from "../scene/geometry";
 import { isMoving, piecesSpan } from "../scene/validate";
 import { PiecesElement } from "./elements/Pieces";
 import { SurfaceElement } from "./elements/Surface";
@@ -23,6 +23,10 @@ import { validRopePick } from "./ropeBuilder";
 import { createTether } from "./tether";
 import { easeOutExpo } from "../analyze/animate";
 import type { BuildState } from "./useBuildState";
+import { MEDIUM_NAMES, inFluid, mediumOf } from "../scene/fluids";
+import { densityText, useMediumPicker } from "../app/MediumPicker";
+import { frameOf } from "../exercise/frame";
+import { atCentre } from "../exercise/points";
 
 /** How close (screen px) a dragged surface's start comes to another's end, or its end to another's start, to join it. */
 const JOIN_REACH = 16;
@@ -65,11 +69,17 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
   analyzeLayer?: ReactNode; exerciseLayer?: ReactNode; analyzePush?: false | "show" | "pulse"; springReadout?: boolean;
 }) {
   const { tool, selectionId, enteringId, hoverId, setHoverId, preview, ropePicks, forceStart, setForceStart } = build;
-  const gravityAt = transform.screenToWorld(24, size.height - 37);
+  const gravityAt = transform.screenToWorld(24, size.height - 37), gravityText = `g ${scene.g.toFixed(1)} m/s²`;
+  // In a fluid its name and density follow g on the same line.
+  const fluid = inFluid(scene), medium = mediumOf(scene), fluidText = `${MEDIUM_NAMES[medium]} ρ ${densityText(medium)} kg/m³`;
+  const fluidAt = transform.screenToWorld(24 + gravityText.length * 8 + 24, size.height - 37), openPicker = () => useMediumPicker.setState({ open: true });
   // A blocked tool's line names an existing element (the rope, the push): that element stays lit, never Signal.
   const issue = build.issue === build.blocked ? null : build.issue, lit = build.blocked?.elementId;
   const picking = mode === "build" && (tool === "rope" || tool === "applied" || tool === "spring");
   const cursor = mode !== "build" ? "pointer" : tool === "rope" || tool === "applied" || tool === "spring" ? "pointer" : tool ? "crosshair" : "grab";
+  // In Exercise's Axes step the axes' origin may sit at a body's centre: that body's mass label moves up off its ⊙.
+  const axesStep = useSceneStore((state) => state.exerciseStep) === "axes", studentFrame = useSceneStore((state) => state.studentFrame);
+  const origin = mode === "exercise" && axesStep ? frameOf(scene, studentFrame)?.origin : undefined, centred = origin && atCentre(origin.at) ? origin.bodyId : null;
   const canPush = (body: Scene["bodies"][number]) => canPushIn(scene, body);
   const draggedBody = scene.bodies.find((body) => body.id === build.draggedBodyId);
   const held = draggedBody && (scene.ropes.some((rope) => rope.fromBodyId === draggedBody.id || rope.toBodyId === draggedBody.id) || [...scene.springs, ...scene.tethers].some((item) => item.bodyId === draggedBody.id));
@@ -103,7 +113,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
+      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} labelLift={centred === body.id && !isCar(body) ? 11 : 0} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
     })}
     {mode === "analyze" && analyzePush && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
@@ -134,9 +144,13 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
         if (!useHistory.getState().gesture) return;
         const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y, now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!;
         if (isSeesaw(now)) {
-          // A seesaw's plank stays level: its end only makes it longer or shorter, its fulcrum standing where it stands.
-          const length = Math.max(100, dx), at = now.pivot! * now.length;
-          useSceneStore.getState().update(surface.id, { length, pivot: Math.min(.95, Math.max(.05, at / length)) });
+          // A seesaw turns about its pivot, its fulcrum standing where it stands: its end makes it longer or shorter, and
+          // tilts it to where the pointer is (level within 2°), at most until its low end rests on its ground.
+          const pivot = pointOnSurface(now, now.pivot!), arm = now.pivot! * now.length, reach = Math.hypot(p.x - pivot.x, p.y - pivot.y);
+          const length = Math.max(100, arm + reach), raw = Math.atan2(pivot.y - p.y, Math.max(1, p.x - pivot.x)) * 180 / Math.PI;
+          const sized = { ...now, length, pivot: Math.min(.95, Math.max(.05, arm / length)) }, at = pointOnSurface(sized, sized.pivot!);
+          const placed = { ...sized, x: sized.x + pivot.x - at.x, y: sized.y + pivot.y - at.y };
+          useSceneStore.getState().update(surface.id, { length: placed.length, pivot: placed.pivot, ...tiltSeesaw(placed, Math.abs(raw) <= 2 ? 0 : Math.round(raw)) });
         } else {
           // Near upright it stands up as a wall: dragged up from its foot, or down from its top.
           const raw = Math.atan2(dy, dx) * 180 / Math.PI, angle = Math.abs(Math.abs(raw) - 90) <= 7 ? Math.sign(raw) * 90 : Math.min(75, Math.max(-75, Math.round(raw)));
@@ -152,8 +166,10 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
         if (!useHistory.getState().gesture) return;
         const now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!, p = event.target.position(), unit = slopeUnit(now);
         const pivot = Math.min(.95, Math.max(.05, ((p.x - now.x) * unit.x + (p.y - now.y) * unit.y) / now.length));
-        useSceneStore.getState().update(surface.id, { pivot });
-        event.target.position(pointOnSurface(now, pivot));
+        // A tilted plank keeps its tilt about its new pivot, as far as its ground there allows.
+        const moved = { ...now, pivot }, turned = now.angleDeg !== 0 ? tiltSeesaw(moved, now.angleDeg) : {};
+        useSceneStore.getState().update(surface.id, { pivot, ...turned });
+        event.target.position(pointOnSurface({ ...moved, ...turned }, pivot));
       }} onDragEnd={() => endGesture()} />;
     })}
     {/* A pendulum's hook carries it whole: the stand, the rope and the ball move with it. */}
@@ -199,8 +215,13 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
       return <Line points={[start.x, start.y, preview.x, preview.y]} stroke={tokens["force-applied"]} strokeWidth={3} pointerAtBeginning={false} pointerAtEnding listening={false} />;
     })()}
     {exerciseLayer}
-    <Rect x={gravityAt.x - 12 / transform.scale} y={gravityAt.y - 16 / transform.scale} width={184 / transform.scale} height={44 / transform.scale} fill="transparent" onClick={() => useSceneStore.getState().select("__gravity")} onTap={() => useSceneStore.getState().select("__gravity")} />
-    <Text x={gravityAt.x} y={gravityAt.y} text={`g ${scene.g.toFixed(1)} m/s²`} fontFamily="Geist Mono Variable" fontSize={13 / transform.scale} fill={tokens.muted} listening={false} />
+    <Rect x={gravityAt.x - 12 / transform.scale} y={gravityAt.y - 16 / transform.scale} width={(fluid ? gravityText.length * 8 + 20 : 184) / transform.scale} height={44 / transform.scale} fill="transparent" onClick={() => useSceneStore.getState().select("__gravity")} onTap={() => useSceneStore.getState().select("__gravity")} />
+    <Text x={gravityAt.x} y={gravityAt.y} text={gravityText} fontFamily="Geist Mono Variable" fontSize={13 / transform.scale} fill={tokens.muted} listening={false} />
+    {/* The fluid the scene is in, right of g: in Build it opens the rail's fluid picker. */}
+    {fluid && <>
+      <Rect x={fluidAt.x - 8 / transform.scale} y={fluidAt.y - 16 / transform.scale} width={(fluidText.length * 8 + 16) / transform.scale} height={44 / transform.scale} fill="transparent" listening={mode === "build"} onClick={openPicker} onTap={openPicker} />
+      <Text x={fluidAt.x} y={fluidAt.y} text={fluidText} fontFamily="Geist Mono Variable" fontSize={13 / transform.scale} fill={tokens.muted} listening={false} />
+    </>}
   </>;
 }
 

@@ -31,6 +31,61 @@ def test_extra_force_without_reference_match():
     assert finding.kind == "extra" and finding.expectedMagnitude is None
 
 
+def test_applied_force_without_a_scene_push_is_optional():
+    finding = compare(reference(), [student_force(type="applied", exertedBy="hand", angleDeg=30)])[0]
+    assert finding.kind == "optional" and finding.studentForceId == "sf1"
+    assert templates([finding], reference(), b1_scene())[0] == {
+        "question": "Must a push (F) act here?",
+        "explanation": "No push is given in this scene, so F is your choice: keep it to add a push, or remove it.",
+    }
+
+
+def test_duplicate_applied_force_stays_extra_when_the_scene_has_a_push():
+    reference_with_push = reference().model_copy(update={"forces": [
+        *reference().forces, Force(bodyId="a", type="applied", magnitude=10, angleDeg=30, exertedBy="hand"),
+    ]})
+    findings = compare(reference_with_push, [
+        student_force(type="applied", exertedBy="hand", angleDeg=30),
+        student_force(id="duplicate", type="applied", exertedBy="hand", angleDeg=30),
+    ])
+    duplicate = next(finding for finding in findings if finding.studentForceId == "duplicate")
+    assert duplicate.kind == "extra"
+
+
+def test_undrawn_optional_reference_force_is_optional_not_missing():
+    reference_with_optional = Analysis(supported=True, forces=[
+        Force(bodyId="a", type="friction", magnitude=3, angleDeg=0, exertedBy="s1", optional=True),
+    ])
+    finding = compare(reference_with_optional, [])[0]
+    assert finding.kind == "optional" and finding.studentForceId is None
+    assert templates([finding], reference_with_optional, b1_scene())[0] == {
+        "question": "Could one more force act on this block?",
+        "explanation": "A friction (f) may act here, but Newton's laws leave its size open.",
+    }
+
+
+def test_drawn_optional_reference_force_is_marked_optional():
+    reference_with_optional = Analysis(supported=True, forces=[
+        Force(bodyId="a", type="friction", magnitude=3, angleDeg=0, exertedBy="s1", optional=True),
+    ])
+    finding = compare(reference_with_optional, [student_force(type="friction", angleDeg=0, exertedBy="s1", magnitude=5)])[0]
+    assert finding.kind == "optional" and finding.studentForceId == "sf1"
+    assert templates([finding], reference_with_optional, b1_scene())[0] == {
+        "question": "Must this friction (f) act here?",
+        "explanation": "It may act here, but Newton's laws leave its size open, so it is optional.",
+    }
+
+
+def test_optional_force_direction_and_agent_errors_keep_their_findings():
+    reference_with_optional = Analysis(supported=True, forces=[
+        Force(bodyId="a", type="friction", magnitude=3, angleDeg=0, exertedBy="s1", optional=True),
+    ])
+    misdirected = compare(reference_with_optional, [student_force(type="friction", angleDeg=30, exertedBy="s1")])[0]
+    wrong_agent = compare(reference_with_optional, [student_force(type="friction", angleDeg=0, exertedBy="s2")])[0]
+    assert misdirected.kind == "misdirected"
+    assert wrong_agent.kind == "wrong_agent"
+
+
 def test_misdirected_force():
     finding = compare(reference(), [student_force(angleDeg=250)])[0]
     assert finding.kind == "misdirected"
@@ -77,6 +132,9 @@ def test_perfect_student_diagram_for_running_example_has_no_findings():
         id=f"student-{index}", bodyId=force.bodyId, type=force.type,
         exertedBy=force.exertedBy, angleDeg=force.angleDeg, magnitude=force.magnitude,
     ) for index, force in enumerate(result.forces)]
+    # Each body that accelerates takes its `a` arrow too.
+    student += [StudentForce(id=f"a-{motion.bodyId}", bodyId=motion.bodyId, type="acceleration", exertedBy="", angleDeg=motion.directionDeg,
+                             magnitude=motion.acceleration if motion.acceleration is not None else result.acceleration) for motion in result.motion]
     assert compare(result, student) == []
 
 
@@ -137,9 +195,13 @@ def test_hints_on_a_rolling_ball_speak_of_rolling():
     size = next(finding for finding in wrong if finding.kind == "wrong_magnitude")
     assert templates([size], reference, scene)[0]["explanation"] == "Rolling without slipping takes f = 2/5·m·a, so f is 2.8 N here."
     turned = next(finding for finding in compare(reference, [drawn.model_copy(update={"angleDeg": 210})]) if finding.kind == "misdirected")
-    assert templates([turned], reference, scene)[0]["explanation"] == "The friction points along the surface, against the way its contact point would slide."
+    assert templates([turned], reference, scene)[0] == {"question": "Which way would the ball's contact point skid?",
+                                                        "explanation": "Friction acts against that skid, so f points up the slope."}
+    # Shown the arrow the student drew, the hint says where it pointed instead.
+    assert templates([turned], reference, scene, [drawn.model_copy(update={"angleDeg": 210})])[0]["explanation"] == \
+        "Friction acts against that skid, so f points up the slope, not down the slope."
     missing = next(finding for finding in wrong if finding.kind == "missing")
-    assert templates([missing], reference, scene)[0]["question"] == "Is anything else pushing or pulling on this ball?"
+    assert templates([missing], reference, scene)[0]["question"] == "What pulls on every object with mass, this ball included?"
 
 
 def test_a_tension_hint_says_a_turning_pulley_pulls_each_side_differently():
@@ -167,8 +229,18 @@ def test_a_rope_to_a_post_is_named_as_a_rope_and_its_share_with_friction_is_left
     reference = solve(scene)
     wrong = student_force(id="sf1", type="tension", exertedBy="hand", angleDeg=30, magnitude=None)
     finding = next(finding for finding in compare(reference, [wrong]) if finding.kind == "wrong_agent")
-    assert templates([finding], reference, scene)[0]["explanation"] == "The tension is exerted by the rope."
+    assert templates([finding], reference, scene)[0]["explanation"] == "The tension is exerted by the rope, which pulls along itself."
     # Friction and the rope share the pull: a drawing with the rope alone, at any size, leaves out nothing that is required.
     alone = [student_force(), student_force(id="sf2", type="normal", exertedBy="s1", angleDeg=120, magnitude=None),
              student_force(id="sf3", type="tension", exertedBy="t1", angleDeg=30, magnitude=9.8)]
-    assert compare(reference, alone) == []
+    assert [(finding.kind, finding.forceType) for finding in compare(reference, alone)] == [
+        ("optional", "tension"), ("optional", "friction"),
+    ]
+
+
+def test_angle_tolerance_matches_the_frontend():
+    import re
+    from pathlib import Path
+    from app.solver.compare import ANGLE_TOLERANCE_DEG
+    aim = (Path(__file__).resolve().parents[2] / "frontend/src/exercise/aim.ts").read_text()
+    assert int(re.search(r"CHECK_ANGLE_DEG = (\d+)", aim).group(1)) == ANGLE_TOLERANCE_DEG

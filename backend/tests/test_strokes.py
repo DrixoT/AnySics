@@ -303,3 +303,56 @@ def test_a_line_up_from_a_hanging_block_to_a_ceiling_line_ties_it_to_the_ceiling
     # Without a ceiling, a line up from a block in the air is still a push.
     sketch, _ = scene_of([box(300, 225), arrow((300, 200), (300, 100))], "3 kg pushed up with 40 N")
     assert sketch.tethers == [] and [p.angleDeg for p in sketch.pushes] == [90]
+
+
+# A drawing from a tablet, as its strokes: a truck on its wheels, a ramp, and a house with a grid on its roof.
+def path(*corners, n=8):
+    """A freehand stroke through the corners, `n` points to each leg."""
+    points = []
+    for (ax, ay), (bx, by) in zip(corners, corners[1:]):
+        points += [[ax + (bx - ax) * i / n, ay + (by - ay) * i / n] for i in range(n)]
+    return points + [list(corners[-1])]
+
+
+
+
+TRUCK = [
+    path((172, 520), (177, 457), (235, 456), (250, 412), (327, 405), (330, 462), (392, 456), (400, 510), (327, 510)),
+    path((182, 517), (220, 510)),
+    path((250, 510), (287, 507)),
+    circle(235, 511, 16) + circle(235, 511, 16)[1:2],
+    circle(306, 506, 21) + circle(306, 506, 21)[1:2],
+]
+RAMP = [path((432, 510), (687, 389), (690, 515), (435, 509))]
+BUILDING = [path((750, 387), (760, 505), (972, 500), (972, 375), (752, 385))]
+GRID = [path((747, y), (900, y)) for y in (320, 340, 360, 380)] + [path((x, 315), (x, 385)) for x in (775, 800, 820, 845, 865, 885)]
+CHIMNEYS = [path((910, 375), (911, 330), (930, 327), (932, 375)), path((935, 375), (936, 327), (952, 327), (950, 375))]
+DRAWING = TRUCK + RAMP + BUILDING + GRID + CHIMNEYS
+
+
+def test_a_truck_a_ramp_and_a_house_on_a_tablet_read_as_a_car_a_slope_and_a_block_on_the_ground():
+    sketch, scene = scene_of(DRAWING)
+    assert [(b.label, b.shape, b.on, b.onBlock) for b in sketch.blocks] == [("A", "car", "s1", None), ("B", "block", "s3", None)]
+    assert [(s.angleDeg, s.blocks, s.joinsPrevious) for s in sketch.surfaces] == [(0.0, ["A"], False), (25.0, [], True), (0.0, ["B"], False)]
+    assert sketch.pushes == [] and sketch.pulleys == []  # the roof's grid pushes nothing, and the wheels are no pulleys
+    notes = [note.text for note in sketch.notes]
+    assert not any("falls freely" in text or "pulley" in text or "weight itself" in text for text in notes)
+    assert "No ground is drawn, so it runs along the bottom of the drawing." in notes
+    assert len(scene.surfaces) == 3
+    # Laid where it was drawn, the ground on both sides of the ramp is one height.
+    from app.drawn import Frame, place_as_drawn
+    placed = place_as_drawn(lay_out(sketch), sketch.drawn, Frame(left=0, top=0, scale=1, width=1194, height=834)).scene
+    grounds = [s for s in placed.surfaces if float(s.angleDeg) == 0]
+    assert len(grounds) == 2 and grounds[0].y == grounds[1].y
+    # The wheels alone, the ramp alone, the house alone: two wheels without a body are no car, nor is a lone ramp a block.
+    assert [b.form for b in classify(TRUCK[3:]).blocks] == []
+    assert classify(RAMP).blocks == [] and len(classify(RAMP).lines) == 1
+    assert classify(BUILDING + GRID + CHIMNEYS).arrows == []
+
+
+def test_a_box_on_a_triangle_rests_on_its_slope():
+    a, b = (100.0, 450.0), (100.0 + 400 * cos(radians(30)), 450.0 - 400 * sin(radians(30)))
+    triangle = line(a, b) + line(b, (b[0], a[1]))[1:] + line((b[0], a[1]), a)[1:-1]
+    sketch, scene = scene_of([triangle, box(*on_line(a, b, 0.5), tilt=-30)], "2 kg")
+    assert [(s.angleDeg, s.blocks) for s in sketch.surfaces] == [(30.0, ["A"])]
+    assert solve(scene).regime == "moving"

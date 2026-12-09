@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, StudentForce } from "../analyze/api";
 import { presets } from "../scene/presets";
-import { agrees, planPlay, playedShift, playedSize, PLAY_MAX_SECONDS, PLAY_REACH_METRES } from "./playForces";
+import { agrees, planPlay, playedAngle, playedShift, playedSize, PLAY_MAX_SECONDS, PLAY_REACH_METRES } from "./playForces";
 
 /** Preset 3: block A (2 kg) on a 30° incline with μk 0.30, tied over the pulley to block B (3 kg) hanging. */
 const incline: Analysis = {
@@ -23,11 +23,23 @@ const drawn = (bodyId: string, type: StudentForce["type"], angleDeg: number, mag
 const correct = incline.forces.map((force) => drawn(force.bodyId, force.type, force.angleDeg));
 
 describe("play my forces", () => {
+  it("plays an arrow Check calls right (within 10°) as the real force, and one further off as drawn", () => {
+    const sloppy = correct.map((force) => force.bodyId === "b1" && force.type === "gravity" ? { ...force, angleDeg: 262 } : force);
+    expect(playedAngle(sloppy[0], incline)).toBe(270);
+    expect(planPlay(scene, sloppy, incline).matches).toBe(true);
+    expect(playedAngle({ ...sloppy[0], angleDeg: 255 }, incline)).toBe(255);
+  });
+
   it("plays a correct diagram just like the real motion", () => {
     const plan = planPlay(scene, correct, incline);
     expect(plan.matches).toBe(true);
     expect(plan.verdict).toBe("Your forces move the blocks just as the real ones do.");
     for (const body of plan.bodies) expect(agrees(body.mine, body.real)).toBe(true);
+  });
+
+  it("plays the forces alone: an acceleration arrow (a) drawn, whichever way, changes nothing", () => {
+    const accel = (bodyId: string, angleDeg: number): StudentForce => ({ id: `${bodyId}-a`, bodyId, type: "acceleration", exertedBy: "", angleDeg, magnitude: 9 });
+    expect(planPlay(scene, [...correct, accel("b1", 30), accel("b2", 90)], incline)).toEqual(planPlay(scene, correct, incline));
   });
 
   it("uses the student's size, else the real force's, else the block's weight", () => {

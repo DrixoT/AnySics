@@ -1,5 +1,5 @@
 import type { Body, Pieces, Pulley, Rope, Scene, Shape, Spring, Surface, Tether } from "./types";
-import { CONTACT_TOLERANCE, DOMINO_STEP, FULCRUM, PLANK, STAND_CLEAR, STAND_ROOM, WIDEST_SWING, isCar, isHeavy, isPendulum, isRound, isSeesaw, pieceSize, swingOf } from "./validate";
+import { CONTACT_TOLERANCE, DOMINO_STEP, FULCRUM, PLANK, STAND_CLEAR, STAND_ROOM, WIDEST_SWING, isCar, isHeavy, isPendulum, isRound, isSeesaw, pieceSize, seesawTilt, swingOf } from "./validate";
 export { isCar, isHeavy, isPendulum, isRound, isSeesaw };
 
 const radians = (degrees: number) => degrees * Math.PI / 180;
@@ -331,6 +331,16 @@ export function fulcrumOf(surface: Surface) {
   if (!isSeesaw(surface)) return null;
   const pivot = pointOnSurface(surface, surface.pivot!), groundY = pivot.y + FULCRUM, half = 20;
   return { pivot, apex: { x: pivot.x, y: pivot.y + PLANK }, groundY, half, ground: { from: pivot.x - surface.pivot! * surface.length - 12, to: pivot.x + (1 - surface.pivot!) * surface.length + 12 } };
+}
+
+/**
+ * A seesaw turned to `angleDeg` about its pivot, which stays where it stands (and its fulcrum with it): its plank's new
+ * start and angle, the angle kept within what its ground allows (see `seesawTilt`).
+ */
+export function tiltSeesaw(surface: Surface, angleDeg: number): Pick<Surface, "x" | "y" | "angleDeg"> {
+  const range = seesawTilt(surface), angle = Math.min(range.max, Math.max(range.min, angleDeg)) + 0;
+  const pivot = pointOnSurface(surface, surface.pivot!), arm = surface.pivot! * surface.length;
+  return { x: pivot.x - arm * Math.cos(radians(angle)), y: pivot.y + arm * Math.sin(radians(angle)), angleDeg: angle };
 }
 
 /**

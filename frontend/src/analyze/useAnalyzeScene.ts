@@ -7,6 +7,7 @@ import { useAnalyzePlayback } from "./Playback";
 import { beats, overlaps } from "./beats";
 import { aiForceSegments, bodyBox, endSceneForAnswer, gaugePlacement, groundBoxes, labelsNow, piecesBox, sceneAt, springBox, surfaceBox, tetherBox, type LabelRect } from "./labels";
 import { answerAt, firstTurn, springRun, springSceneAt } from "./oscillation";
+import { fluidRunOf } from "./drag";
 import { RUN_STEPS, physicsRun, physicsSceneAt } from "./physics";
 import { actionBand, graphPlacement, progressAt, roundTime, trackPlacement, travelTime, union } from "./timeline";
 import type { Analysis } from "./api";
@@ -42,8 +43,11 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
     const endScene = answer ? endSceneForAnswer(scene, answer, settled.scale) : scene;
     // A spring swings past its end pose: its widest reach is the first turning point, so that frame is swept too.
     const run = answer && springRun(scene, answer), turnScene = run ? springSceneAt(scene, run, firstTurn(run)) : null;
-    // A spring run redraws its arrows and labels at every t, so it is sampled at its start, first turn and 24 steps.
-    const samples = run ? [0, firstTurn(run), ...Array.from({ length: 24 }, (_, index) => run.duration * (index + 1) / 24)].map((time) => ({ time, frame: springSceneAt(scene, run, time) })) : [];
+    // A spring run redraws its arrows and labels at every t, so it is sampled at its start, first turn and 24 steps; a
+    // run in a fluid too (its drag grows), at its start and 24 steps.
+    const fluid = answer && !run ? fluidRunOf(scene, answer) : null;
+    const samples = run ? [0, firstTurn(run), ...Array.from({ length: 24 }, (_, index) => run.duration * (index + 1) / 24)].map((time) => ({ time, frame: springSceneAt(scene, run, time) }))
+      : fluid && answer ? Array.from({ length: 25 }, (_, index) => travel * index / 24).map((time) => ({ time, frame: sceneAt(scene, answer, progressAt(time), settled.scale) })) : [];
     // A run the physics engine plays goes where it goes (up a ramp, over a gap, back and forth), so it is swept over 24 steps.
     const physics = answer ? physicsRun(scene) : null, physicsFrames = physics ? Array.from({ length: 24 }, (_, index) => physicsSceneAt(scene, physics, physics.duration * (index + 1) / 24)) : [];
     const sweep = (box: (frame: Scene) => LabelRect) => [scene, ...(turnScene ? [turnScene] : []), ...physicsFrames, endScene].map(box).reduce(union);
@@ -61,7 +65,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       // A rope to a post shortens (and sags) as its block comes toward the post.
       ...scene.tethers.flatMap((tether, index) => tetherBox(scene, tether) ? [sweep((frame) => tetherBox(frame, frame.tethers[index]) ?? tetherBox(scene, tether)!)] : []),
       ...(() => {
-        if (run) return samples.flatMap(({ time, frame }) => aiForceSegments(frame, answerAt(scene, answer, time), settled.scale).map((item) => lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y })));
+        if (samples.length) return samples.flatMap(({ time, frame }) => aiForceSegments(frame, answerAt(scene, answer, time), settled.scale).map((item) => lineBox({ x1: item.start.x, y1: item.start.y, x2: item.end.x, y2: item.end.y })));
         // A physics run's arrows stay where the scene was let go.
         const frames = (physics ? [scene] : [scene, endScene]).map((frame) => aiForceSegments(frame, answer, settled.scale));
         return frames[0].map((_, index) => frames.map((segments) => lineBox({ x1: segments[index].start.x, y1: segments[index].start.y, x2: segments[index].end.x, y2: segments[index].end.y })).reduce(union));
@@ -82,7 +86,7 @@ export function useAnalyzeScene({ scene, mode, transform, size }: { scene: Scene
       const overlay = [gaugeKeepOut, ...(answer?.hint ? [placed.hint] : []), ...edges].map(toWorld);
       // Each label as the box it sweeps from t = 0 to the end, since labels ride along with their body.
       const boxes = answer ? (() => {
-        if (run) return samples.flatMap(({ time, frame }) => labelsNow(frame, scene, answer, settled.scale, overlay, time).flatMap((label) => [label as LabelRect, ...[label.marker, label.vector].flatMap((line) => line ? [lineBox(line)] : [])])).map(toScreen);
+        if (samples.length) return samples.flatMap(({ time, frame }) => labelsNow(frame, scene, answer, settled.scale, overlay, time).flatMap((label) => [label as LabelRect, ...[label.marker, label.vector].flatMap((line) => line ? [lineBox(line)] : [])])).map(toScreen);
         const frames = [scene, endScene].map((frame) => labelsNow(frame, scene, answer, settled.scale, overlay));
         // Each label, `a` marker and `v` lane as the box it sweeps from the first frame to the last.
         const across = (pick: (labels: (typeof frames)[number], index: number) => LabelRect | null) => (index: number) => { const boxes = frames.map((labels) => pick(labels, index)); return boxes.every(Boolean) ? [(boxes as LabelRect[]).reduce(union)] : []; };

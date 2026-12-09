@@ -19,6 +19,10 @@ export function RopeGlyph(props: GlyphProps) {
 export function AppliedGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M4 14h18m-6-6 6 6-6 6" /><path d="M4 11v6c0 1 .7 1.7 1.6 1.7.5 0 .9-.2 1.2-.6.4 1 1.9 1.1 2.5.1.8.7 2.1.2 2.1-.9v-5.1c0-1.3-1.1-2.2-2.4-2.2H4Z" /></svg>;
 }
+/** A body's axes as the canvas draws them: x and y from an origin, z out of the page (a dot in a ring) at the origin. */
+export function AxesGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M7 21h16m-4-3.5 4 3.5-4 3.5M7 21V5m-3.5 4L7 5l3.5 4" /><circle cx="7" cy="21" r="2.5" strokeWidth="1.5" /><circle cx="7" cy="21" r=".6" fill="currentColor" /></svg>;
+}
 /** The textbook spring: a wall post, a short lead, the zigzag, a short lead (the canvas draws the same shape). */
 export function SpringGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M4 7v14M4 14h3l2-5 3 10 3-10 3 10 3-10 2 5h3" /></svg>;
@@ -46,6 +50,10 @@ export function PendulumGlyph(props: GlyphProps) {
 /** A seesaw: its plank tipped on a fulcrum that stands on its own ground. */
 export function SeesawGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M3 15 25 9.5" /><path d="M14 13l-4.5 8h9Z" /><path d="M4 21h20" /></svg>;
+}
+/** The fluid a scene is in: a tank's walls and floor with waves across it, a body sinking in it. */
+export function MediumGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M4 5v18c0 .6.4 1 1 1h18c.6 0 1-.4 1-1V5" /><path d="M7 10c2.3-1.6 4.7-1.6 7 0s4.7 1.6 7 0" strokeWidth="1.75" /><rect x="11" y="15" width="6" height="6" rx="1" strokeWidth="1.75" /></svg>;
 }
 /** A row of dominoes standing on end, the first one tipping into the next, each with its middle line. */
 export function DominoesGlyph(props: GlyphProps) {

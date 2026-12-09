@@ -104,6 +104,9 @@ class Reading:
     arrows: list[tuple[Point, Point]] = field(default_factory=list)  # tail, tip
     springs: list[tuple[Point, Point]] = field(default_factory=list)  # the two ends
     ropes: list[tuple[Shape, Shape, Shape]] = field(default_factory=list)  # a line from block to block over a pulley
+    ramps: list[Shape] = field(default_factory=list)  # a triangle drawn on the ground: its slanted side is a surface
+    ground: bool = False  # a level surface was read along the bottom of the drawing, where nothing was drawn
+    pattern: bool = False  # strokes drawn across each other (a grid, hatching) were left out
 
 
 def _length(points: list[Point]) -> float:
@@ -275,10 +278,74 @@ def _round_shapes(round_shapes: list[Shape], open_strokes: list[list[Point]], li
     return rolling, pulleys
 
 
+def _cross(p: Point, q: Point, r: Point, t: Point) -> bool:
+    """Whether segment pq crosses segment rt (touching is not crossing)."""
+    def turn(o: Point, a: Point, b: Point) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    return turn(r, t, p) * turn(r, t, q) < 0 and turn(p, q, r) * turn(p, q, t) < 0
+
+
+def _crosses(a: list[Point], b: list[Point]) -> bool:
+    a, b = simplify(a, 2.0), simplify(b, 2.0)
+    return any(_cross(p, q, r, t) for p, q in zip(a, a[1:]) for r, t in zip(b, b[1:]))
+
+
+def _corners(points: list[Point]) -> list[Point]:
+    """The corners of a closed stroke: where its outline turns by more than 35°."""
+    ring = simplify(points + [points[0]], 0.1 * _shape(points).size)[:-1]
+    corners = []
+    for i, here in enumerate(ring):
+        before, after = ring[i - 1], ring[(i + 1) % len(ring)]
+        a = atan2(here[1] - before[1], here[0] - before[0])
+        b = atan2(after[1] - here[1], after[0] - here[0])
+        if abs((degrees(b - a) + 180) % 360 - 180) > 35:
+            corners.append(here)
+    return corners
+
+
+def _ramp(points: list[Point]) -> Line | None:
+    """The slope a triangle drawn with a level bottom gives (its slanted side), if the closed stroke is one."""
+    corners = _corners(points)
+    if len(corners) != 3:
+        return None
+    sides = [Line(*sorted((a, b))) for a, b in zip(corners, corners[1:] + corners[:1])]
+    bottom = max(sides, key=lambda side: side.start[1] + side.end[1])
+    slanted = [side for side in sides if side is not bottom and 5 <= side.angle <= 75]
+    if bottom.angle > 10 or not slanted:
+        return None
+    slope = max(slanted, key=lambda side: hypot(side.end[0] - side.start[0], side.end[1] - side.start[1]))
+    return slope if hypot(slope.end[0] - slope.start[0], slope.end[1] - slope.start[1]) >= SHORTEST_SURFACE else None
+
+
+def _car(shapes: list[Shape], strokes: list[list[Point]]) -> tuple[Shape, Shape, Shape, list[list[Point]]] | None:
+    """A car: two wheels of about one size side by side, under a body drawn over both (its outline, open or closed,
+    rising well above them). Gives the car's outline as one shape, its wheels, and the strokes that drew its body."""
+    ordered = sorted(shapes, key=lambda shape: shape.centre[0])
+    for i, first in enumerate(ordered):
+        for second in ordered[i + 1:]:
+            big = max(first.size, second.size)
+            gap = second.centre[0] - first.centre[0]
+            if min(first.size, second.size) < big / 1.7 or abs(first.bottom - second.bottom) > NEAR or not 1.2 * big <= gap <= 10 * big:
+                continue
+            left, right, top = first.left - 2 * big, second.right + 2 * big, min(first.top, second.top)
+            body = [points for points in strokes if points is not first.points and points is not second.points and (box := _shape(points)).left >= left and box.right <= right
+                    and top - NEAR <= box.bottom <= max(first.bottom, second.bottom) + NEAR]
+            if not body:
+                continue
+            box = _shape([point for points in body for point in points])
+            if box.left > first.centre[0] or box.right < second.centre[0] or box.top > top - big:
+                continue
+            outline = [point for points in body for point in points] + first.points + second.points
+            car = _shape(outline)
+            car.form = "car"
+            return car, first, second, body
+    return None
+
+
 def classify(strokes: list) -> Reading:
     """The strokes as shapes: blocks and pulleys first (closed strokes), then the open strokes by what they touch."""
     reading = Reading()
-    open_strokes, round_shapes = [], []
+    open_strokes, round_shapes, slopes = [], [], []
     for points in _clean(strokes):
         length, gap = _length(points), hypot(points[-1][0] - points[0][0], points[-1][1] - points[0][1])
         shape = _shape(points)
@@ -286,8 +353,27 @@ def classify(strokes: list) -> Reading:
         if not closed:
             open_strokes.append(points)
             continue
+        if roundness(points) < ROUND and (slope := _ramp(points)):
+            slopes.append(slope)
+            reading.ramps.append(shape)
+            continue
         (round_shapes if roundness(points) >= ROUND else reading.blocks).append(shape)
-    lines = [line for points in open_strokes if (line := _surface_line(points))]
+    # Strokes drawn across two others or more are a pattern (a grid, hatching, a window), not pushes or ropes.
+    crossed = [sum(_crosses(points, other) for other in open_strokes if other is not points) >= 2 for points in open_strokes]
+    reading.pattern = any(crossed)
+    open_strokes = [points for points, pattern in zip(open_strokes, crossed) if not pattern]
+    # A body drawn over two wheels is a car.
+    car = _car(reading.blocks + round_shapes, open_strokes + [shape.points for shape in reading.blocks])
+    if car is not None:
+        shape, *wheels, body = car
+        reading.blocks = [block for block in reading.blocks if block not in wheels and block.points not in body] + [shape]
+        round_shapes = [wheel for wheel in round_shapes if wheel not in wheels]
+        open_strokes = [points for points in open_strokes if points not in body]
+    # A small box drawn on top of a much bigger one (a chimney on a house) is part of it.
+    reading.blocks = [block for block in reading.blocks if not any(
+        other is not block and block.size < 0.3 * other.size and abs(block.bottom - other.top) < NEAR
+        and other.left <= block.centre[0] <= other.right for other in reading.blocks)]
+    lines = [line for points in open_strokes if (line := _surface_line(points))] + slopes
     rolling, reading.pulleys = _round_shapes(round_shapes, open_strokes, lines, _dots(strokes))
     reading.blocks += rolling
 
@@ -334,7 +420,29 @@ def classify(strokes: list) -> Reading:
             else:
                 reading.lines.append(Line(left, right))
         # Anything else (an arrowhead on its own, a rope between two blocks, writing) is left to the caption.
+    _ground(reading)
+    reading.lines += slopes
     return reading
+
+
+def _ground(reading: Reading) -> None:
+    """When things are drawn standing side by side and no line at all (and no pulley to hang from), the ground is the
+    line along their bottoms; a ramp drawn there rises from it."""
+    if reading.pulleys or reading.lines:
+        return
+    standing = reading.blocks + reading.ramps
+    if len(standing) < 2:
+        return
+    y = max(shape.bottom for shape in standing)
+    members = [shape for shape in standing if shape.bottom >= y - 1.5 * NEAR]
+    if len(members) < 2 or not any(shape in reading.blocks for shape in members):
+        return
+    x, cuts = min(shape.left for shape in members) - NEAR, sorted((ramp.left, ramp.right) for ramp in reading.ramps if ramp in members)
+    for left, right in cuts + [(max(shape.right for shape in members) + NEAR, None)]:
+        if left - x >= 20:
+            reading.lines.append(Line((x, y), (left, y)))
+        x = right if right is not None else x
+    reading.ground = True
 
 
 def written(text: str) -> tuple[str, float] | None:
@@ -395,6 +503,10 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     # The caption's pulley mass ("a 2 kg pulley") is the drawn pulley's, and not a block's.
     caption_wheel, words = pulley_mass((caption or "").lower().replace("°", " degrees").replace("º", " degrees"))
     notes = [SketchNote(kind="simplified", about=None, text="Read without the AI, so check every value.")]
+    if reading.ground:
+        notes.append(SketchNote(kind="assumed", about=None, text="No ground is drawn, so it runs along the bottom of the drawing."))
+    if reading.pattern:
+        notes.append(SketchNote(kind="left out", about=None, text="Lines drawn across each other are read as a pattern, so they push nothing."))
     empty = dict(startsFrom="nothing", g=9.8, surfaces=[], blocks=[], pulleys=[], ropes=[], touching=[], pushes=[], springs=[], notes=[], drawn=[])
     if not reading.blocks:
         return DrawnSketch(drawable=False, reason=NO_BLOCK, **empty)
@@ -708,13 +820,23 @@ def read_strokes(strokes: list, caption: str = "", labels: list | None = None) -
     for label in labels:
         if form[label] == "ball" and len(named) == 1:
             form[label] = named[0]
+        elif form[label] == "car":
+            notes.append(SketchNote(kind="assumed", about=label, text=f"The shape {label} on two wheels is read as a car."))
         elif form[label] == "ball" and not named:
             notes.append(SketchNote(kind="assumed", about=label, text=f"The circle {label} on the line is read as a ball."))
     blocks = [SketchBlock(label=label, massKg=mass[label], on=on.get(label), onBlock=on_block.get(label),
                           muS=(mu_s or 0.0) if label in on_block else None, muK=(mu_k or 0.0) if label in on_block else None, shape=form[label])
               for label in labels]
+    # A surface is drawn when something is on it or a pulley sits at its end, and so is a slope or ground that runs on
+    # from one that is (the ramp a car drives up).
+    shown = {s["id"] for s in surfaces if s["order"] or any(p.surface == s["id"] for p in pulleys)}
+    for _ in surfaces:
+        for index, s in enumerate(surfaces):
+            after = surfaces[index + 1] if index + 1 < len(surfaces) else None
+            if s["joins"] and surfaces[index - 1]["id"] in shown or after is not None and after["joins"] and after["id"] in shown:
+                shown.add(s["id"])
     sketch_surfaces = [SketchSurface(id=s["id"], angleDeg=s["angleDeg"], risesTo=s["risesTo"], muS=friction.get(s["id"], mu_s or 0.0), muK=friction.get(s["id"], mu_k or 0.0),
-                                     blocks=s["order"], joinsPrevious=s["joins"]) for s in surfaces if s["order"] or any(p.surface == s["id"] for p in pulleys)]
+                                     blocks=s["order"], joinsPrevious=s["joins"]) for s in surfaces if s["id"] in shown]
     kept = {s.id for s in sketch_surfaces}
     renumber = {old: f"s{i + 1}" for i, old in enumerate(s.id for s in sketch_surfaces)}
     for surface in sketch_surfaces:

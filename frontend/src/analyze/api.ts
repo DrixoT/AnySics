@@ -1,6 +1,7 @@
 import type { Scene } from "../scene/types";
 
-export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied" | "spring";
+/** `buoyancy` and `drag` come from the fluid a scene is in (exertedBy "fluid"). */
+export type ForceType = "gravity" | "normal" | "friction" | "tension" | "applied" | "spring" | "buoyancy" | "drag";
 /** `optional`: one way to share a load the solver cannot split on its own (two frictions, say); a drawing may leave it out. */
 export type Force = { bodyId: string; type: ForceType; magnitude: number; angleDeg: number; exertedBy: string; regime: "static" | "kinetic" | null; optional?: boolean };
 /** `acceleration`: this body's own, in m/s², when bodies move at different rates (a block slipping on another). */
@@ -17,8 +18,19 @@ export type Analysis = {
   motion: Motion[];
   hint: string;
 };
-export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air"; exertedBy: string; angleDeg: number; magnitude?: number };
-export type Finding = { kind: "missing" | "extra" | "misdirected" | "wrong_agent" | "wrong_magnitude"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
+/**
+ * A force the student drew. `at`: where it acts, when they set it, in world units in the body's own frame (from its
+ * centre, x along its base and y down it, turning with it; see exercise/points.ts); absent, at the centre, and the
+ * arrow leaves the edge. `moment`: the student's mark for its moment about the axes' origin (Axes step): out of the
+ * page (counter-clockwise), into it, or none (its line passes through the origin).
+ */
+/**
+ * An arrow the student draws on a body: a force, a misconception that is none ("motion", "air"), or the body's
+ * acceleration ("acceleration", drawn beside it: no agent, its size in m/s²; see exercise/acceleration.ts).
+ */
+export type StudentForce = { id: string; bodyId: string; type: ForceType | "motion" | "air" | "acceleration"; exertedBy: string; angleDeg: number; magnitude?: number; at?: { x: number; y: number }; moment?: "out" | "in" | "none" };
+/** A verdict of a check. `wrong_moment` is the app's own, on a moment marked in the Axes step (see `momentFindings`). */
+export type Finding = { kind: "missing" | "extra" | "optional" | "misdirected" | "wrong_agent" | "wrong_magnitude" | "wrong_moment"; bodyId: string; forceType: StudentForce["type"]; studentForceId: string | null; expectedAngleDeg: number | null; expectedMagnitude: number | null; question: string; explanation: string };
 export type Event = { ts: number; sessionId: string; kind: string; payload: Record<string, unknown> };
 
 export class ApiError extends Error {
@@ -67,8 +79,16 @@ export function checkKey(key: string) {
 export function analyze(scene: Scene) {
   return request<{ answer: Analysis }>("/api/analyze", { method: "POST", body: JSON.stringify({ scene }) });
 }
-export function check(scene: Scene, studentForces: StudentForce[]) {
-  return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+/**
+ * Who gave the correct forces a check judged against: the solver, or (for a scene the solver cannot settle, with a key)
+ * the AI, whose sizes are not judged and which Play cannot play.
+ */
+export type Judge = "solver" | "ai";
+/** `advice`: one line on what to look at next across the whole diagram, written by the AI when there is a key. */
+export type CheckResponse = { findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null; advice?: string | null; judge?: Judge | null };
+/** `step`: the exercise step checked from; "forces" judges which forces act and which way, never their sizes. */
+export function check(scene: Scene, studentForces: StudentForce[], step: "forces" | "sizes" | "axes" = "sizes") {
+  return request<CheckResponse>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces, step }) });
 }
 /** What the AI took for granted (assumed), could not draw (left out) or drew more simply (simplified), and on what. */
 export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: string; elementId: string | null };
