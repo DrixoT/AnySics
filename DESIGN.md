@@ -336,7 +336,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   along and straight out of the surface the body rests on (and the body's
   own sides when it turns), along a rope to a post or hook, the push the
   scene draws and the line of a starting speed, each both ways. A drag
-  within 6° of one lands on it exactly; an arrow key press that would pass
+  within 10° of one (Check's own tolerance) lands on it exactly; an arrow key press that would pass
   one stops on it. While a drag snaps, and for a moment after a key lands
   on a line, a 1.5px dashed Cobalt guide at 60% opacity runs through the
   body along that line, past the arrowhead. Each drag or key press is one
@@ -378,7 +378,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   surface most bodies rest on, pointing right, else level (as many on
   level ground, hanging bodies, a seesaw); the origin at the centre of the
   first body resting along x. Dragging a tip (a 28px target) turns them,
-  snapping within 6° to the scene's lines as an arrow does; dragging the
+  snapping within 10° to the scene's lines as an arrow does; dragging the
   origin moves it onto any body, snapping within 8px to its application
   points (marked meanwhile as for an arrow's tail); a tap on the origin
   opens its body's force ring. They draw Cobalt while held, hovered or

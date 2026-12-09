@@ -32,6 +32,21 @@ export function playedSize(force: StudentForce, body: Body, reference: Analysis,
   return body.mass * g;
 }
 
+/** How far, in degrees, an arrow may point from the real force and still count as right: Check's own tolerance. */
+export const ANGLE_TOLERANCE = 10;
+const gap = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+
+/**
+ * The direction an arrow of the student's is played with: the real force's, when Check would call the arrow right (within
+ * ANGLE_TOLERANCE of the real force of its kind on that block, the same agent's first), so an arrow a finger left a few
+ * degrees off plays as the right one Check said it is; else the student's own.
+ */
+export function playedAngle(force: StudentForce, reference: Analysis) {
+  const same = reference.forces.filter((item) => item.bodyId === force.bodyId && item.type === force.type), agent = same.filter((item) => item.exertedBy === force.exertedBy);
+  const near = (agent.length ? agent : same).filter((item) => gap(item.angleDeg, force.angleDeg) <= ANGLE_TOLERANCE);
+  return near.length ? near.reduce((a, b) => gap(b.angleDeg, force.angleDeg) < gap(a.angleDeg, force.angleDeg) ? b : a).angleDeg : force.angleDeg;
+}
+
 export type PlayedBody = {
   bodyId: string;
   label: string;
@@ -53,7 +68,7 @@ export type PlayPlan = { bodies: PlayedBody[]; seconds: number; verdict: string;
 export function planPlay(scene: Scene, forces: StudentForce[], reference: Analysis): PlayPlan {
   const bodies = scene.bodies.map((body) => {
     const net = forces.filter(({ bodyId }) => bodyId === body.id).reduce<Vec>((sum, force) => {
-      const part = polar(playedSize(force, body, reference, scene.g), force.angleDeg);
+      const part = polar(playedSize(force, body, reference, scene.g), playedAngle(force, reference));
       return { x: sum.x + part.x, y: sum.y + part.y };
     }, { x: 0, y: 0 });
     const motion = reference.regime === "moving" ? reference.motion.find(({ bodyId }) => bodyId === body.id) : undefined;

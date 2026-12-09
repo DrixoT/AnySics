@@ -3,7 +3,7 @@ import type { Analysis, StudentForce } from "../analyze/api";
 import { forceSymbol } from "../canvas/forces";
 import { bodyNoun, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
-import { agrees, planPlay, playedSize, STILL } from "./playForces";
+import { agrees, planPlay, playedAngle, playedSize, STILL } from "./playForces";
 
 /** A direction the working's axes can lie along: level, or along the surface the body rests on. */
 export type AxisChoice = { deg: number; kind: "level" | "slope" };
@@ -60,7 +60,7 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const surface = supportSurface(scene, body), slopeDeg = slopeOf(scene, body);
   const played = forces.filter((force) => force.bodyId === bodyId).map<WorkingForce>((force) => {
     // Whole degrees, as the arrow is labelled: the terms name the same angle the numbers are worked from.
-    const magnitude = playedSize(force, body, reference, scene.g), angle = norm(Math.round(force.angleDeg)), difference = rad(angle - axisDeg);
+    const magnitude = playedSize(force, body, reference, scene.g), angle = norm(Math.round(playedAngle(force, reference))), difference = rad(angle - axisDeg);
     return { id: force.id, type: force.type, symbol: forceSymbol(force.type) ?? (force.type === "motion" ? "Fmot" : "Fair"), magnitude, angleDeg: angle, x: magnitude * Math.cos(difference), y: magnitude * Math.sin(difference) };
   });
   const sum = (axis: "x" | "y") => terms(played, (force) => {

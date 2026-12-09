@@ -1,8 +1,11 @@
 import { bodyPose, supportSurface, tetherGeometry } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
-/** How near, in degrees, a dragged arrowhead must come to a direction to snap onto it. */
-export const SNAP_DEG = 6;
+/**
+ * How near, in degrees, a dragged arrowhead must come to a direction to snap onto it: Check's own tolerance, so an arrow
+ * a finger leaves close enough to count as right lands exactly on its line.
+ */
+export const SNAP_DEG = 10;
 
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
 /** The angle between two directions, 0 to 180. */

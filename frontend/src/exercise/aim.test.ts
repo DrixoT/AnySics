@@ -39,13 +39,14 @@ describe("aim targets", () => {
 
 describe("snapping an aimed arrow", () => {
   const slope = [0, 30, 90, 120, 180, 210, 270, 300];
-  it("snaps within 6° to the nearest direction and leaves the rest free", () => {
+  it("snaps within 10° to the nearest direction and leaves the rest free", () => {
     expect(snapAim(87, slope)).toBe(90);
     expect(snapAim(-3, slope)).toBe(0);
     expect(snapAim(357.5, slope)).toBe(0);
     expect(snapAim(26, slope)).toBe(30);
     expect(snapAim(16, slope)).toBe(16);
-    expect(snapAim(-100, slope)).toBe(260);
+    expect(snapAim(-100, slope)).toBe(270);
+    expect(snapAim(-105, slope)).toBe(255);
     // Between two directions it takes the nearer one.
     expect(snapAim(4, [0, 5])).toBe(5);
   });
