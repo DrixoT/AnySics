@@ -21,7 +21,7 @@ export function easeCamera(from: CameraFrame, to: CameraFrame, progress: number,
 
 /**
  * How far the student has moved and zoomed the board on top of the fit: a point the fit draws at p is drawn at
- * p * zoom + (x, y). A new scene, and Sketch (whose ink is read against the fit), start from the fit again.
+ * p * zoom + (x, y). A new scene starts from the fit again.
  */
 export const useCameraView = create<{ x: number; y: number; zoom: number }>(() => ({ x: 0, y: 0, zoom: 1 }));
 export const resetCameraView = () => useCameraView.setState({ x: 0, y: 0, zoom: 1 });
@@ -57,8 +57,11 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch), keptEpoch = useSceneStore((state) => state.keptEpoch), frameRef = useRef<{ epoch: number; box: Box } | null>(null);
   const gesture = useHistory((state) => state.gesture);
   const displayed = useRef<CameraFrame | null>(null);
+  // Once the student has moved or zoomed the board it stays where they put it: refitting under their view would slide
+  // the board further than their hand moved it. A new scene fits again (the view resets with its epoch).
+  const view = useCameraView(), owned = view.x !== 0 || view.y !== 0 || view.zoom !== 1;
   const frame = useMemo(() => {
-    if (gesture && frameRef.current) return frameRef.current.box;
+    if ((gesture || owned && frameRef.current?.epoch === sceneEpoch) && frameRef.current) return frameRef.current.box;
     const empty = !scene.surfaces.length && !scene.bodies.length && !scene.pulleys.length;
     const bounds = sceneBounds(scene);
     const padded = empty ? { minX: 0, minY: 0, maxX: WORLD_W, maxY: WORLD_H } : { minX: bounds.minX - 120, minY: bounds.minY - 140, maxX: bounds.maxX + 120, maxY: bounds.maxY + 140 };
@@ -71,7 +74,7 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
     const box = frameBox(frameRef.current, padded, sceneEpoch, kept);
     frameRef.current = { epoch: sceneEpoch, box };
     return box;
-  }, [scene, sceneEpoch, keptEpoch, gesture]);
+  }, [scene, sceneEpoch, keptEpoch, gesture, owned]);
   // Blocks in the air only (hanging, falling or on a hook spring; not the epoch's frame), so Build keeps its own framing after a visit to Analyze.
   // A pendulum swings on its rope and a body over the ground lands on it, so neither needs room below.
   const falls = (body: Scene["bodies"][number]) => inAir(body) && !scene.tethers.some((tether) => tether.bodyId === body.id && isPendulum(tether)) && groundBelow(scene, body) === null;
@@ -115,7 +118,6 @@ export function useStageCamera(scene: Scene, size: { width: number; height: numb
   }, [target, gesture, size.width, size.height]);
   // The frame the ease is heading for: layout that need not move with every eased frame is placed against it once.
   const settled = useMemo(() => easeCamera(target, target, 1), [target]);
-  const view = useCameraView();
   useLayoutEffect(() => { resetCameraView(); }, [sceneEpoch]);
   return useMemo(() => ({ ...viewed(transform, view), target: viewed(settled, view) }), [transform, settled, view]);
 }

@@ -59,7 +59,7 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   // dialog opens, and the same Analyze runs on its own once a key is accepted.
   await page.route("**/api/analyze", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Add your Anthropic key to continue." }) }), { times: 1 });
   await page.getByRole("button", { name: "Analyze" }).click();
-  await expect(page.getByRole("dialog")).toContainText("needs an Anthropic API key");
+  await expect(page.getByRole("dialog")).toContainText("they need an Anthropic API key");
   await page.getByRole("textbox", { name: "Anthropic API key" }).fill("sk-ant-test");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
