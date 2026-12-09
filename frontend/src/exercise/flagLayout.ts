@@ -122,6 +122,20 @@ export function magnitudeChipPlacement(tip: Point, angleDeg: number, scale: numb
 }
 
 /**
+ * Where the Axes step's moment chip sits (top-left, screen px): beside the middle of the arrow's shaft, on its clockwise
+ * side (the moment's mark takes the other), not past its head, where an arrow lying along an axis would put the chip on
+ * that axis's tip and name. Kept inside the canvas.
+ */
+export function momentChipPlacement(start: Point, tip: Point, angleDeg: number, size: { width: number; height: number }, width: number) {
+  const height = 44, gap = 14, radians = angleDeg * Math.PI / 180, nx = Math.sin(radians), ny = Math.cos(radians);
+  const reach = gap + Math.abs(nx) * width / 2 + Math.abs(ny) * height / 2, mid = { x: (start.x + tip.x) / 2, y: (start.y + tip.y) / 2 };
+  return {
+    left: Math.max(8, Math.min(size.width - width - 8, mid.x + nx * reach - width / 2)),
+    top: Math.max(8, Math.min(size.height - height - 8, mid.y + ny * reach - height / 2)),
+  };
+}
+
+/**
  * The dashed reference arrows on `bodyId` at the overlay step, as drawn (world units). A tension label moves
  * 14 units off its arrow, to the upper (or right) side, because the rope runs along a tension arrow.
  */

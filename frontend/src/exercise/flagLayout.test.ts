@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows, referenceMatches, momentChipPlacement } from "./flagLayout";
 import { presets } from "../scene/presets";
 import type { Analysis, StudentForce } from "../analyze/api";
 import type { FlagArrow, FlagBody } from "./flagLayout";
@@ -233,4 +233,19 @@ it("lets a reference arrow stand alone over the ✓ arrow it repeats (same type,
   expect([...referenceMatches(correct, reference, "b1")]).toEqual(["close"]);
   const wrap = { forces: [{ bodyId: "b1", type: "normal", magnitude: 1, angleDeg: 3, exertedBy: "s", regime: null }] } as unknown as Analysis;
   expect([...referenceMatches(correct, wrap, "b1")]).toEqual(["wrap"]);
+});
+
+describe("moment chip placement", () => {
+  it("sits beside the middle of the shaft on its clockwise side, clear of the head", () => {
+    const size = { width: 1200, height: 800 };
+    // An arrow pointing right from (400, 400) to (480, 400): the chip goes below its middle, not past its head.
+    const right = momentChipPlacement({ x: 400, y: 400 }, { x: 480, y: 400 }, 0, size, 130);
+    expect(right.left + 65).toBeCloseTo(440);
+    expect(right.top).toBeGreaterThan(400);
+    expect(right.left + 130).toBeLessThan(480 + 70);
+    // An arrow pointing up: the chip goes to its right.
+    const up = momentChipPlacement({ x: 400, y: 400 }, { x: 400, y: 320 }, 90, size, 130);
+    expect(up.left).toBeGreaterThan(400);
+    expect(up.top + 22).toBeCloseTo(360);
+  });
 });

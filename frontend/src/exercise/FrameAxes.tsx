@@ -17,10 +17,10 @@ import { POINT_SNAP_PX, applicationPoints, exitPoint, snapPoint, toLocal, type P
 export const useFrameFocus = create<{ focused: boolean }>(() => ({ focused: false }));
 
 /**
- * How far the axes reach past the edge of the origin's body (beyond a force arrow's tip, 80px out, so the axis shows
- * past an arrow lying along it), where their names sit past the tips and how big the marks are, in screen px.
+ * How far the axes reach past the edge of the origin's body (well beyond a force arrow's tip, 80px out, so the axis
+ * shows past an arrow lying along it, and its tip and name stay clear of the arrow's head and symbol), where their names sit past the tips and how big the marks are, in screen px.
  */
-const AXIS_PX = 112, NAME_PX = 10, HEAD_PX = 8, ORIGIN_PX = 4.5;
+const AXIS_PX = 140, NAME_PX = 10, HEAD_PX = 8, ORIGIN_PX = 4.5;
 /** A direction (degrees counter-clockwise from +x, y up) as a step on the canvas, where y points down. */
 const unit = (deg: number) => { const r = deg * Math.PI / 180; return { x: Math.cos(r), y: -Math.sin(r) }; };
 const HALF = BODY_SIZE / 2;
@@ -39,7 +39,7 @@ function bodyAt(scene: Scene, world: Point): Body | null {
 }
 
 /**
- * The scene's one set of axes, drawn in the Axes step at their origin: x and y reaching 112px past the edge of the
+ * The scene's one set of axes, drawn in the Axes step at their origin: x and y reaching 140px past the edge of the
  * origin's body, 1.5px Muted Ink with open heads and mono `x` and `y` past their tips, a light dash where they cross the
  * body so its mass stays readable, and a ⊙ with a mono `z` at the origin (z points out of the page; the body's mass
  * label moves up off it). Cobalt while in hand. `editable`: dragging either tip

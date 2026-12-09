@@ -368,7 +368,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   already names what exerts it opens on its step's chip, not on the agent
   buttons. Changing step sets the last check aside.
 - **Exercise axes:** in the Axes step the scene's one set of axes is drawn
-  at its origin: x and y reaching 112px past the edge of the origin's body
+  at its origin: x and y reaching 140px past the edge of the origin's body
   (so an axis shows past an arrow lying along it), 1.5px Muted Ink with
   open 8px heads and mono `x` and `y` 10px past their tips, a light 1px
   dash (3 3, 55%) where they cross the body, and a 4.5px Panel ⊙ at the
@@ -393,7 +393,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   about the origin: a 44px Panel chip of three 40px glyph buttons, ⊙ out
   of the page (it turns the body counter-clockwise), ⊗ into the page
   (clockwise) and 0, no moment (its line passes through the origin), the
-  chosen one Cobalt; choosing it again takes the mark off. M steps the
+  chosen one Cobalt; choosing it again takes the mark off. The chip sits
+  beside the middle of the arrow's shaft on its clockwise side, never past
+  its head, so an arrow along an axis leaves that axis's tip free to drag.
+  M steps the
   selected arrow's mark (Shift+M back). A marked arrow carries its mark in
   its colour 13 units off the middle of its shaft, on its
   counter-clockwise side, over a Panel knockout: a 6px ⊙ or ⊗, or a mono

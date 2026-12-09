@@ -29,7 +29,7 @@ import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
 import { arrowOpacity, blockingFindings, checkCounts, correctForces, feedbackFlags, overlaid } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
-import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, momentChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 import { newId } from "../scene/id";
@@ -366,7 +366,7 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
         {/* The chip of the step: the force's size in Sizes, its moment about the origin in Axes. */}
         {exerciseStep === "sizes" && selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
-        {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size, MOMENT_CHIP_WIDTH)} />}
+        {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={momentChipPlacement(screenStart, tip, force.angleDeg, size, MOMENT_CHIP_WIDTH)} />}
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
