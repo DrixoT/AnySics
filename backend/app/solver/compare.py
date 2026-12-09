@@ -1,5 +1,9 @@
 from app.schemas import Analysis, Finding, Force, StudentForce
 
+# How far, in degrees, a student's arrow may point from the real force and still count as right. The frontend's
+# CHECK_ANGLE_DEG (exercise/aim.ts) is its twin: the aim snap and "Play my forces" use the same tolerance.
+ANGLE_TOLERANCE_DEG = 10
+
 
 def _angle_difference(first: float, second: float) -> float:
     return abs((float(first) - float(second) + 180) % 360 - 180)
@@ -35,7 +39,7 @@ def compare(reference: Analysis, student_forces: list[StudentForce], sizes: bool
         ref = next((item for item in candidates if item.exertedBy == student.exertedBy), None) \
             or min(candidates, key=lambda item: _angle_difference(student.angleDeg, item.angleDeg))
         unmatched.remove(ref)
-        if _angle_difference(student.angleDeg, ref.angleDeg) > 10:
+        if _angle_difference(student.angleDeg, ref.angleDeg) > ANGLE_TOLERANCE_DEG:
             kind = "misdirected"
         elif student.exertedBy != ref.exertedBy:
             kind = "wrong_agent"

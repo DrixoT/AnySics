@@ -1,11 +1,14 @@
 import { bodyPose, supportSurface, tetherGeometry } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 
+/** How far, in degrees, an arrow may point from the real force and still count as right: ANGLE_TOLERANCE_DEG in the backend's compare.py. */
+export const CHECK_ANGLE_DEG = 10;
+
 /**
  * How near, in degrees, a dragged arrowhead must come to a direction to snap onto it: Check's own tolerance, so an arrow
  * a finger leaves close enough to count as right lands exactly on its line.
  */
-export const SNAP_DEG = 10;
+export const SNAP_DEG = CHECK_ANGLE_DEG;
 
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
 /** The angle between two directions, 0 to 180. */
