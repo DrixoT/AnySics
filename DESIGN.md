@@ -363,8 +363,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   fill with on-accent glyph and name, and each tooltip says what Check
   judges in it. Forces: which forces act, what exerts each and which way
   it points, never sizes; no size chip shows. Sizes: the typed sizes too,
-  from the magnitude chip (mono symbol, value and muted N; a muted "— N"
-  until a size is typed, so it reads as a box that takes a number; a
+  from the magnitude chip (mono symbol, value and muted N; a muted "? N"
+  until a size is typed (a dash would read as minus), so it reads as a box that takes a number; a
   Cobalt border while typing; on a touch screen its field is 16px, so the
   tablet doesn't zoom when it opens). Axes: the forces as in Forces, and the moments
   marked about the scene's origin. In Sizes and Axes a selected arrow that
@@ -396,7 +396,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   about the origin: a 44px Panel chip of three 40px buttons, each a glyph
   over its word in Geist 11px (a finger never sees a tooltip): ⊙ "out" of
   the page (it turns the body counter-clockwise), ⊗ "in" to the page
-  (clockwise) and 0 "none", no moment (its line passes through the
+  (clockwise) and 0 "none" (an upright ellipse as tall as the circles), no moment (its line passes through the
   origin), the chosen one Cobalt; choosing it again takes the mark off. The
   chip sits on the arrow's clockwise side, beside the middle of its shaft,
   or further toward its head, or further out, whichever first keeps 8px off

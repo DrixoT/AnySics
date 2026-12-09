@@ -68,12 +68,6 @@ type Props = {
  * Where a student's arrow is drawn: from where it leaves the body (`start`, world units) 80 screen px out to its tip,
  * and `point`, where the force acts when the student set one (else null: the arrow leaves the edge, as from the centre).
  */
-/** Where an arrow's agent badge sits (screen px): at its tail, or 16px up its shaft when it starts right at its point, off the point's dot. */
-function badgeAt(layout: NonNullable<ReturnType<typeof forceLayout>>, angleDeg: number) {
-  const onDot = layout.point && Math.hypot(layout.point.x - layout.start.x, layout.point.y - layout.start.y) < 1, way = angleDeg * Math.PI / 180;
-  return onDot ? { x: layout.screenStart.x + Math.cos(way) * 16, y: layout.screenStart.y - Math.sin(way) * 16 } : layout.screenStart;
-}
-
 function forceLayout(scene: Scene, force: StudentForce, transform: StageTransform, dragged?: Point) {
   const body = scene.bodies.find(({ id }) => id === force.bodyId);
   if (!body) return null;
@@ -83,6 +77,12 @@ function forceLayout(scene: Scene, force: StudentForce, transform: StageTransfor
   const start = point ? exitPoint(pose, point, force.angleDeg, round) : forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, round);
   const length = 80 / transform.scale, arrow = forceArrowGeometry(start.x, start.y, force.angleDeg, length);
   return { body, pose, point, start, tip: transform.worldToScreen(arrow.tipX, arrow.tipY), screenStart: transform.worldToScreen(start.x, start.y), length };
+}
+
+/** Where an arrow's agent badge sits (screen px): at its tail, or 16px up its shaft when it starts right at its point, off the point's dot. */
+function badgeAt(layout: NonNullable<ReturnType<typeof forceLayout>>, angleDeg: number) {
+  const onDot = layout.point && Math.hypot(layout.point.x - layout.start.x, layout.point.y - layout.start.y) < 1, way = angleDeg * Math.PI / 180;
+  return onDot ? { x: layout.screenStart.x + Math.cos(way) * 16, y: layout.screenStart.y - Math.sin(way) * 16 } : layout.screenStart;
 }
 
 export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, reference, feedbackFindingId, feedbackStep, findings, selectedStudentForceId, onSelectForce, onAngleChange, onBodyClick }: Pick<Props, "scene" | "tokens" | "transform" | "agentForceId" | "reference" | "feedbackFindingId"> & {
@@ -234,6 +234,9 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   );
   const counts = useMemo(() => checkCounts(studentForces, findings), [studentForces, findings]);
   const allCorrect = checkState === "done" && !unsupportedCheck && blockingFindings(findings).length === 0;
+  // In Axes, forces right but moments still unmarked: the advice asks for the moments and another check, so the check
+  // stays the loud button and Play waits quiet until they are marked.
+  const momentsLeft = exerciseStep === "axes" && studentForces.some((force) => !force.moment);
   const visibleCounts = Number(counts.correct > 0) + Number(counts.wrong > 0) + Number(counts.missing > 0) + Number(counts.optional > 0);
   const showResult = checkState === "done" && !unsupportedCheck && visibleCounts > 0;
   const resultRef = useRef<HTMLDivElement>(null);
@@ -385,8 +388,8 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.wrong > 0 ? `, ${counts.wrong} wrong` : ""}{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} dock={dock} />}
-    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} blocked={aiJudged && checkState === "done" ? "Play needs the solver, which doesn't cover this setup yet" : undefined} allCorrect={allCorrect && !aiJudged} runCheck={runCheck} centre={size.width / 2} />
-    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} quiet={allCorrect && !aiJudged} /></div>
+    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} blocked={aiJudged && checkState === "done" ? "Play needs the solver, which doesn't cover this setup yet" : undefined} allCorrect={allCorrect && !aiJudged && !momentsLeft} runCheck={runCheck} centre={size.width / 2} />
+    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} quiet={allCorrect && !aiJudged && !momentsLeft} /></div>
     {showResult && <CheckResult ref={resultRef} counts={counts} allCorrect={allCorrect} left={size.width / 2 + 40} />}
   </>;
 }

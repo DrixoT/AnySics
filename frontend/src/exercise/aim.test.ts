@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { presets } from "../scene/presets";
 import type { Scene } from "../scene/types";
-import { aimTargets, angleGap, snapAim, snappedTarget, stepAim } from "./aim";
+import { CHECK_ANGLE_DEG, SNAP_DEG, aimTargets, angleGap, snapAim, snappedTarget, stepAim } from "./aim";
 import { keyboardAngle } from "./useExerciseState";
 
 const preset = (file: number) => structuredClone(presets[file - 1]);
@@ -72,5 +72,12 @@ describe("snapping an aimed arrow", () => {
     angle = keyboardAngle(angle, "ArrowRight", false, steep)!;
     expect(angle).toBe(37);
     expect(keyboardAngle(angle, "ArrowRight", false, steep)).toBe(32);
+  });
+});
+
+describe("Check's angle tolerance", () => {
+  it("is 10°, as ANGLE_TOLERANCE_DEG in the backend's compare.py, and the aim snaps within it", () => {
+    expect(CHECK_ANGLE_DEG, "change ANGLE_TOLERANCE_DEG in backend/app/solver/compare.py with it").toBe(10);
+    expect(SNAP_DEG).toBe(CHECK_ANGLE_DEG);
   });
 });

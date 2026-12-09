@@ -54,10 +54,10 @@ function MomentMark({ moment, x, y, color, knockout, opacity }: { moment: Moment
   </Group>;
 }
 
-/** A moment as a glyph for the chip's buttons: ⊙ out of the page, ⊗ into it, 0 for none. */
+/** A moment as a glyph for the chip's buttons: ⊙ out of the page, ⊗ into it, 0 for none, drawn as tall as the circles. */
 export function MomentGlyph({ moment, size = 18 }: { moment: Moment; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
-    {moment === "none" ? <text x="9" y="13.5" textAnchor="middle" fontFamily="Geist Mono Variable" fontSize="14" fill="currentColor" stroke="none">0</text> : <>
+    {moment === "none" ? <ellipse cx="9" cy="9" rx="4.25" ry="6.5" /> : <>
       <circle cx="9" cy="9" r="6.5" />
       {moment === "out" ? <circle cx="9" cy="9" r="1.9" fill="currentColor" stroke="none" /> : <path d="M5.6 5.6 12.4 12.4M12.4 5.6 5.6 12.4" />}
     </>}
@@ -92,6 +92,6 @@ export function MagnitudeScrubber({ symbol, value, onChange, style }: { symbol: 
   const commit = () => { if (draft.trim() === "") onChange(undefined); else { const parsed = Number(draft); if (Number.isFinite(parsed) && parsed >= 0) onChange(parsed); } setEditing(false); };
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => { if (editing) return; drag.current = { x: event.clientX, value: value ?? 0 }; event.currentTarget.setPointerCapture(event.pointerId); };
   return <div role="group" aria-label="Magnitude" title="Magnitude" className={`absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border ${editing ? "border-accent" : "border-hairline"} bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none`} style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
-    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : <span className={value === undefined ? "text-muted" : undefined}>{value === undefined ? "—" : value.toFixed(1)}</span>}<span className="text-muted">N</span>
+    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : <span className={value === undefined ? "text-muted" : undefined}>{value === undefined ? "?" : value.toFixed(1)}</span>}<span className="text-muted">N</span>
   </div>;
 }

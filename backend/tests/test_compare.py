@@ -233,3 +233,8 @@ def test_a_rope_to_a_post_is_named_as_a_rope_and_its_share_with_friction_is_left
     assert [(finding.kind, finding.forceType) for finding in compare(reference, alone)] == [
         ("optional", "tension"), ("optional", "friction"),
     ]
+
+
+def test_angle_tolerance_matches_the_frontend():
+    from app.solver.compare import ANGLE_TOLERANCE_DEG
+    assert ANGLE_TOLERANCE_DEG == 10, "change CHECK_ANGLE_DEG in frontend/src/exercise/aim.ts with it"

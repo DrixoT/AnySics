@@ -260,4 +260,11 @@ describe("moment chip placement", () => {
     expect(along).toBeGreaterThanOrEqual(0);
     expect(along).toBeLessThanOrEqual(80);
   });
+  it("with every spot blocked, takes the one that comes least close", () => {
+    // A badge right where the middle spot's centre would be, asking for more room than any spot can give: the spot
+    // furthest out (the middle, 48px further out) keeps furthest from it.
+    const blocked = momentChipPlacement({ x: 400, y: 400 }, { x: 480, y: 400 }, 0, size, 130, [{ from: { x: 440, y: 436 }, to: { x: 440, y: 436 }, clear: 200 }]);
+    expect(blocked.left + 65).toBeCloseTo(440);
+    expect(blocked.top).toBeCloseTo(400 + 14 + 48);
+  });
 });

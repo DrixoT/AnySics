@@ -46,12 +46,13 @@ const CORNERS: readonly [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]
 /** Screen-space layout: reserve each mark's whole size (a flag's 44px target, a check's 22px disc), including around rotated bodies. */
 export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: FlagArrow[], size: { width: number; height: number }, previous: FlagPosition[] = [], obstacles: FlagObstacle[] = [], segments: FlagSegment[] = []): FlagPosition[] {
   const placed: (FlagPosition & { half: number })[] = [];
-  // `tie`: the arrowhead a mark judges; no drawn line may cut between them, or the mark reads as judging that line.
+  // `tie`: the arrowhead a mark judges; no drawn line may cut between them, or the mark reads as judging that line. A
+  // line the head itself lies on (friction along its slope) cuts nothing off: the mark may sit on either side of it.
   const clear = (point: Point, half: number, ownBodyId?: string, tie?: Point) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
     && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
-    && segments.every(({ from, to }) => segmentDistance(point, from, to) >= half + 4 && (!tie || !crosses(point, tie, from, to)))
+    && segments.every(({ from, to }) => segmentDistance(point, from, to) >= half + 4 && (!tie || segmentDistance(tie, from, to) < 2 || !crosses(point, tie, from, to)))
     // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
     && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {
@@ -127,7 +128,8 @@ export type ChipObstacle = { from: Point; to: Point; clear: number };
 /**
  * Where the Axes step's moment chip sits (top-left, screen px): beside the arrow's shaft on its clockwise side (the
  * moment's mark takes the other), at its middle, or further toward its head, or further out, whichever first keeps
- * clear of every obstacle (the other arrows, their badges, the axes); the middle when none does. Kept inside the canvas.
+ * clear of every obstacle (the other arrows, their badges, the axes); when none does, the one that comes least close.
+ * Kept inside the canvas.
  */
 export function momentChipPlacement(start: Point, tip: Point, angleDeg: number, size: { width: number; height: number }, width: number, obstacles: ChipObstacle[] = []) {
   const height = 44, gap = 14, radians = angleDeg * Math.PI / 180, nx = Math.sin(radians), ny = Math.cos(radians);
@@ -139,8 +141,9 @@ export function momentChipPlacement(start: Point, tip: Point, angleDeg: number, 
     };
   };
   const spots = [[.5, 0], [.75, 0], [1, 0], [.5, 24], [.75, 24], [.5, 48]].map(spot);
-  const free = ({ left, top }: { left: number; top: number }) => obstacles.every(({ from, to, clear }) => rectSegmentDistance({ x: left, y: top, width, height }, { x1: from.x, y1: from.y, x2: to.x, y2: to.y }) >= clear);
-  return spots.find(free) ?? spots[0];
+  // How far a spot keeps beyond what each obstacle asks for, at its worst; a free spot's is at least 0.
+  const margin = ({ left, top }: { left: number; top: number }) => Math.min(Infinity, ...obstacles.map(({ from, to, clear }) => rectSegmentDistance({ x: left, y: top, width, height }, { x1: from.x, y1: from.y, x2: to.x, y2: to.y }) - clear));
+  return spots.find((spot) => margin(spot) >= 0) ?? spots.reduce((best, spot) => margin(spot) > margin(best) ? spot : best);
 }
 
 /**
