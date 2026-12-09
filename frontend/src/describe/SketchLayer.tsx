@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowCounterClockwise, ArrowRight, HandPointing, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
 import { Skeleton } from "../components/ui/skeleton";
-import { useCameraView, type StageTransform } from "../canvas/camera";
+import type { StageTransform } from "../canvas/camera";
 import { useSceneStore } from "../scene/store";
 import { MAX_TEXT, sendDrawing, stopDescription, useDescribe } from "./describe";
 import { FONT_FAMILY, LABEL_FONT, paint, thin, toDrawing, useFingerDraws, useSketchPad, type Label, type Point } from "./sketchPage";
@@ -110,8 +110,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       context.font = `${label.size}px ${FONT_FAMILY}`;
       return context.measureText(label.text).width;
     };
-    // The drawing is read at the fit's scale, however far the student has zoomed, so the reader's sizes keep their meaning.
-    void sendDrawing(toDrawing(all, written, measure, transform.scale / useCameraView.getState().zoom), useSketchPad.getState().caption);
+    // The drawing is read at the scale it was drawn on screen, so a stroke means the same at any zoom; the frame maps it back.
+    void sendDrawing(toDrawing(all, written, measure, transform.scale), useSketchPad.getState().caption);
   }, [sending, draft, addLabel, transform.scale]);
 
   // Keys while sketching, wherever the focus is: Ctrl+Z takes back the last stroke or value (not the board's last
