@@ -78,9 +78,11 @@ All colours are CSS variables defined on `:root` (light) and `.dark`
 | Buoyancy | Fb | #2A7AB8 | #72B6EA |
 | Drag | Fd | #A8336A | #E57AAA |
 | Signal (flags, invalid, errors) | | #C8322B | #F07068 |
+| Success (check marks on right arrows) | | #237A33 | #5BC27A |
 
 Misconception glyphs (motion streaks, wind) use Muted Ink: they are not
-real forces and must not borrow a force colour.
+real forces and must not borrow a force colour. Success marks only what a
+check found right, with the glyph on it in the same colour as on Cobalt.
 
 ### Fluid hues (the canvas wash and the medium picker's swatches only)
 
@@ -189,10 +191,12 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and the fluid's name.
 - **Flag:** after a Check, every drawn arrow carries one verdict mark at its
   arrowhead, laid out together in one slot family (flags taking first choice
-  of position). A 22px Cobalt disc with a Panel check sits 24px off the tip
+  of position). A 22px Success disc with a Panel check sits 24px off the tip
   of a correct drawn arrow (non-interactive, no leader). A filled Signal
   pennant with a chevron feed-forward marks a drawn arrow that is wrong
-  (extra, misdirected, wrong agent, wrong size in the Sizes step), stepping
+  (extra, misdirected, an agent named that is not the force's, wrong size in
+  the Sizes step; an arrow with no agent named is judged on its direction
+  alone), stepping
   question, explanation, overlay; a moment marked wrong in the Axes step
   steps question, explanation, with no overlay. A Muted Ink dashed circle with a chevron
   feed-forward marks an optional force (question, explanation). Each wrong
@@ -215,7 +219,20 @@ AI glow. Shadows are tinted from Ink at low alpha.
   When the bubble sits farther from its mark than a beside spot, it drops its caret and a 1px dashed Muted
   leader runs from its edge to the mark. The open mark carries a 2px Ink ring just around its glyph and drops its chevron.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
-  staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
+  staggered 60ms each; on re-check, resolved marks scale and fade out.
+  After a supported check every edit (an aim, an agent, a point, a size, a
+  moment mark, a new or removed arrow, undo and redo) is judged at once
+  against that check's correct forces, by the backend's own rules, and the
+  check stands: an arrow made right trades its flag for a check mark (the
+  flag scales out as the mark scales in), an arrow given to a missing
+  force takes that force off its `+n` badge, and once everything is right
+  the result chip, Play and Check turn as after a check with nothing
+  blocking, each arrow ringed by one 600ms 2px Success pulse. An arrow
+  changed into anything not right carries no mark until the next check
+  (its flag's words would describe the arrow as checked), nor does a force
+  taken out; brought back to as checked, an arrow gets its flag back.
+  Changing step, moving the origin or editing the scene sets the check
+  aside. Marks
   never overlap each other, another body, an arrowhead, a
   surface, a wedge side or a rope, no drawn line ever runs between a mark and
   the arrowhead it judges, and
@@ -223,13 +240,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Result row:** right of the Check button (12px apart), a 44px Panel chip
   (8px radius, hairline border) appears once a supported check completes. It
   shows non-zero counts in Geist Mono tabular figures beside 16px glyphs, in
-  order: a Cobalt check for correct drawn forces, a filled Signal pennant
+  order: a Success check for correct drawn forces, a filled Signal pennant
   for wrong drawn forces, an outlined Signal pennant for missing forces (the
   same total as the `+n` badges), and a Muted Ink dashed circle for optional
   findings, each with a one-word tooltip (`Correct`, `Wrong`, `Missing`,
-  `Optional`). When a supported check finishes with nothing blocking, the
-  chip's border turns Cobalt and its correct glyph becomes the same 16px
-  filled Cobalt disc with a Panel check. It enters with the same 180ms
+  `Optional`). When a supported check finishes with nothing blocking (or an
+  edit after it leaves nothing blocking or unjudged), the chip's border
+  turns Success and its correct glyph becomes the same 16px filled Success
+  disc with a Panel check. The counts follow every edit after the check; an
+  arrow changed since and not right yet is in none of them (the status line
+  names how many changed since the check). It enters with the same 180ms
   expo-out scale-in; when both show, the coach line starts after the chip.
 - **Advice line:** once a supported check completes, the coach line's
   place beside Check (after the result chip) carries the check's advice:
@@ -238,12 +258,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   the most basic force still wrong (the weight, then what the body
   touches, then ropes and springs, then the hand and the fluid) without
   giving a flag's answer away; once nothing blocks, the next step (in
-  Forces, on to Sizes; in Sizes, give each force its size, then Axes or
-  Play my forces; in Axes, mark the moments, fix a flagged one, then Play
-  my forces). The AI writes it with the
-  hints when there is a key, else a written one stands in. The one-time
-  coach lines go first; the advice waits while a flag is open, a force's
-  agent buttons show or a play runs, and leaves with any edit.
+  Forces, name the agent of any arrow that names none, then on to Sizes;
+  in Sizes, give each force its size, then Axes or Play my forces; in
+  Axes, mark the moments, fix a flagged one, then Play my forces). The AI
+  writes it with the hints when there is a key, else a written one stands
+  in. The one-time coach lines go first; the advice waits while a flag is
+  open, a force's agent buttons show or a play runs. After a check, each
+  edit rewrites it in the app: the check's own while the verdicts are as
+  it left them, `Check again to judge what you changed.` while a changed
+  arrow or a force taken out waits, `Tap a red flag to see what is left
+  to fix.` once some flags are fixed and others are left, and the written
+  next step once everything is right.
 - **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
   and its name, bottom-centre with 24px clearance. It opens, in the same
   place, a Panel card (8px radius, at most 640px wide): a three-line text
@@ -303,7 +328,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   text and glyph) with a single 400ms Cobalt ring pulse spreading 8px out
   (colour change only under reduced motion), while Check turns quiet (Panel
   fill, hairline border, Cobalt glyph), both returning to their usual look
-  as soon as a force is edited or a play is shown. After a check the AI
+  as soon as an edit leaves something not right or a play is shown. After a check the AI
   judged (a scene the solver cannot settle) it stays off, aria-disabled,
   its tooltip saying Play needs the solver. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
@@ -361,15 +386,16 @@ AI glow. Shadows are tinted from Ink at low alpha.
   Cobalt glyph and its name in Geist 14px: **Forces** (an arrow), **Sizes**
   (a ruler) and **Axes** (x and y from a ⊙); the chosen one has a Cobalt
   fill with on-accent glyph and name, and each tooltip says what Check
-  judges in it. Forces: which forces act, what exerts each and which way
-  it points, never sizes; no size chip shows. Sizes: the typed sizes too,
-  from the magnitude chip (mono symbol, value and muted N; a muted "? N"
-  until a size is typed (a dash would read as minus), so it reads as a box that takes a number; a
-  Cobalt border while typing; on a touch screen its field is 16px, so the
-  tablet doesn't zoom when it opens). Axes: the forces as in Forces, and the moments
-  marked about the scene's origin. In Sizes and Axes a selected arrow that
-  already names what exerts it opens on its step's chip, not on the agent
-  buttons. Changing step sets the last check aside.
+  judges in it. Forces: which forces act, which way each points and what
+  exerts it once one is named, never sizes; no size chip shows. Sizes: the
+  typed sizes too, from the magnitude chip (mono symbol, value and muted N;
+  a muted "? N" until a size is typed, since a dash would read as minus, so
+  it reads as a box that takes a number; a Cobalt border while typing; on a
+  touch screen its field is 16px, so the tablet doesn't zoom when it
+  opens). Axes: the forces as in Forces, and the moments marked about the
+  scene's origin. In Sizes and Axes a selected arrow opens on its step's
+  chip, never on the agent buttons: agents are named in Forces. Changing
+  step sets the last check aside.
 - **Exercise axes:** in the Axes step the scene's one set of axes is drawn
   at its origin: x and y reaching 140px past the edge of the origin's body
   (so an axis shows past an arrow lying along it), 1.5px Muted Ink with

@@ -25,6 +25,9 @@
   --force-buoyancy: #2A7AB8;
   --force-drag: #A8336A;
   --signal: #C8322B;
+  /* Right: the check mark on a correct arrow, and the result chip once everything is. */
+  --success: #237A33;
+  --on-success: #FBFBF9;
   /* The fluid a scene is in: a wash over the canvas (see .fluid-tint) and a swatch in the rail's picker. */
   --fluid-air: #7FA7C9;
   --fluid-water: #3F8FD0;
@@ -63,6 +66,8 @@
   --force-buoyancy: #72B6EA;
   --force-drag: #E57AAA;
   --signal: #F07068;
+  --success: #5BC27A;
+  --on-success: #161918;
   --radius-key-card: 12px;
 }
 
@@ -84,6 +89,8 @@
   --color-force-buoyancy: var(--force-buoyancy);
   --color-force-drag: var(--force-drag);
   --color-signal: var(--signal);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
   --font-display: "Bricolage Grotesque Variable";
   --font-sans: "Geist Variable";
   --font-mono: "Geist Mono Variable";

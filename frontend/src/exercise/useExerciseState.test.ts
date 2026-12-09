@@ -44,9 +44,29 @@ function mountExercise() {
 
 beforeEach(() => {
   vi.mocked(check).mockReset(); setters.length = 0;
-  useSceneStore.setState({ scene: initialScene, studentForces: [{ id: "force", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" }], studentForcesRevision: 0, findings: [], feedbackStep: 0, selectedStudentForceId: "force", checkState: "idle" });
+  useSceneStore.setState({ scene: initialScene, studentForces: [{ id: "force", bodyId: "A", type: "gravity", angleDeg: 270, exertedBy: "earth" }], studentForcesRevision: 0, findings: [], feedbackStep: 0, selectedStudentForceId: "force", checkState: "idle", liveCheck: null });
 });
 afterEach(() => { cleanups.splice(0).forEach((cleanup) => cleanup()); });
+
+describe("after a check", () => {
+  it("judges an edit at once: a fixed arrow loses its flag, the check and its answer stay, and the advice follows", async () => {
+    const answer: Analysis = { ...reference, forces: [{ bodyId: "A", type: "gravity", magnitude: 9.8, angleDeg: 270, exertedBy: "earth", regime: null }] };
+    const turned: Finding = { ...finding, kind: "misdirected", expectedAngleDeg: 270 };
+    useSceneStore.setState({ studentForces: [{ id: "force", bodyId: "A", type: "gravity", angleDeg: 200, exertedBy: "earth" }], exerciseStep: "forces", liveCheck: null });
+    vi.mocked(check).mockResolvedValue({ ...reply, reference: answer, findings: [turned], advice: "Check the weight first.", judge: "solver" });
+    await mountExercise().runCheck();
+    expect(useSceneStore.getState().findings).toEqual([turned]);
+    useSceneStore.getState().updateStudentForce("force", { angleDeg: 270 });
+    expect([useSceneStore.getState().checkState, useSceneStore.getState().findings, useSceneStore.getState().liveCheck?.unjudged]).toEqual(["done", [], []]);
+    expect(setters[6]).toHaveBeenLastCalledWith("Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons.");
+    expect(setters[2]).toHaveBeenLastCalledWith(answer);
+    expect(setters[7]).toHaveBeenLastCalledWith("solver");
+    // Turned away again, it waits for the next check.
+    useSceneStore.getState().updateStudentForce("force", { angleDeg: 230 });
+    expect(useSceneStore.getState().liveCheck?.unjudged).toEqual(["force"]);
+    expect(setters[6]).toHaveBeenLastCalledWith("Check again to judge what you changed.");
+  });
+});
 
 describe("check request lifecycle", () => {
   it("retains flags during re-check and accepts the current reply", async () => {

@@ -42,6 +42,7 @@ function LetteredBlock({ body, size, text }: { body: Body; size: string; text: s
 export { exerciseFindingKey } from "./feedback";
 const noFlags: ReturnType<typeof feedbackFlags> = [];
 const noCorrect: StudentForce[] = [];
+const noIds: string[] = [];
 
 type Props = {
   scene: Scene;
@@ -114,7 +115,8 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
   const flag = feedbackFlags(findings).find(({ key }) => key === feedbackFindingId);
   const overlayBody = flag && overlaid(flag) && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
   const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
-  const matched = overlayBody && reference ? referenceMatches(correctForces(forces, findings), reference, overlayBody) : null;
+  const unjudged = useSceneStore((state) => state.liveCheck?.unjudged) ?? noIds;
+  const matched = overlayBody && reference ? referenceMatches(correctForces(forces, findings, unjudged), reference, overlayBody) : null;
   // Each body's snap directions: straight up, down and sideways, along and across its surface, along its rope and its push.
   const aim = useMemo(() => Object.fromEntries(scene.bodies.map((body) => [body.id, aimTargets(scene, body)])), [scene]);
   const aimed = forces.find(({ id }) => id === selectedStudentForceId), aiming = useAiming(aimed);
@@ -228,12 +230,15 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const symbol = forceSymbol(force.type), box = symbol ? forceLabelBox(layout.start.x, layout.start.y, force.angleDeg, layout.length, symbol) : null, corner = box && transform.worldToScreen(box.x, box.y);
     return [{ id: force.id, bodyId: force.bodyId, start: layout.screenStart, tip: layout.tip, angleDeg: force.angleDeg, ...(box && corner ? { label: { ...corner, width: box.width * transform.scale, height: box.height * transform.scale } } : {}) }];
   }), [scene, studentForces, transform]);
+  // After a check every edit is judged at once (see live.ts): an arrow made right gets its mark; one changed into
+  // anything else, or a force taken out, waits for the next check, and until then the diagram is not all right.
+  const liveCheck = useSceneStore((state) => state.liveCheck), unjudged = liveCheck?.unjudged ?? noIds, changed = unjudged.length + (liveCheck?.open ?? 0);
   const correct = useMemo(
-    () => checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings) : noCorrect,
-    [checkState, unsupportedCheck, studentForces, findings],
+    () => checkState === "done" && !unsupportedCheck ? correctForces(studentForces, findings, unjudged) : noCorrect,
+    [checkState, unsupportedCheck, studentForces, findings, unjudged],
   );
-  const counts = useMemo(() => checkCounts(studentForces, findings), [studentForces, findings]);
-  const allCorrect = checkState === "done" && !unsupportedCheck && blockingFindings(findings).length === 0;
+  const counts = useMemo(() => checkCounts(studentForces, findings, unjudged), [studentForces, findings, unjudged]);
+  const allCorrect = checkState === "done" && !unsupportedCheck && blockingFindings(findings).length === 0 && changed === 0;
   // In Axes, forces right but moments still unmarked: the advice asks for the moments and another check, so the check
   // stays the loud button and Play waits quiet until they are marked.
   const momentsLeft = exerciseStep === "axes" && studentForces.some((force) => !force.moment);
@@ -378,14 +383,14 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const badge = badgeAt(layout, force.angleDeg);
       return <span key={`exercise-ui-${force.id}`}>
         {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: badge.x - 12, top: badge.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : force.exertedBy === "fluid" ? <Drop size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
-        {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
+        {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-success" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
         {/* The chip of the step: the force's size in Sizes, its moment about the origin in Axes. */}
         {exerciseStep === "sizes" && selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
         {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={momentChipPlacement(screenStart, tip, force.angleDeg, size, MOMENT_CHIP_WIDTH, chipObstacles(force.id))} />}
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
-    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.wrong > 0 ? `, ${counts.wrong} wrong` : ""}{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
+    {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.wrong > 0 ? `, ${counts.wrong} wrong` : ""}{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}{changed > 0 ? `, ${changed} changed since the check` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
     {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} dock={dock} />}
     <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} blocked={aiJudged && checkState === "done" ? "Play needs the solver, which doesn't cover this setup yet" : undefined} allCorrect={allCorrect && !aiJudged && !momentsLeft} runCheck={runCheck} centre={size.width / 2} />

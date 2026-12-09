@@ -24,6 +24,64 @@ async function add(page: Page, name: string, agent: string, points: number, keys
   return force;
 }
 
+/** Adds a force to block A without naming what exerts it, aimed from the keyboard. */
+async function draw(page: Page, name: string, keys: string[]) {
+  const block = page.locator('#stage-host .canvas-element-button[aria-label="Block A"]');
+  await block.focus();
+  await block.press("Enter");
+  await page.getByRole("button", { name, exact: true }).click();
+  const force = page.getByRole("button", { name: new RegExp(`^${name}, `) });
+  await force.focus();
+  for (const key of keys) await page.keyboard.press(key);
+  return force;
+}
+
+test("after a check, a fixed arrow's flag turns into a green check mark at once, and an arrow with no agent named is judged on its direction", async ({ page }) => {
+  await slope(page);
+  const marks = page.locator(".exercise-correct"), result = page.getByRole("status", { name: "Check result" });
+  const weight = await draw(page, "Weight", Array(27).fill("ArrowRight"));
+  const normal = await draw(page, "Normal force", Array(9).fill("ArrowLeft"));
+  await expect(weight).toHaveAccessibleName("Weight, 270°");
+  await expect(normal).toHaveAccessibleName("Normal force, 90°");
+  await page.getByRole("button", { name: "Check" }).click();
+  // No agent named is no wrong agent: the weight is right, the normal force straight up is not, friction is missing.
+  await expect(result).toHaveText("1 of 2 forces correct, 1 wrong, 1 missing");
+  await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Flag: Weight" })).toHaveCount(0);
+  await expect(marks).toHaveCount(1);
+  // Correct marks are green.
+  await expect(marks.first()).toHaveCSS("background-color", "rgb(35, 122, 51)");
+
+  // Turned straight out of the slope, its flag gives way to a check mark with no new check.
+  await normal.focus();
+  for (let press = 0; press < 6; press++) await page.keyboard.press("ArrowLeft");
+  await expect(normal).toHaveAccessibleName("Normal force, 120°");
+  await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(0);
+  await expect(marks).toHaveCount(2);
+  await expect(result).toHaveText("2 of 2 forces correct, 1 missing");
+
+  // Turned off again, it waits for the next check: no mark, no flag, and the advice asks for one.
+  for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowLeft");
+  await expect(marks).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(0);
+  await expect(result).toHaveText("1 of 2 forces correct, 1 missing, 1 changed since the check");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Check again to judge what you changed.")).toBeVisible();
+  await normal.focus();
+  for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowRight");
+  await expect(marks).toHaveCount(2);
+
+  // The missing friction, drawn up the slope, takes the missing flag's place: every force is right, and Play leads.
+  await draw(page, "Friction", Array(3).fill("ArrowRight"));
+  await expect(page.getByRole("button", { name: /forces missing on this block|force missing on this block/ })).toHaveCount(0);
+  await expect(marks).toHaveCount(3);
+  await expect(result).toHaveText("3 of 3 forces correct");
+  await expect(page.locator("[data-check-result]")).toHaveAttribute("data-all-correct", "true");
+  await expect(page.getByRole("button", { name: "Play my forces" })).toHaveAttribute("data-primary", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Every arrow points the right way. Tap any arrow with no object named and pick what exerts it, then go on to Sizes.")).toBeVisible();
+});
+
 test("Forces judges which forces act and which way; their sizes wait for the Sizes step", async ({ page }) => {
   await slope(page);
   const steps = page.getByRole("radiogroup", { name: "Exercise step" });

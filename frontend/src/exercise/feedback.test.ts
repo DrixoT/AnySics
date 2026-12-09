@@ -84,6 +84,9 @@ describe("checkCounts", () => {
 
   it("returns only correct when nothing is wrong, missing, or optional", () => {
     expect(checkCounts([gravity, normal], [])).toEqual({ correct: 2, wrong: 0, missing: 0, optional: 0 });
+    // An arrow changed since the check into something not right is not counted until the next check.
+    expect(checkCounts([gravity, normal], [], [normal.id])).toEqual({ correct: 1, wrong: 0, missing: 0, optional: 0 });
+    expect(correctForces([gravity, normal], [], [normal.id])).toEqual([gravity]);
   });
 
   it("counts optional findings alongside all-correct required forces with zero wrong and missing", () => {

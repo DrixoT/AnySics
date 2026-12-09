@@ -24,7 +24,8 @@ def compare(reference: Analysis, student_forces: list[StudentForce], sizes: bool
     A block can feel two forces of one kind (two ropes, or the floor's and the top block's normal force on a block
     under another), so each student arrow is matched to the solver force of its kind with the same agent, else to the
     one closest in direction. Forces the laws leave open (`optional`) are never missing, only checked when drawn.
-    Without `sizes` (an answer the AI worked out, whose numbers nothing checks) a size is never judged.
+    Without `sizes` (an answer the AI worked out, whose numbers nothing checks) a size is never judged. An arrow whose
+    agent the student has not named yet is judged on its direction alone: only a wrong agent named is flagged.
     """
     unmatched = list(reference.forces)
     findings: list[Finding] = []
@@ -41,7 +42,7 @@ def compare(reference: Analysis, student_forces: list[StudentForce], sizes: bool
         unmatched.remove(ref)
         if _angle_difference(student.angleDeg, ref.angleDeg) > ANGLE_TOLERANCE_DEG:
             kind = "misdirected"
-        elif student.exertedBy != ref.exertedBy:
+        elif student.exertedBy and student.exertedBy != ref.exertedBy:
             kind = "wrong_agent"
         elif ref.optional:
             findings.append(_finding("optional", student, ref, student.bodyId, student.type))

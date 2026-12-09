@@ -11,6 +11,7 @@ import { aimTargets, stepAim } from "./aim";
 import { applicationPoints, atCentre, nextPoint } from "./points";
 import { frameOf, frameTargets, originPoints } from "./frame";
 import { momentAdvice, momentFindings, nextMoment } from "./moments";
+import { liveAdvice, type CheckRecord } from "./live";
 
 /** Left and right arrows turn an arrow 5° (1° with Shift) either way, stopping on any of `targets` they pass. */
 export function keyboardAngle(angleDeg: number, key: string, shiftKey: boolean, targets: number[] = []) {
@@ -34,7 +35,15 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   const checkRequest = useRef(0);
 
   useEffect(() => useSceneStore.subscribe((current, previous) => {
-    // A check goes with any edit, and with a change of step (or of an axes' origin) that sets the check aside.
+    // An edit judged at once against the check that stands (see live.ts): the check, its answer and who gave it stay,
+    // an open flag closes, a play of the forces as they were goes, and the advice follows the verdicts.
+    const live = current.liveCheck;
+    if (live && live.record === previous.liveCheck?.record && current.studentForcesRevision !== previous.studentForcesRevision && current.scene === previous.scene && current.exerciseStep === previous.exerciseStep) {
+      setFeedbackFindingId(null); usePlayForces.getState().clear();
+      setAdvice(liveAdvice(live.record, current.studentForces, { findings: current.findings, unjudged: live.unjudged, open: live.open }));
+      return;
+    }
+    // Without one, a check goes with any edit, and with a change of step (or of an axes' origin) that sets it aside.
     const checkGone = previous.checkState === "done" && current.checkState === "idle";
     if (current.scene !== previous.scene || current.studentForcesRevision !== previous.studentForcesRevision || current.exerciseStep !== previous.exerciseStep || checkGone || (previous.findings.length > 0 && current.findings.length === 0 && current.checkState !== "done")) {
       setReference(null); setFeedbackFindingId(null); setErrorLine(""); setUnsupportedCheck(false); setAdvice(""); setJudge(null);
@@ -49,11 +58,11 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   useEffect(() => {
     if (mode !== "exercise") { setRingBodyId(null); setAgentForceId(null); setFeedbackFindingId(null); useSceneStore.getState().setFeedbackStep(0); }
   }, [mode]);
-  // Drawing the forces, a selected arrow asks who exerts it; in Sizes and Axes one that says so already opens on its
-  // step's chip (its size, its moment) instead.
-  const asksAgent = (forceId: string) => { const store = useSceneStore.getState(); return store.exerciseStep === "forces" || !store.studentForces.find(({ id }) => id === forceId)?.exertedBy; };
+  // Drawing the forces, a selected arrow asks who exerts it; in Sizes and Axes it opens on its step's chip (its size,
+  // its moment) instead, named or not, since an arrow with no agent named is judged on its direction alone.
+  const asksAgent = () => useSceneStore.getState().exerciseStep === "forces";
   const exerciseStep = useSceneStore((state) => state.exerciseStep);
-  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent(selectedStudentForceId) ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
+  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent() ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
@@ -80,7 +89,12 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
       const advice = submittedStep === "axes" && result.supported ? momentAdvice(submittedForces, findings, judge === "solver") ?? result.advice ?? "" : result.advice ?? "";
       setReference(result.reference); setUnsupportedCheck(!result.supported); setAdvice(result.supported ? advice : ""); setJudge(judge);
       if (!result.supported) setErrorLine(result.reason || "This setup is outside what AnySics solves.");
-      current.setFindings(findings);
+      // A check the solver or the AI settled judges every edit after it at once, until it is set aside.
+      const record: CheckRecord | undefined = judge ? {
+        scene: submittedScene, step: submittedStep, reference: result.reference, judge, sizes: judge === "solver" && submittedStep === "sizes",
+        frame: submittedStep === "axes" ? submittedFrame : null, forces: submittedForces, findings, advice,
+      } : undefined;
+      current.setFindings(findings, record);
       logEvent("check", { studentForces: submittedForces.length, findingKinds: [...new Set(findings.map(({ kind }) => kind))], judge: result.judge ?? null, step: submittedStep });
     } catch (error) {
       const current = useSceneStore.getState();
@@ -94,7 +108,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     setRingBodyId(body.id); setAgentForceId(null); useSceneStore.getState().selectStudentForce(null);
     setTimeout(() => document.querySelector<HTMLButtonElement>("[data-force-ring] button")?.focus(), 0);
   };
-  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(asksAgent(forceId) ? forceId : null); };
+  const selectForce = (forceId: string) => { hostRef.current?.focus({ preventScroll: true }); useSceneStore.getState().selectStudentForce(forceId); setAgentForceId(asksAgent() ? forceId : null); };
 
   /** Escape: close the ring and feedback; returns the focus restore to run once the selection is cleared. */
   const escape = () => {

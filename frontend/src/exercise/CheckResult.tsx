@@ -7,8 +7,8 @@ import type { CheckCounts } from "./feedback";
  * screen readers because the Exercise layer's "Check result" status line announces the same four counts. */
 export function CheckResult({ counts, allCorrect = false, left, ref }: { counts: CheckCounts; allCorrect?: boolean; left: number; ref?: Ref<HTMLDivElement> }) {
   const correctIcon = allCorrect
-    ? <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-accent text-on-accent"><Check size={10} weight="bold" /></span>
-    : <Check size={16} weight="bold" className="text-accent" />;
+    ? <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-success text-on-success"><Check size={10} weight="bold" /></span>
+    : <Check size={16} weight="bold" className="text-success" />;
   const items = [
     ...(counts.correct > 0 ? [{ key: "correct", tip: "Correct", count: counts.correct, icon: correctIcon }] : []),
     ...(counts.wrong > 0 ? [{ key: "wrong", tip: "Wrong", count: counts.wrong, icon: <FlagPennant size={16} weight="fill" className="text-signal" /> }] : []),
@@ -16,7 +16,7 @@ export function CheckResult({ counts, allCorrect = false, left, ref }: { counts:
     ...(counts.optional > 0 ? [{ key: "optional", tip: "Optional", count: counts.optional, icon: <CircleDashed size={16} className="text-muted" /> }] : []),
   ];
   if (!items.length) return null;
-  return <div ref={ref} aria-hidden="true" data-check-result data-all-correct={allCorrect ? "true" : undefined} className={`exercise-result absolute bottom-6 z-30 flex h-11 items-center gap-3 rounded-[8px] border bg-panel px-3 shadow-sm ${allCorrect ? "border-accent" : "border-hairline"}`} style={{ left }}>
+  return <div ref={ref} aria-hidden="true" data-check-result data-all-correct={allCorrect ? "true" : undefined} className={`exercise-result absolute bottom-6 z-30 flex h-11 items-center gap-3 rounded-[8px] border bg-panel px-3 shadow-sm ${allCorrect ? "border-success" : "border-hairline"}`} style={{ left }}>
     {items.map(({ key, tip, count, icon }) => <Tooltip key={key}>
       <TooltipTrigger asChild>
         <span data-count={key} className="inline-flex h-full items-center gap-1 font-mono text-[14px] tabular-nums text-ink">{icon}{count}</span>

@@ -36,8 +36,9 @@ export function feedbackMessage(flag: FeedbackFlag, step: number) {
   return flag.findings[flag.findings[0].kind === "missing" ? step - 2 : 0].explanation;
 }
 
-export function correctForces(forces: StudentForce[], findings: Finding[]) {
-  return forces.filter((force) => !findings.some((finding) => finding.studentForceId === force.id || (!finding.studentForceId && finding.kind !== "optional" && finding.bodyId === force.bodyId && finding.forceType === force.type)));
+/** The arrows a check found right: no finding on them or on their kind of force on their body, and none `unjudged` since. */
+export function correctForces(forces: StudentForce[], findings: Finding[], unjudged: string[] = []) {
+  return forces.filter((force) => !unjudged.includes(force.id) && !findings.some((finding) => finding.studentForceId === force.id || (!finding.studentForceId && finding.kind !== "optional" && finding.bodyId === force.bodyId && finding.forceType === force.type)));
 }
 
 export function optionalForces(forces: StudentForce[], findings: Finding[]) {
@@ -47,9 +48,9 @@ export function optionalForces(forces: StudentForce[], findings: Finding[]) {
 export type CheckCounts = { correct: number; wrong: number; missing: number; optional: number };
 
 /** Counts shown beside the Check button: correct drawn forces, wrong drawn forces, missing forces, and optional findings. */
-export function checkCounts(forces: StudentForce[], findings: Finding[]): CheckCounts {
+export function checkCounts(forces: StudentForce[], findings: Finding[], unjudged: string[] = []): CheckCounts {
   return {
-    correct: correctForces(forces, findings).length,
+    correct: correctForces(forces, findings, unjudged).length,
     wrong: findings.filter((finding) => finding.kind !== "optional" && finding.kind !== "missing").length,
     missing: findings.filter((finding) => finding.kind === "missing").length,
     optional: findings.filter((finding) => finding.kind === "optional").length,
