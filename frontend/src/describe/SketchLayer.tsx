@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, ArrowRight, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowRight, HandPointing, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
 import { Skeleton } from "../components/ui/skeleton";
-import type { StageTransform } from "../canvas/camera";
+import { useCameraView, type StageTransform } from "../canvas/camera";
 import { useSceneStore } from "../scene/store";
 import { MAX_TEXT, sendDrawing, stopDescription, useDescribe } from "./describe";
-import { FONT_FAMILY, LABEL_FONT, paint, thin, toDrawing, useSketchPad, type Label, type Point } from "./sketchPage";
+import { FONT_FAMILY, LABEL_FONT, paint, thin, toDrawing, useFingerDraws, useSketchPad, type Label, type Point } from "./sketchPage";
 
 const ghost = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] text-muted transition-colors hover:bg-ink/5 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 const toolButton = "inline-flex h-9 items-center gap-1.5 rounded-[6px] px-2.5 font-sans text-[14px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
@@ -28,7 +28,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
   /** A label being typed: where it starts on the board, in world units. */
   const [draft, setDraft] = useState<{ x: number; y: number; text: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null), panel = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
-  const live = useRef<Point[] | null>(null), frame = useRef(0);
+  const live = useRef<Point[] | null>(null), frame = useRef(0), touches = useRef(new Set<number>());
+  const finger = useFingerDraws();
   const sending = status === "sending", empty = !strokes.length && !labels.length, shown = sketching || inkFading;
 
   const redraw = useCallback(() => {
@@ -81,7 +82,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       context.font = `${label.size}px ${FONT_FAMILY}`;
       return context.measureText(label.text).width;
     };
-    void sendDrawing(toDrawing(all, written, measure, transform.scale), useSketchPad.getState().caption);
+    // The drawing is read at the fit's scale, however far the student has zoomed, so the reader's sizes keep their meaning.
+    void sendDrawing(toDrawing(all, written, measure, transform.scale / useCameraView.getState().zoom), useSketchPad.getState().caption);
   }, [sending, draft, addLabel, transform.scale]);
 
   // Keys while sketching, wherever the focus is: Ctrl+Z takes back the last stroke or value (not the board's last
@@ -109,6 +111,16 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     return [point.x, point.y];
   };
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.pointerType === "touch") {
+      // A finger draws only when Finger is on, and a second finger turns the stroke into a pinch: the board takes it.
+      // A gesture's first finger starts the count afresh (a pan the board took ends where this layer doesn't hear it).
+      if (event.isPrimary) touches.current.clear();
+      touches.current.add(event.pointerId);
+      if (!finger.on || touches.current.size > 1) {
+        if (live.current) { live.current = null; cancelAnimationFrame(frame.current); redraw(); }
+        return;
+      }
+    }
     if (event.button !== 0 || sending || !sketching) return;
     event.preventDefault();
     if (tool === "text") { commitDraft(); const [x, y] = at(event); setDraft({ x, y, text: "" }); return; }
@@ -123,7 +135,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(redraw);
   };
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    touches.current.delete(event.pointerId);
     if (!live.current) return;
     // A frame still waiting from the last move would paint the page as it was before this stroke.
     cancelAnimationFrame(frame.current);
@@ -153,6 +166,9 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
             <button key={value} type="button" role="radio" aria-checked={tool === value} onClick={() => { commitDraft(); setTool(value); }}
               className={`${toolButton} ${tool === value ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><Glyph size={16} aria-hidden="true" />{name}</button>)}
         </div>
+        {navigator.maxTouchPoints > 0 && <button type="button" aria-pressed={finger.on} onClick={() => finger.set(!finger.on)}
+          title={finger.on ? "A finger draws; two fingers move the board" : "Only the pencil draws; fingers move the board"}
+          className={`${toolButton} rounded-[8px] border border-hairline ${finger.on ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><HandPointing size={16} aria-hidden="true" />Finger</button>}
         <button type="button" aria-label="Undo the last stroke" title="Undo the last stroke (Ctrl+Z)" disabled={!order.length || sending} onClick={undo} className={ghost}><ArrowCounterClockwise size={16} /></button>
         <button type="button" aria-label="Clear the drawing" title="Clear the drawing" disabled={empty || sending} onClick={() => { clear(); setDraft(null); }} className={ghost}><Trash size={16} /></button>
         <input aria-label="Anything to add" placeholder="Anything to add, such as “μ = 0.3 on the incline” (optional)" value={caption} maxLength={MAX_TEXT} readOnly={sending}

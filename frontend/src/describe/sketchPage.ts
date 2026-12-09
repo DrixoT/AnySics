@@ -25,6 +25,17 @@ type SketchPadState = {
   setCaption: (caption: string) => void;
 };
 
+/**
+ * Whether a finger draws in Sketch. Off by default, so the Pencil draws and fingers move the board (and a palm resting
+ * on the glass draws nothing); a mouse and a pen always draw. Remembered on this device.
+ */
+const FINGER_KEY = "anysics.sketch.finger";
+const fingerSaved = () => { try { return localStorage.getItem(FINGER_KEY) === "1"; } catch { return false; } };
+export const useFingerDraws = create<{ on: boolean; set: (on: boolean) => void }>((set) => ({
+  on: fingerSaved(),
+  set: (on) => { try { localStorage.setItem(FINGER_KEY, on ? "1" : "0"); } catch { /* not kept */ } set({ on }); },
+}));
+
 export const useSketchPad = create<SketchPadState>((set) => ({
   strokes: [], labels: [], order: [], caption: "",
   addStroke: (stroke) => set((state) => stroke.length < 2 ? state : { strokes: [...state.strokes, stroke], order: [...state.order, { kind: "stroke", index: state.strokes.length }] }),

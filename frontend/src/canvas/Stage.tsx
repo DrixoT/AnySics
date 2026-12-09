@@ -7,7 +7,7 @@ import { useSceneStore } from "../scene/store";
 import { useThemeTokens } from "../theme";
 import { redo, undo } from "../scene/history";
 import { handleCanvasKey } from "./keyboard";
-import { resetCameraView, useCameraView, useStageCamera, zoomCameraView } from "./camera";
+import { useCameraView, useStageCamera, zoomCameraView } from "./camera";
 import { SceneDrawing } from "./SceneDrawing";
 import { BuildLayer } from "./BuildLayer";
 import { BuildFeedback, BuildScrubbers, CanvasElementButtons, SpringAnnouncer } from "./BuildOverlay";
@@ -27,6 +27,7 @@ import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
 import { SketchLayer } from "../describe/SketchLayer";
 import { useDescribe } from "../describe/describe";
+import { useFingerDraws } from "../describe/sketchPage";
 import { mediumOf } from "../scene/fluids";
 
 export function Stage({ children }: { children?: ReactNode }) {
@@ -83,20 +84,23 @@ export function Stage({ children }: { children?: ReactNode }) {
   }, [mode, build, exercise]);
 
   // Moving the board: a drag that starts on empty board pans it, two fingers pan and pinch it, and a trackpad or wheel
-  // scrolls it (pinching or Ctrl zooms). Sketch keeps the board still, since the ink is drawn against it.
-  useEffect(() => { if (sketching) resetCameraView(); }, [sketching]);
+  // scrolls it (pinching or Ctrl zooms). In Sketch the pencil and the mouse draw, so only fingers move the board (one
+  // finger too unless Finger is on), and not while the pencil is down, so a resting palm moves nothing.
+  const pen = useRef<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ kind: "pan" | "pinch" | "maybe"; x: number; y: number; distance: number } | null>(null);
   const local = (event: { clientX: number; clientY: number }) => { const box = hostRef.current!.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
   const pinchOf = () => { const [a, b] = [...pointers.current.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }; };
   const onPointerDown = (event: React.PointerEvent) => {
-    if (sketching) return;
+    if (sketching && event.pointerType !== "touch") { if (event.pointerType === "pen") { pen.current = event.pointerId; pointers.current.clear(); gesture.current = null; } return; }
+    if (sketching && pen.current !== null) return;
     const point = local(event), stage = stageRef.current;
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size === 2 && event.pointerType === "touch") {
       stage?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag());
       gesture.current = { kind: "pinch", ...pinchOf() };
-    } else if (pointers.current.size === 1 && stage && stage.content.contains(event.target as Node) && !build.tool && !stage.getIntersection(point)) {
+    } else if (pointers.current.size === 1 && (sketching ? !useFingerDraws.getState().on
+      : stage && stage.content.contains(event.target as Node) && !build.tool && !stage.getIntersection(point))) {
       gesture.current = { kind: "maybe", ...point, distance: 0 };
     }
   };
@@ -118,6 +122,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     }
   };
   const onPointerEnd = (event: React.PointerEvent) => {
+    if (pen.current === event.pointerId) pen.current = null;
     pointers.current.delete(event.pointerId);
     if (gesture.current?.kind === "pinch" && pointers.current.size === 1) gesture.current = null;
     if (!pointers.current.size) gesture.current = null;
@@ -126,7 +131,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     const node = hostRef.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
-      if (useDescribe.getState().sketching || !(event.target instanceof Node) || !stageRef.current?.content.contains(event.target)) return;
+      if (!(event.target instanceof Node) || !(stageRef.current?.content.contains(event.target) || event.target instanceof HTMLCanvasElement && event.target.getAttribute("aria-label") === "Drawing area")) return;
       event.preventDefault();
       const box = node.getBoundingClientRect();
       if (event.ctrlKey) zoomCameraView(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
