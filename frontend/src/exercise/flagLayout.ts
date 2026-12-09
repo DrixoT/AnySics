@@ -2,7 +2,7 @@ import { flagOffset, forceLabelBox, forceSymbol } from "../canvas/forces";
 import { BODY_SIZE, bodyPose, forceEdgePoint, isRound } from "../scene/geometry";
 import type { Scene } from "../scene/types";
 import type { Analysis, StudentForce } from "../analyze/api";
-import { rectDistance } from "../analyze/labels";
+import { rectDistance, rectSegmentDistance } from "../analyze/labels";
 
 export type Point = { x: number; y: number };
 export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: number };
@@ -121,18 +121,26 @@ export function magnitudeChipPlacement(tip: Point, angleDeg: number, scale: numb
   };
 }
 
+/** Something the moment chip keeps `clear` px off: another arrow's shaft, an agent badge (a point), an axis. */
+export type ChipObstacle = { from: Point; to: Point; clear: number };
+
 /**
- * Where the Axes step's moment chip sits (top-left, screen px): beside the middle of the arrow's shaft, on its clockwise
- * side (the moment's mark takes the other), not past its head, where an arrow lying along an axis would put the chip on
- * that axis's tip and name. Kept inside the canvas.
+ * Where the Axes step's moment chip sits (top-left, screen px): beside the arrow's shaft on its clockwise side (the
+ * moment's mark takes the other), at its middle, or further toward its head, or further out, whichever first keeps
+ * clear of every obstacle (the other arrows, their badges, the axes); the middle when none does. Kept inside the canvas.
  */
-export function momentChipPlacement(start: Point, tip: Point, angleDeg: number, size: { width: number; height: number }, width: number) {
+export function momentChipPlacement(start: Point, tip: Point, angleDeg: number, size: { width: number; height: number }, width: number, obstacles: ChipObstacle[] = []) {
   const height = 44, gap = 14, radians = angleDeg * Math.PI / 180, nx = Math.sin(radians), ny = Math.cos(radians);
-  const reach = gap + Math.abs(nx) * width / 2 + Math.abs(ny) * height / 2, mid = { x: (start.x + tip.x) / 2, y: (start.y + tip.y) / 2 };
-  return {
-    left: Math.max(8, Math.min(size.width - width - 8, mid.x + nx * reach - width / 2)),
-    top: Math.max(8, Math.min(size.height - height - 8, mid.y + ny * reach - height / 2)),
+  const spot = ([along, out]: number[]) => {
+    const at = { x: start.x + (tip.x - start.x) * along, y: start.y + (tip.y - start.y) * along }, reach = gap + out + Math.abs(nx) * width / 2 + Math.abs(ny) * height / 2;
+    return {
+      left: Math.max(8, Math.min(size.width - width - 8, at.x + nx * reach - width / 2)),
+      top: Math.max(8, Math.min(size.height - height - 8, at.y + ny * reach - height / 2)),
+    };
   };
+  const spots = [[.5, 0], [.75, 0], [1, 0], [.5, 24], [.75, 24], [.5, 48]].map(spot);
+  const free = ({ left, top }: { left: number; top: number }) => obstacles.every(({ from, to, clear }) => rectSegmentDistance({ x: left, y: top, width, height }, { x1: from.x, y1: from.y, x2: to.x, y2: to.y }) >= clear);
+  return spots.find(free) ?? spots[0];
 }
 
 /**

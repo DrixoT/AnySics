@@ -47,7 +47,9 @@ export function Feedback({ issue, style, pointer = "left", anchor, canvas }: { i
   const placed = anchor && canvas ? placeBubble(anchor, size, canvas) : null;
   const shownPointer = placed?.pointer ?? pointer;
   const placedStyle: CSSProperties | undefined = placed && canvas ? { left: placed.left, top: placed.top, width: "max-content", maxWidth: `min(52ch, ${canvas.width - 2 * GUTTER}px)` } : undefined;
-  return <div ref={ref} role="status" data-feedback className={`feedback-popover ${pointerClass[shownPointer]} absolute z-30 max-w-[52ch] rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm`} style={placedStyle ?? style}>{issue.message}</div>;
+  // Held by its bottom edge, a line that wraps grows upward, so its left caret stays by its bottom, on what it points at.
+  const low = shownPointer === "left" && !placedStyle && style?.bottom !== undefined;
+  return <div ref={ref} role="status" data-feedback className={`feedback-popover ${pointerClass[shownPointer]}${low ? " feedback-pointer-left-low" : ""} absolute z-30 max-w-[52ch] rounded-[8px] border border-hairline bg-panel px-3 py-2 font-sans text-[14px] text-ink shadow-sm`} style={placedStyle ?? style}>{issue.message}</div>;
 }
 
 /** One feedback line centred just above the bottom-centre primary action, pointing down at it. */

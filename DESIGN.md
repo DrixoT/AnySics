@@ -363,7 +363,10 @@ AI glow. Shadows are tinted from Ink at low alpha.
   fill with on-accent glyph and name, and each tooltip says what Check
   judges in it. Forces: which forces act, what exerts each and which way
   it points, never sizes; no size chip shows. Sizes: the typed sizes too,
-  from the magnitude chip. Axes: the forces as in Forces, and the moments
+  from the magnitude chip (mono symbol, value and muted N; a muted "— N"
+  until a size is typed, so it reads as a box that takes a number; a
+  Cobalt border while typing; on a touch screen its field is 16px, so the
+  tablet doesn't zoom when it opens). Axes: the forces as in Forces, and the moments
   marked about the scene's origin. In Sizes and Axes a selected arrow that
   already names what exerts it opens on its step's chip, not on the agent
   buttons. Changing step sets the last check aside.
@@ -390,12 +393,15 @@ AI glow. Shadows are tinted from Ink at low alpha.
   working follows a turn live. While a play shows they stay drawn and
   still. Flags and check marks keep off them.
 - **Moments:** in the Axes step the selected arrow's chip is its moment
-  about the origin: a 44px Panel chip of three 40px glyph buttons, ⊙ out
-  of the page (it turns the body counter-clockwise), ⊗ into the page
-  (clockwise) and 0, no moment (its line passes through the origin), the
-  chosen one Cobalt; choosing it again takes the mark off. The chip sits
-  beside the middle of the arrow's shaft on its clockwise side, never past
-  its head, so an arrow along an axis leaves that axis's tip free to drag.
+  about the origin: a 44px Panel chip of three 40px buttons, each a glyph
+  over its word in Geist 11px (a finger never sees a tooltip): ⊙ "out" of
+  the page (it turns the body counter-clockwise), ⊗ "in" to the page
+  (clockwise) and 0 "none", no moment (its line passes through the
+  origin), the chosen one Cobalt; choosing it again takes the mark off. The
+  chip sits on the arrow's clockwise side, beside the middle of its shaft,
+  or further toward its head, or further out, whichever first keeps 8px off
+  the other arrows and the axes and 20px off every agent badge, so it reads
+  as its own arrow's and leaves each axis's tip free to drag.
   M steps the
   selected arrow's mark (Shift+M back). A marked arrow carries its mark in
   its colour 13 units off the middle of its shaft, on its

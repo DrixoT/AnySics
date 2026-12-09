@@ -6,7 +6,7 @@ import { ForceArrow } from "../canvas/ForceArrow";
 import { forceArrowGeometry, forceColor, forceLabelBox, forceSymbol } from "../canvas/forces";
 import { ActionFeedback, Feedback } from "../canvas/Feedback";
 import { MOMENT_CHIP_WIDTH, MagnitudeScrubber, MomentChip, StudentArrow } from "./StudentArrow";
-import { FrameAxes } from "./FrameAxes";
+import { AXIS_PX, FrameAxes, NAME_PX } from "./FrameAxes";
 import { frameOf } from "./frame";
 import { PointTargets } from "./PointTargets";
 import { FLUID_FORCE_TYPES, FORCE_TYPES, ForceRing } from "./ForceRing";
@@ -29,7 +29,7 @@ import type { ThemeTokens } from "../theme";
 import type { StageTransform } from "../canvas/camera";
 import { arrowOpacity, blockingFindings, checkCounts, correctForces, feedbackFlags, overlaid } from "./feedback";
 import { ExerciseFlags } from "./ExerciseFlags";
-import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, momentChipPlacement, referenceArrows, referenceMatches } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, magnitudeChipPlacement, momentChipPlacement, referenceArrows, referenceMatches, type ChipObstacle } from "./flagLayout";
 import { easeOutExpo, start } from "../analyze/animate";
 import "./exercise.css";
 import { newId } from "../scene/id";
@@ -68,6 +68,12 @@ type Props = {
  * Where a student's arrow is drawn: from where it leaves the body (`start`, world units) 80 screen px out to its tip,
  * and `point`, where the force acts when the student set one (else null: the arrow leaves the edge, as from the centre).
  */
+/** Where an arrow's agent badge sits (screen px): at its tail, or 16px up its shaft when it starts right at its point, off the point's dot. */
+function badgeAt(layout: NonNullable<ReturnType<typeof forceLayout>>, angleDeg: number) {
+  const onDot = layout.point && Math.hypot(layout.point.x - layout.start.x, layout.point.y - layout.start.y) < 1, way = angleDeg * Math.PI / 180;
+  return onDot ? { x: layout.screenStart.x + Math.cos(way) * 16, y: layout.screenStart.y - Math.sin(way) * 16 } : layout.screenStart;
+}
+
 function forceLayout(scene: Scene, force: StudentForce, transform: StageTransform, dragged?: Point) {
   const body = scene.bodies.find(({ id }) => id === force.bodyId);
   if (!body) return null;
@@ -306,9 +312,16 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const frame = exerciseStep === "axes" ? frameOf(scene, studentFrameNow) : null;
     if (!frame) return [];
     // Past the tip to beyond its name.
-    const from = transform.worldToScreen(frame.point.x, frame.point.y), reach = BODY_SIZE / 2 * transform.scale + 112 + 18;
+    const from = transform.worldToScreen(frame.point.x, frame.point.y), reach = BODY_SIZE / 2 * transform.scale + AXIS_PX + NAME_PX + 8;
     return [frame.deg, frame.deg + 90].map((deg) => { const r = deg * Math.PI / 180; return { from, to: { x: from.x + Math.cos(r) * reach, y: from.y - Math.sin(r) * reach } }; });
   }, [exerciseStep, scene, studentFrameNow, transform]);
+  // The moment chip keeps off the other arrows, every agent badge and the axes, so it reads as its own arrow's.
+  const chipObstacles = (selectedId: string): ChipObstacle[] => [...axisLines.map(({ from, to }) => ({ from, to, clear: 8 })), ...studentForces.flatMap((force) => {
+    const layout = forceLayout(scene, force, transform);
+    if (!layout) return [];
+    const badge = badgeAt(layout, force.angleDeg), around = { from: badge, to: badge, clear: 20 };
+    return force.id === selectedId ? [around] : [around, { from: layout.screenStart, to: layout.tip, clear: 8 }];
+  })];
   const markLines = useMemo(() => [...lines, ...axisLines, ...scene.surfaces.flatMap((surface) => {
     if (!surface.angleDeg || isWall(surface) || fulcrumOf(surface)) return [];
     const end = surfaceEnd(surface), at = (x: number, y: number) => transform.worldToScreen(x, y);
@@ -359,14 +372,13 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
       const { tip, screenStart, length } = layout, surface = scene.surfaces.find(({ id }) => id === force.exertedBy), rope = scene.ropes.find(({ id }) => id === force.exertedBy) ?? scene.tethers.find(({ id }) => id === force.exertedBy), spring = scene.springs.find(({ id }) => id === force.exertedBy), block = scene.bodies.find(({ id }) => id === force.exertedBy);
       const radius = length * transform.scale / 2 + 8;
       // The agent's badge sits at the arrow's tail; when the arrow starts right at its point, it moves up the shaft off the point's dot.
-      const onDot = layout.point && Math.hypot(layout.point.x - layout.start.x, layout.point.y - layout.start.y) < 1, way = force.angleDeg * Math.PI / 180;
-      const badge = onDot ? { x: screenStart.x + Math.cos(way) * 16, y: screenStart.y - Math.sin(way) * 16 } : screenStart;
+      const badge = badgeAt(layout, force.angleDeg);
       return <span key={`exercise-ui-${force.id}`}>
         {force.exertedBy && <span className="pointer-events-none absolute z-20 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-panel text-muted" style={{ left: badge.x - 12, top: badge.y - 12 }}>{force.exertedBy === "earth" ? <Globe size={15} /> : force.exertedBy === "hand" ? <HandGrabbing size={15} /> : force.exertedBy === "fluid" ? <Drop size={15} /> : surface ? <SurfaceGlyph className="h-4 w-4" /> : rope ? <RopeGlyph className="h-4 w-4" /> : spring ? <SpringGlyph className="h-4 w-4" /> : block ? <LetteredBlock body={block} size="h-4 w-4" text="text-[7px]" /> : null}</span>}
         {pulseForces && <span aria-hidden="true" className="force-pulse pointer-events-none absolute z-10 rounded-full border-2 border-accent" style={{ left: (screenStart.x + tip.x) / 2 - radius, top: (screenStart.y + tip.y) / 2 - radius, width: radius * 2, height: radius * 2 }} />}
         {/* The chip of the step: the force's size in Sizes, its moment about the origin in Axes. */}
         {exerciseStep === "sizes" && selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
-        {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={momentChipPlacement(screenStart, tip, force.angleDeg, size, MOMENT_CHIP_WIDTH)} />}
+        {exerciseStep === "axes" && !playShown && selectedStudentForceId === force.id && agentForceId !== force.id && <MomentChip value={force.moment} onChange={(moment) => useSceneStore.getState().updateStudentForce(force.id, { moment })} style={momentChipPlacement(screenStart, tip, force.angleDeg, size, MOMENT_CHIP_WIDTH, chipObstacles(force.id))} />}
       </span>;
     })}
     <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />

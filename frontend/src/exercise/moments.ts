@@ -53,6 +53,6 @@ export function momentAdvice(forces: StudentForce[], findings: Finding[], canPla
   const blocking = blockingFindings(findings);
   if (blocking.some(({ kind }) => kind !== "wrong_moment")) return null;
   if (blocking.length) return "Every force is right, but a flagged moment is not: about your origin, does that force turn the body counter-clockwise, clockwise or not at all?";
-  if (forces.some((force) => !force.moment)) return "Every force is right. Mark each one's moment about your origin, out of the page, into it or none, then check again.";
+  if (forces.some((force) => !force.moment)) return "Every force is right. Tap each arrow and mark its moment about your origin: out of the page, into it or none. Then press the check again.";
   return canPlay ? "Every force and every moment is right. Press Play my forces to see ΣF = m·a written on your axes." : "Every force and every moment is right.";
 }

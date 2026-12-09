@@ -64,19 +64,22 @@ export function MomentGlyph({ moment, size = 18 }: { moment: Moment; size?: numb
   </svg>;
 }
 
+/** Each moment's word under its glyph, so a finger, which never sees a tooltip, reads what the glyph means. */
+const MOMENT_WORDS: Record<Moment, string> = { out: "out", in: "in", none: "none" };
+
 /** The width of the moment chip, for its placement beside the arrowhead. */
 export const MOMENT_CHIP_WIDTH = 130;
 
 /**
  * The selected arrow's moment about the origin, in the Axes step, where the magnitude chip sits in Sizes: a 44px Panel
- * chip of three 40px glyph buttons (out ⊙, in ⊗, none 0), the chosen one Cobalt; choosing it again takes the mark off.
+ * chip of three 40px buttons, each a glyph over its word (out ⊙, in ⊗, none 0), the chosen one Cobalt; choosing it again takes the mark off.
  */
 export function MomentChip({ value, onChange, style }: { value?: Moment; onChange: (moment: Moment | undefined) => void; style: React.CSSProperties }) {
   return <div role="radiogroup" aria-label="Moment about the origin" className="absolute z-20 flex h-11 items-center gap-0.5 rounded-[8px] border border-hairline bg-panel p-0.5 shadow-sm" style={{ ...style, width: MOMENT_CHIP_WIDTH }}>
     {MOMENTS.map((moment) => {
       const on = value === moment;
       return <button key={moment} type="button" role="radio" aria-checked={on} aria-label={MOMENT_NAMES[moment]} title={MOMENT_TIPS[moment]} onClick={() => onChange(on ? undefined : moment)}
-        className={`flex h-10 w-10 items-center justify-center rounded-[6px] transition-colors duration-[var(--dur-ui)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><MomentGlyph moment={moment} /></button>;
+        className={`flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-[6px] transition-colors duration-[var(--dur-ui)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><MomentGlyph moment={moment} /><span aria-hidden="true" className="font-sans text-[11px] leading-none">{MOMENT_WORDS[moment]}</span></button>;
     })}
   </div>;
 }
@@ -88,7 +91,7 @@ export function MagnitudeScrubber({ symbol, value, onChange, style }: { symbol: 
   const startEdit = () => { flushSync(() => { setDraft(value === undefined ? "" : String(value)); setEditing(true); }); input.current?.focus(); };
   const commit = () => { if (draft.trim() === "") onChange(undefined); else { const parsed = Number(draft); if (Number.isFinite(parsed) && parsed >= 0) onChange(parsed); } setEditing(false); };
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => { if (editing) return; drag.current = { x: event.clientX, value: value ?? 0 }; event.currentTarget.setPointerCapture(event.pointerId); };
-  return <div role="group" aria-label="Magnitude" title="Magnitude" className="absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none" style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
-    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : value !== undefined && <><span>{value.toFixed(1)}</span><span className="text-muted">N</span></>}
+  return <div role="group" aria-label="Magnitude" title="Magnitude" className={`absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border ${editing ? "border-accent" : "border-hairline"} bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none`} style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
+    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : <span className={value === undefined ? "text-muted" : undefined}>{value === undefined ? "—" : value.toFixed(1)}</span>}<span className="text-muted">N</span>
   </div>;
 }

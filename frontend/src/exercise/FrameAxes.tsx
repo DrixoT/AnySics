@@ -20,7 +20,8 @@ export const useFrameFocus = create<{ focused: boolean }>(() => ({ focused: fals
  * How far the axes reach past the edge of the origin's body (well beyond a force arrow's tip, 80px out, so the axis
  * shows past an arrow lying along it, and its tip and name stay clear of the arrow's head and symbol), where their names sit past the tips and how big the marks are, in screen px.
  */
-const AXIS_PX = 140, NAME_PX = 10, HEAD_PX = 8, ORIGIN_PX = 4.5;
+export const AXIS_PX = 140, NAME_PX = 10;
+const HEAD_PX = 8, ORIGIN_PX = 4.5;
 /** A direction (degrees counter-clockwise from +x, y up) as a step on the canvas, where y points down. */
 const unit = (deg: number) => { const r = deg * Math.PI / 180; return { x: Math.cos(r), y: -Math.sin(r) }; };
 const HALF = BODY_SIZE / 2;

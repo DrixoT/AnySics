@@ -236,16 +236,28 @@ it("lets a reference arrow stand alone over the ✓ arrow it repeats (same type,
 });
 
 describe("moment chip placement", () => {
-  it("sits beside the middle of the shaft on its clockwise side, clear of the head", () => {
-    const size = { width: 1200, height: 800 };
-    // An arrow pointing right from (400, 400) to (480, 400): the chip goes below its middle, not past its head.
+  const size = { width: 1200, height: 800 };
+  const centre = (spot: { left: number; top: number }) => ({ x: spot.left + 65, y: spot.top + 22 });
+  it("sits beside the middle of the shaft on its clockwise side", () => {
+    // An arrow pointing right from (400, 400) to (480, 400): the chip goes below its middle.
     const right = momentChipPlacement({ x: 400, y: 400 }, { x: 480, y: 400 }, 0, size, 130);
-    expect(right.left + 65).toBeCloseTo(440);
+    expect(centre(right).x).toBeCloseTo(440);
     expect(right.top).toBeGreaterThan(400);
-    expect(right.left + 130).toBeLessThan(480 + 70);
     // An arrow pointing up: the chip goes to its right.
     const up = momentChipPlacement({ x: 400, y: 400 }, { x: 400, y: 320 }, 90, size, 130);
     expect(up.left).toBeGreaterThan(400);
-    expect(up.top + 22).toBeCloseTo(360);
+    expect(centre(up).y).toBeCloseTo(360);
+  });
+  it("moves toward the head, then further out, to keep off another arrow; its centre stays between the arrow's ends", () => {
+    // Friction up a 30° slope from (600, 420), and the weight straight down just left of its middle: the
+    // middle spot would sit on the weight's shaft.
+    const start = { x: 600, y: 420 }, tip = { x: 600 + 80 * Math.cos(Math.PI / 6), y: 420 - 80 * Math.sin(Math.PI / 6) };
+    const weight = { from: { x: 610, y: 420 }, to: { x: 610, y: 520 }, clear: 8 };
+    const free = momentChipPlacement(start, tip, 30, size, 130, [weight]);
+    expect(free).not.toEqual(momentChipPlacement(start, tip, 30, size, 130));
+    expect(free.left).toBeGreaterThanOrEqual(610 + 8);
+    const along = ((centre(free).x - start.x) * (tip.x - start.x) + (centre(free).y - start.y) * (tip.y - start.y)) / 80;
+    expect(along).toBeGreaterThanOrEqual(0);
+    expect(along).toBeLessThanOrEqual(80);
   });
 });
