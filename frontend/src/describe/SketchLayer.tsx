@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, ArrowRight, HandPointing, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowCounterClockwise, ArrowRight, CaretDown, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Skeleton } from "../components/ui/skeleton";
 import type { StageTransform } from "../canvas/camera";
 import { useSceneStore } from "../scene/store";
@@ -26,6 +27,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
   const { strokes, labels, order, caption, addStroke, addLabel, undo, clear, setCaption } = useSketchPad();
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const [tool, setTool] = useState<"pen" | "text">("pen");
+  const [penMenu, setPenMenu] = useState(false);
+  const fingerLabelId = useId(), fingerHintId = useId();
   /** A label being typed: where it starts on the board, in world units. */
   const [draft, setDraft] = useState<{ x: number; y: number; text: string } | null>(null);
   /** Visible stage height when an on-screen keyboard shrinks the visual viewport during label entry. */
@@ -69,7 +72,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
   }, [inkFading]);
   useEffect(() => {
     if (sketching) panel.current?.focus({ preventScroll: true });
-    else { live.current = null; pen.current = null; touches.current.clear(); cancelAnimationFrame(frame.current); setDraft(null); }
+    else { live.current = null; pen.current = null; touches.current.clear(); cancelAnimationFrame(frame.current); setDraft(null); setPenMenu(false); }
   }, [sketching]);
   // Loading another scene (such as a preset) closes Sketch and drops its old ink; Make the board keeps its frame and fades.
   useEffect(() => {
@@ -97,7 +100,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     if (draft) addLabel({ ...draft, size: LABEL_FONT / transform.scale });
     setDraft(null);
   }, [draft, addLabel, transform.scale]);
-  const close = useCallback(() => { stopDescription(); setDraft(null); setSketching(false); }, [setSketching]);
+  const close = useCallback(() => { stopDescription(); setDraft(null); setPenMenu(false); setSketching(false); }, [setSketching]);
   const send = useCallback(() => {
     if (sending) return;
     if (draft?.text.trim()) addLabel({ ...draft, size: LABEL_FONT / transform.scale });
@@ -123,7 +126,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !typing) {
         event.preventDefault();
         if (!sending) undo();
-      } else if (event.key === "Escape" && !(event.target instanceof HTMLInputElement && event.target.dataset.label !== undefined)) {
+      } else if (event.key === "Escape" && !penMenu && !(event.target instanceof HTMLInputElement && event.target.dataset.label !== undefined)) {
         event.preventDefault();
         if (sending) stopDescription(); else close();
       }
@@ -133,7 +136,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     window.addEventListener("pointerup", onPenEnd);
     window.addEventListener("pointercancel", onPenEnd);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerup", onPenEnd); window.removeEventListener("pointercancel", onPenEnd); };
-  }, [sketching, sending, undo, close]);
+  }, [sketching, sending, undo, close, penMenu]);
 
   if (!shown) return null;
 
@@ -142,6 +145,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     return [point.x, point.y];
   };
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (penMenu) { setPenMenu(false); return; }
     if (event.pointerType === "pen") pen.current = event.pointerId;
     if (event.pointerType === "touch") {
       // A finger draws only when Finger is on, and a second finger turns the stroke into a pinch: the board takes it.
@@ -193,6 +197,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
   const draftLeft = draftAt && Math.max(8, Math.min(draftAt.x - 4, Math.max(8, size.width - 136)));
   const draftTop = draftAt && Math.max(8, Math.min(draftAt.y - LABEL_FONT / 2 - 5, Math.max(8, maxH - 40)));
 
+  const touch = navigator.maxTouchPoints > 0;
   return <div ref={root} className={`absolute inset-0 z-40 ${sketching ? "" : "pointer-events-none"}`}>
     <canvas ref={canvas} aria-label="Drawing area" role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       className={`absolute inset-0 h-full w-full touch-none ${sketching ? "pointer-events-auto" : "sketch-ink-out pointer-events-none"} ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`} />
@@ -209,13 +214,48 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       className="animate-ui-state pointer-events-auto absolute top-4 left-1/2 flex w-[min(760px,calc(100%-32px))] -translate-x-1/2 flex-col gap-1 rounded-[8px] border border-hairline bg-panel p-1.5 shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)] outline-none" data-state="open">
       <div className="flex items-center gap-1">
         <div role="radiogroup" aria-label="Tool" className="flex items-center gap-1 rounded-[8px] border border-hairline p-0.5">
-          {([["pen", "Pen", PencilSimple], ["text", "Text", TextT]] as const).map(([value, name, Glyph]) =>
-            <button key={value} type="button" role="radio" aria-checked={tool === value} onClick={() => { commitDraft(); setTool(value); }}
-              className={`${toolButton} ${tool === value ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><Glyph size={16} aria-hidden="true" />{name}</button>)}
+          <Popover open={touch && penMenu} onOpenChange={setPenMenu}>
+            <PopoverAnchor asChild>
+              <div className={`inline-flex h-9 items-center rounded-[6px] transition-colors ${tool === "pen" ? "bg-accent text-on-accent" : "text-ink"}`}>
+                <button type="button" role="radio" aria-checked={tool === "pen"} onClick={() => { commitDraft(); setTool("pen"); }}
+                  className={`${toolButton} ${touch ? "rounded-r-none pr-1.5" : ""} ${tool === "pen" ? "" : "hover:bg-ink/5"}`}><PencilSimple size={16} aria-hidden="true" />Pen</button>
+                {touch && <>
+                  <span aria-hidden="true" className={`h-4 w-px shrink-0 ${tool === "pen" ? "bg-on-accent/25" : "bg-hairline"}`} />
+                  {/* Separate 44px-tall hit target inside the Pen segment for touch devices; the inner span keeps the 36px visual pill aligned with Text. */}
+                  <PopoverTrigger asChild>
+                    <button type="button" aria-label="Pen options"
+                      className="group relative -my-1 inline-flex h-11 w-8 items-center justify-center rounded-r-[6px] focus-visible:outline-none">
+                      <span className={`relative inline-flex h-9 w-full items-center justify-center rounded-r-[6px] transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-0 group-focus-visible:outline-accent ${tool === "pen" ? "group-hover:bg-on-accent/15 group-data-[state=open]:bg-on-accent/15" : "group-hover:bg-ink/5 group-data-[state=open]:bg-ink/5"}`}>
+                        <CaretDown size={12} weight="bold" aria-hidden="true" className={`transition-transform duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${penMenu ? "rotate-180" : ""}`} />
+                        {finger.on && <span aria-hidden="true" data-finger-dot="" className={`absolute top-1.5 right-1 h-1.5 w-1.5 rounded-full ${tool === "pen" ? "bg-on-accent" : "bg-accent"}`} />}
+                      </span>
+                    </button>
+                  </PopoverTrigger>
+                </>}
+              </div>
+            </PopoverAnchor>
+            {touch && <PopoverContent side="bottom" align="start" sideOffset={8}
+              onPointerDown={(event) => event.stopPropagation()}
+              onEscapeKeyDown={(event) => event.stopPropagation()}
+              className="w-[344px] max-w-[calc(100vw-32px)] origin-[var(--radix-popover-content-transform-origin)] p-1.5 shadow-[var(--shadow-panel)]">
+              <button type="button" role="switch" aria-checked={finger.on} aria-labelledby={fingerLabelId} aria-describedby={fingerHintId}
+                onClick={() => finger.set(!finger.on)}
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[6px] px-2.5 py-2 text-left transition-colors hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                <span className="min-w-0 flex-1">
+                  <span id={fingerLabelId} className="block font-sans text-[14px] font-medium leading-tight text-ink">Draw with finger</span>
+                  <span id={fingerHintId} className="mt-0.5 block font-sans text-[12px] leading-snug text-muted">
+                    {finger.on ? "Two fingers still move the board" : "Only the pencil draws; fingers move the board"}
+                  </span>
+                </span>
+                <span aria-hidden="true" className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-[6px] border p-0.5 transition-[background-color,border-color] duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${finger.on ? "border-accent bg-accent" : "border-hairline bg-paper"}`}>
+                  <span className={`block h-[18px] w-[18px] rounded-[4px] transition-transform duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${finger.on ? "translate-x-4 bg-on-accent" : "translate-x-0 bg-muted"}`} />
+                </span>
+              </button>
+            </PopoverContent>}
+          </Popover>
+          <button type="button" role="radio" aria-checked={tool === "text"} onClick={() => { commitDraft(); setTool("text"); }}
+            className={`${toolButton} ${tool === "text" ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><TextT size={16} aria-hidden="true" />Text</button>
         </div>
-        {navigator.maxTouchPoints > 0 && <button type="button" aria-pressed={finger.on} onClick={() => finger.set(!finger.on)}
-          title={finger.on ? "A finger draws; two fingers move the board" : "Only the pencil draws; fingers move the board"}
-          className={`${toolButton} rounded-[8px] border border-hairline ${finger.on ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><HandPointing size={16} aria-hidden="true" />Finger</button>}
         <button type="button" aria-label="Undo the last stroke" title="Undo the last stroke (Ctrl+Z)" disabled={!order.length || sending} onClick={undo} className={ghost}><ArrowCounterClockwise size={16} /></button>
         <button type="button" aria-label="Clear the drawing" title="Clear the drawing" disabled={empty || sending} onClick={() => { clear(); setDraft(null); }} className={ghost}><Trash size={16} /></button>
         <input aria-label="Anything to add" placeholder="Anything to add, such as “μ = 0.3 on the incline” (optional)" value={caption} maxLength={MAX_TEXT} readOnly={sending}
