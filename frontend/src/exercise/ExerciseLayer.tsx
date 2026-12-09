@@ -327,8 +327,8 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
   const chipObstacles = (selectedId: string): ChipObstacle[] => [...axisLines.map(({ from, to }) => ({ from, to, clear: 8 })), ...studentForces.flatMap((force) => {
     const layout = forceLayout(scene, force, transform);
     if (!layout) return [];
-    const badge = badgeAt(layout, force.angleDeg), around = { from: badge, to: badge, clear: 20 };
-    return force.id === selectedId ? [around] : [around, { from: layout.screenStart, to: layout.tip, clear: 8 }];
+    const badge = badgeAt(layout, force.angleDeg), around = force.exertedBy ? [{ from: badge, to: badge, clear: 20 }] : [];
+    return force.id === selectedId ? around : [...around, { from: layout.screenStart, to: layout.tip, clear: 8 }];
   })];
   const markLines = useMemo(() => [...lines, ...axisLines, ...scene.surfaces.flatMap((surface) => {
     if (!surface.angleDeg || isWall(surface) || fulcrumOf(surface)) return [];

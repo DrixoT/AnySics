@@ -59,7 +59,7 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   axisDeg = norm(axisDeg);
   const surface = supportSurface(scene, body), slopeDeg = slopeOf(scene, body);
   const played = forces.filter((force) => force.bodyId === bodyId).map<WorkingForce>((force) => {
-    // Whole degrees, as the arrow is labelled: the terms name the same angle the numbers are worked from.
+    // Whole degrees, at the angle Play plays: an arrow Check calls right is worked along the real force's line.
     const magnitude = playedSize(force, body, reference, scene.g), angle = norm(Math.round(playedAngle(force, reference))), difference = rad(angle - axisDeg);
     return { id: force.id, type: force.type, symbol: forceSymbol(force.type) ?? (force.type === "motion" ? "Fmot" : "Fair"), magnitude, angleDeg: angle, x: magnitude * Math.cos(difference), y: magnitude * Math.sin(difference) };
   });

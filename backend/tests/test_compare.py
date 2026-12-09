@@ -236,5 +236,8 @@ def test_a_rope_to_a_post_is_named_as_a_rope_and_its_share_with_friction_is_left
 
 
 def test_angle_tolerance_matches_the_frontend():
+    import re
+    from pathlib import Path
     from app.solver.compare import ANGLE_TOLERANCE_DEG
-    assert ANGLE_TOLERANCE_DEG == 10, "change CHECK_ANGLE_DEG in frontend/src/exercise/aim.ts with it"
+    aim = (Path(__file__).resolve().parents[2] / "frontend/src/exercise/aim.ts").read_text()
+    assert int(re.search(r"CHECK_ANGLE_DEG = (\d+)", aim).group(1)) == ANGLE_TOLERANCE_DEG

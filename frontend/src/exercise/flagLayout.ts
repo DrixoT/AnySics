@@ -32,6 +32,7 @@ export function segmentDistance(point: Point, from: Point, to: Point) {
   const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(point.x - from.x - t * dx, point.y - from.y - t * dy);
 }
+const liesOn = (point: Point, from: Point, to: Point) => segmentDistance(point, from, to) < 2 && Math.min(Math.hypot(point.x - from.x, point.y - from.y), Math.hypot(point.x - to.x, point.y - to.y)) > 6;
 const distanceToArrow = (point: Point, arrow: FlagArrow) => segmentDistance(point, arrow.start, arrow.tip);
 
 const CORNER_OUT = 14 / Math.SQRT2;
@@ -48,11 +49,12 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
   const placed: (FlagPosition & { half: number })[] = [];
   // `tie`: the arrowhead a mark judges; no drawn line may cut between them, or the mark reads as judging that line. A
   // line the head itself lies on (friction along its slope) cuts nothing off: the mark may sit on either side of it.
+  // A head at a line's end (a slope's corner) is not on it: there the other line meeting it would be cut across.
   const clear = (point: Point, half: number, ownBodyId?: string, tie?: Point) => point.x >= half && point.y >= half && point.x <= size.width - half && point.y <= size.height - half
     && placed.every((other) => Math.hypot(point.x - other.x, point.y - other.y) >= half + other.half)
     && obstacles.every((obstacle) => Math.hypot(point.x - obstacle.x, point.y - obstacle.y) >= obstacle.radius + half)
     && arrows.every((arrow) => distanceToArrow(point, arrow) >= half + 6)
-    && segments.every(({ from, to }) => segmentDistance(point, from, to) >= half + 4 && (!tie || segmentDistance(tie, from, to) < 2 || !crosses(point, tie, from, to)))
+    && segments.every(({ from, to }) => segmentDistance(point, from, to) >= half + 4 && (!tie || liesOn(tie, from, to) || !crosses(point, tie, from, to)))
     // A check mark is all disc, so it keeps off the symbols too; a flag's glyph is well inside its 44px target and its offset already clears them.
     && (half >= 22 || arrows.every(({ label }) => !label || rectDistance({ x: point.x, y: point.y, width: 0, height: 0 }, label) >= half + 2))
     && bodies.every((body) => {

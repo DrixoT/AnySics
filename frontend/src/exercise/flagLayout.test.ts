@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows, referenceMatches, momentChipPlacement } from "./flagLayout";
+import { agentChoicePoints, crowdedStudentSymbols, layoutFlags, magnitudeChipPlacement, referenceArrows, referenceMatches, momentChipPlacement, crosses } from "./flagLayout";
 import { presets } from "../scene/presets";
 import type { Analysis, StudentForce } from "../analyze/api";
 import type { FlagArrow, FlagBody } from "./flagLayout";
@@ -245,6 +245,15 @@ describe("a mark on an arrow lying along a line", () => {
     const [mark] = layoutFlags([{ key: "f", bodyId: "a", studentForceId: "f", half: 11 }], bodies, arrows, { width: 1200, height: 800 }, [], [], segments);
     expect(mark.y).toBeGreaterThan(400);
     expect(Math.hypot(mark.x - 500, mark.y - 400)).toBeLessThan(60);
+  });
+  it("but not across either line at a corner, where the head ends one line and another starts", () => {
+    // The level line ends at the head, where a slope runs down to the right; the spots above and ahead are taken.
+    const bodies = [{ id: "a", x: 400, y: 380, halfSize: 20, rotationDeg: 0 }];
+    const arrows = [{ id: "f", bodyId: "a", start: { x: 420, y: 399 }, tip: { x: 499, y: 399 }, angleDeg: 0 }];
+    const segments = [{ from: { x: 100, y: 400 }, to: { x: 500, y: 400 } }, { from: { x: 500, y: 400 }, to: { x: 800, y: 700 } }];
+    const taken = [{ x: 500, y: 330, radius: 60 }, { x: 580, y: 380, radius: 50 }];
+    const [mark] = layoutFlags([{ key: "f", bodyId: "a", studentForceId: "f", half: 11 }], bodies, arrows, { width: 1200, height: 800 }, [], taken, segments);
+    for (const { from, to } of segments) expect(crosses(mark, { x: 499, y: 399 }, from, to)).toBe(false);
   });
 });
 
