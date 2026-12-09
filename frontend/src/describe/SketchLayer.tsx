@@ -24,11 +24,15 @@ const INK_FADE = 900;
 export function SketchLayer({ transform, size }: { transform: StageTransform; size: { width: number; height: number } }) {
   const { sketching, status, error, inkFading, setSketching } = useDescribe();
   const { strokes, labels, order, caption, addStroke, addLabel, undo, clear, setCaption } = useSketchPad();
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const [tool, setTool] = useState<"pen" | "text">("pen");
   /** A label being typed: where it starts on the board, in world units. */
   const [draft, setDraft] = useState<{ x: number; y: number; text: string } | null>(null);
+  /** Visible stage height when an on-screen keyboard shrinks the visual viewport during label entry. */
+  const [viewH, setViewH] = useState<number | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null), panel = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
-  const live = useRef<Point[] | null>(null), frame = useRef(0), touches = useRef(new Set<number>());
+  const live = useRef<{ id: number; type: string; points: Point[] } | null>(null), pen = useRef<number | null>(null), frame = useRef(0), touches = useRef(new Set<number>());
+  const lastEpoch = useRef(sceneEpoch);
   const finger = useFingerDraws();
   const sending = status === "sending", empty = !strokes.length && !labels.length, shown = sketching || inkFading;
 
@@ -39,7 +43,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, node.width, node.height);
     const ink = getComputedStyle(node).getPropertyValue("--ink").trim() || "#1C1F1D";
-    paint(context, live.current ? [...strokes, live.current] : strokes, labels, ink,
+    paint(context, live.current ? [...strokes, live.current.points] : strokes, labels, ink,
       { scale: transform.scale * ratio, x0: transform.offsetX * ratio, y0: transform.offsetY * ratio }, 3 * ratio);
   }, [strokes, labels, transform]);
 
@@ -63,7 +67,31 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     const timer = window.setTimeout(() => useDescribe.setState({ inkFading: false }), INK_FADE);
     return () => { window.clearTimeout(timer); useSceneStore.getState().releaseFrame(); };
   }, [inkFading]);
-  useEffect(() => { if (sketching) panel.current?.focus({ preventScroll: true }); else setDraft(null); }, [sketching]);
+  useEffect(() => {
+    if (sketching) panel.current?.focus({ preventScroll: true });
+    else { live.current = null; pen.current = null; touches.current.clear(); cancelAnimationFrame(frame.current); setDraft(null); }
+  }, [sketching]);
+  // Loading another scene (such as a preset) closes Sketch and drops its old ink; Make the board keeps its frame and fades.
+  useEffect(() => {
+    if (sceneEpoch === lastEpoch.current) return;
+    lastEpoch.current = sceneEpoch;
+    if (useSceneStore.getState().keptEpoch === sceneEpoch) return;
+    const { sketching: open, inkFading: fading } = useDescribe.getState();
+    if (open) { stopDescription(); setDraft(null); setSketching(false); }
+    else if (fading) useDescribe.setState({ inkFading: false });
+    clear();
+  }, [sceneEpoch, setSketching, clear]);
+  // Keep a typed label's input inside the visible stage when an on-screen keyboard shrinks the viewport.
+  const drafting = draft !== null;
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!drafting || !viewport) { setViewH(null); return; }
+    const sync = () => setViewH(Math.max(0, viewport.offsetTop + viewport.height - (root.current?.getBoundingClientRect().top ?? 0)));
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => { viewport.removeEventListener("resize", sync); viewport.removeEventListener("scroll", sync); };
+  }, [drafting]);
 
   const commitDraft = useCallback(() => {
     if (draft) addLabel({ ...draft, size: LABEL_FONT / transform.scale });
@@ -100,8 +128,11 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
         if (sending) stopDescription(); else close();
       }
     };
+    const onPenEnd = (event: PointerEvent) => { if (pen.current === event.pointerId) pen.current = null; };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerup", onPenEnd);
+    window.addEventListener("pointercancel", onPenEnd);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerup", onPenEnd); window.removeEventListener("pointercancel", onPenEnd); };
   }, [sketching, sending, undo, close]);
 
   if (!shown) return null;
@@ -111,13 +142,16 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     return [point.x, point.y];
   };
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.pointerType === "pen") pen.current = event.pointerId;
     if (event.pointerType === "touch") {
       // A finger draws only when Finger is on, and a second finger turns the stroke into a pinch: the board takes it.
       // A gesture's first finger starts the count afresh (a pan the board took ends where this layer doesn't hear it).
+      // A touch never disturbs a pen or mouse stroke already under way.
       if (event.isPrimary) touches.current.clear();
       touches.current.add(event.pointerId);
+      if (pen.current !== null || live.current && live.current.type !== "touch") return;
       if (!finger.on || touches.current.size > 1) {
-        if (live.current) { live.current = null; cancelAnimationFrame(frame.current); redraw(); }
+        if (live.current?.type === "touch") { live.current = null; cancelAnimationFrame(frame.current); redraw(); }
         return;
       }
     }
@@ -125,29 +159,42 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     event.preventDefault();
     if (tool === "text") { commitDraft(); const [x, y] = at(event); setDraft({ x, y, text: "" }); return; }
     event.currentTarget.setPointerCapture(event.pointerId);
-    live.current = [at(event)];
+    cancelAnimationFrame(frame.current);
+    live.current = { id: event.pointerId, type: event.pointerType, points: [at(event)] };
     redraw();
   };
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!live.current) return;
+    if (live.current?.id !== event.pointerId) return;
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    for (const sample of samples.length ? samples : [event.nativeEvent]) live.current.push(at(sample));
+    for (const sample of samples.length ? samples : [event.nativeEvent]) live.current.points.push(at(sample));
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(redraw);
   };
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     touches.current.delete(event.pointerId);
-    if (!live.current) return;
+    if (pen.current === event.pointerId) pen.current = null;
+    if (live.current?.id !== event.pointerId) return;
     // A frame still waiting from the last move would paint the page as it was before this stroke.
     cancelAnimationFrame(frame.current);
-    const stroke = thin(live.current, 2 / transform.scale);
+    const stroke = thin(live.current.points, 2 / transform.scale);
     live.current = null;
     if (stroke.length >= 2) addStroke(stroke); else redraw();
   };
+  const onPointerCancel = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    touches.current.delete(event.pointerId);
+    if (pen.current === event.pointerId) pen.current = null;
+    if (live.current?.id !== event.pointerId) return;
+    cancelAnimationFrame(frame.current);
+    live.current = null;
+    redraw();
+  };
   const draftAt = draft && transform.worldToScreen(draft.x, draft.y);
+  const maxH = viewH === null ? size.height : Math.min(size.height, viewH);
+  const draftLeft = draftAt && Math.max(8, Math.min(draftAt.x - 4, Math.max(8, size.width - 136)));
+  const draftTop = draftAt && Math.max(8, Math.min(draftAt.y - LABEL_FONT / 2 - 5, Math.max(8, maxH - 40)));
 
-  return <div ref={root} className="absolute inset-0 z-40">
-    <canvas ref={canvas} aria-label="Drawing area" role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+  return <div ref={root} className={`absolute inset-0 z-40 ${sketching ? "" : "pointer-events-none"}`}>
+    <canvas ref={canvas} aria-label="Drawing area" role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       className={`absolute inset-0 h-full w-full touch-none ${sketching ? "pointer-events-auto" : "sketch-ink-out pointer-events-none"} ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`} />
     {sketching && draft && draftAt && <input data-label="" autoFocus aria-label="Label" value={draft.text} placeholder="2 kg" maxLength={40}
       onChange={(event) => setDraft({ ...draft, text: event.target.value })}
@@ -156,7 +203,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }}
       onBlur={commitDraft}
-      style={{ left: draftAt.x - 4, top: draftAt.y - LABEL_FONT / 2 - 5, font: `${LABEL_FONT}px ${FONT_FAMILY}` }}
+      style={{ left: draftLeft!, top: draftTop!, font: `${LABEL_FONT}px ${FONT_FAMILY}` }}
       className="pointer-events-auto absolute w-32 rounded-[4px] border border-accent bg-panel px-1 py-0.5 text-ink outline-none" />}
     {sketching && <div ref={panel} role="dialog" aria-label="Sketch" aria-modal="false" tabIndex={-1}
       className="animate-ui-state pointer-events-auto absolute top-4 left-1/2 flex w-[min(760px,calc(100%-32px))] -translate-x-1/2 flex-col gap-1 rounded-[8px] border border-hairline bg-panel p-1.5 shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)] outline-none" data-state="open">
