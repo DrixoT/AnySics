@@ -96,7 +96,7 @@ export function FreeBodyPanel({ scene, answer, t }: { scene: Scene; answer: Anal
   const balanced = view.rows.every(({ balanced }) => balanced) && (view.roll?.balanced ?? true);
   return <section aria-label={`Free-body diagram of ${view.shape} ${view.label}`} className="free-body absolute top-4 left-4 z-30 w-[320px] rounded-[8px] border border-hairline bg-panel p-4 text-ink shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)]">
     <div className="flex items-center justify-between">
-      <h2 className="font-sans text-[14px] font-semibold">{view.shape[0].toUpperCase() + view.shape.slice(1)} {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(1)} kg</span></h2>
+      <h2 className="font-sans text-[14px] font-semibold">{view.shape[0].toUpperCase() + view.shape.slice(1)} {view.label} <span className="font-mono font-normal text-muted">{view.mass.toFixed(view.mass >= 1000 ? 0 : 1)} kg</span></h2>
       <button type="button" aria-label="Close the free-body diagram" onClick={close} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[8px] text-muted hover:bg-ink/5 hover:text-ink"><X size={16} /></button>
     </div>
     <Diagram view={view} />

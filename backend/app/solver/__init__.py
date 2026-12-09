@@ -1,3 +1,4 @@
+from app.fluids import in_fluid
 from app.schemas import Analysis, Finding, Scene, StudentForce, is_heavy, is_round, is_wall, validate_scene
 from app.solver.compare import compare
 from app.solver.extras import has_extras, solve_extras
@@ -11,8 +12,10 @@ def is_classic(scene: Scene) -> bool:
     on a rising or flat surface (with a push or a post spring), that block over a pulley to a hanging block, or two
     hanging blocks over a pulley. Everything else (a wall, a ball that rolls, a pulley with mass or a rope tied to a
     post, too) goes to the general solver, and a pendulum, a seesaw, a car, a body that starts moving and dominoes or
-    bricks to `extras`."""
+    bricks to `extras`. In a fluid every scene goes to the general solver, which buoys its bodies up."""
     bodies, ropes = scene.bodies, scene.ropes
+    if in_fluid(scene):
+        return False
     if any(is_wall(surface) for surface in scene.surfaces) or any(is_round(body) for body in bodies) or any(is_heavy(p) for p in scene.pulleys):
         return False
     if scene.tethers or has_extras(scene):

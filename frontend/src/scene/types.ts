@@ -10,7 +10,15 @@ export type Scene = {
   tethers: Tether[];
   /** Rows of dominoes and walls of bricks (absent in scenes saved before them). */
   pieces?: Pieces[];
+  /**
+   * The fluid that fills the whole scene: it pushes every body up (buoyancy) and drags on a body moving through it.
+   * Absent (scenes saved before fluids) is a vacuum.
+   */
+  medium?: Medium;
 };
+
+/** What fills a scene: nothing, or air, water, olive oil or honey (see scene/fluids.ts). */
+export type Medium = "vacuum" | "air" | "water" | "oil" | "honey";
 
 export type Surface = {
   id: string;
@@ -58,6 +66,11 @@ export type Body = {
   /** Its velocity when the scene is let go, in m/s (x to the right, y up); absent for a body that starts at rest. */
   vx?: number;
   vy?: number;
+  /**
+   * Its volume in litres, which sets how hard a fluid buoys it up and drags on it; absent is DEFAULT_VOLUME. A body is
+   * drawn as wide as a block whatever its volume.
+   */
+  volume?: number;
   /**
    * Analyze's moving copy only, never stored or sent: how far a round body has turned since release, in degrees
    * clockwise on the screen (as Konva rotates).

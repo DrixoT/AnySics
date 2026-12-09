@@ -26,6 +26,7 @@ import { DescribeBox } from "../describe/DescribeBox";
 import { DescribeNotes } from "../describe/DescribeNotes";
 import { SketchLayer } from "../describe/SketchLayer";
 import { useDescribe } from "../describe/describe";
+import { mediumOf } from "../scene/fluids";
 
 export function Stage({ children }: { children?: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null), stageRef = useRef<Konva.Stage>(null);
@@ -81,6 +82,8 @@ export function Stage({ children }: { children?: ReactNode }) {
   }, [mode, build, exercise]);
 
   return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop} >
+    {/* The fluid the scene is in washes the board under the drawing. */}
+    <div aria-hidden="true" className="fluid-tint" data-medium={mediumOf(scene)} />
     {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default", opacity: sketching ? 0.25 : 1, transition: "opacity var(--dur-ui) var(--ease-out-expo)" }}>
       <Layer><Group x={transform.offsetX} y={transform.offsetY} scaleX={transform.scale} scaleY={transform.scale}><SceneDrawing scene={scene} tokens={tokens} selectionId={build.selectionId} onSelect={(elementId) => useSceneStore.getState().select(elementId)} renderElements={() => <BuildLayer
         build={build} scene={scene} motionScene={mode === "analyze" && analyze.moving ? analyze.analysisScene : scene} mode={mode} tokens={tokens} transform={transform} size={size}

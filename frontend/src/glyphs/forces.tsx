@@ -4,7 +4,7 @@ import { forceColor, forceSymbol } from "../canvas/forces";
 import { useThemeTokens } from "../theme";
 
 const base = { viewBox: "0 0 44 28", width: 44, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
-export const forceNames: Record<StudentForce["type"], string> = { gravity: "Weight", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", motion: "Force of motion", air: "Air resistance" };
+export const forceNames: Record<StudentForce["type"], string> = { gravity: "Weight", normal: "Normal force", friction: "Friction", tension: "Tension", applied: "Applied force", spring: "Spring force", buoyancy: "Buoyancy", drag: "Drag", motion: "Force of motion", air: "Air resistance" };
 
 export function ForceGlyph({ type, ...props }: SVGProps<SVGSVGElement> & { type: StudentForce["type"] }) {
   const tokens = useThemeTokens(), ink = forceColor(type, tokens), mark = forceSymbol(type);

@@ -100,14 +100,34 @@ describe("the seesaw", () => {
     expect(placed).toMatchObject({ kind: "surface", element: { x: 200, y: 300, length: 400, angleDeg: 0, pivot: .5, mass: 0 } });
     expect(validate({ ...empty([]), surfaces: [placed.kind === "surface" ? placed.element : floor] })).toEqual([]);
   });
-  it("offers its plank's mass and its pivot, in metres from its left end, instead of an angle", () => {
+  it("offers its starting tilt, as far as its low end resting on its ground, its plank's mass and its pivot, in metres from its left end", () => {
     const plank: Surface = { id: "s1", x: 0, y: 300, length: 400, angleDeg: 0, muS: .5, muK: .4, pivot: .5, mass: 0 }, scene = empty([plank]);
+    // A 200-unit arm on a fulcrum 64 high: asin(64 / hypot(200, 8)) - atan(8 / 200).
+    const most = (Math.asin(64 / Math.hypot(200, 8)) - Math.atan2(8, 200)) * 180 / Math.PI;
     expect(scrubberSpecs(scene, "s1")).toEqual([
+      { kind: "tilt", id: "s1", value: 0, min: -most, max: most },
       { kind: "plankMass", id: "s1", value: 0 }, { kind: "pivot", id: "s1", value: 5, min: .5, max: 9.5 },
       { kind: "muS", id: "s1", value: .5 }, { kind: "muK", id: "s1", value: .4 },
     ]);
+    expect(most).toBeCloseTo(16.36, 2);
     expect(edited(scene, () => writeValue("pivot", "s1", 7)).surfaces[0].pivot).toBeCloseTo(.7);
     expect(edited(scene, () => writeValue("plankMass", "s1", 5)).surfaces[0].mass).toBe(5);
+  });
+  it("tilts about its pivot, which stays put, no further than its low end resting on its ground", () => {
+    const plank: Surface = { id: "s1", x: 0, y: 300, length: 400, angleDeg: 0, muS: .5, muK: .4, pivot: .5, mass: 0 }, scene = empty([plank]);
+    const tilted = edited(scene, () => writeValue("tilt", "s1", 10)).surfaces[0], pivot = { x: 200, y: 300 };
+    expect(tilted.angleDeg).toBe(10);
+    // Its pivot is where it was: the plank runs from its start through the pivot.
+    expect(tilted.x + 200 * Math.cos(10 * Math.PI / 180)).toBeCloseTo(pivot.x);
+    expect(tilted.y - 200 * Math.sin(10 * Math.PI / 180)).toBeCloseTo(pivot.y);
+    expect(validate(empty([tilted]))).toEqual([]);
+    // Too far: held at the most it may tilt; past that by hand, the scene says so.
+    expect(edited(scene, () => writeValue("tilt", "s1", -40)).surfaces[0].angleDeg).toBeCloseTo(-16.36, 2);
+    expect(validate(empty([{ ...tilted, angleDeg: 30 }])).map(({ code }) => code)).toEqual(["seesaw_tilt"]);
+    // Moving its pivot keeps its tilt, as far as the shorter side then allows.
+    const moved = edited(empty([tilted]), () => writeValue("pivot", "s1", 8)).surfaces[0];
+    expect(moved.pivot).toBeCloseTo(.8);
+    expect(moved.angleDeg).toBeCloseTo(10);
   });
 });
 

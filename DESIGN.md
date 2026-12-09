@@ -75,10 +75,23 @@ All colours are CSS variables defined on `:root` (light) and `.dark`
 | Friction | f | #C2552B | #F08A62 |
 | Tension | T | #6B7A14 | #B9CB4A |
 | Applied | F | #7E3F8C | #C98AD6 |
+| Buoyancy | Fb | #2A7AB8 | #72B6EA |
+| Drag | Fd | #A8336A | #E57AAA |
 | Signal (flags, invalid, errors) | | #C8322B | #F07068 |
 
 Misconception glyphs (motion streaks, wind) use Muted Ink: they are not
 real forces and must not borrow a force colour.
+
+### Fluid hues (the canvas wash and the medium picker's swatches only)
+
+| Fluid | Hue | Wash, light | Wash, dark |
+|---|---|---|---|
+| Air | #7FA7C9 | 8% | 6% |
+| Water | #3F8FD0 | 12% | 10% |
+| Oil | #C9A227 | 14% | 9% |
+| Honey | #D0841A | 20% | 11% |
+
+A vacuum has no hue and no wash. A hue never fills an arrow, a body or text.
 
 Rules: no pure black, no neon glows, no gradients on text, no purple-blue
 AI glow. Shadows are tinted from Ink at low alpha.
@@ -139,16 +152,41 @@ AI glow. Shadows are tinted from Ink at low alpha.
   element as a dashed ghost with its snap target; where it cannot go (a
   fifth body, dominoes in the air) the ghost is Signal, nothing is placed
   and the feedback line says why.
+- **Medium picker:** the rail's third group, under another 40px Hairline:
+  one button of the same size, a glyph of a tank with a wave line and a
+  sunk box over the name of the fluid the scene is in (Vacuum, Air, Water,
+  Oil, Honey). It opens a 224px Panel popover to its right, aligned to its
+  bottom: a vertical segmented list of the five, each a 44px row with a
+  16px swatch in the fluid's hue (4px radius, Hairline border), its name in
+  Geist 14px and its density in mono at the right (`ρ 998 kg/m³`), the
+  current one in Cobalt. Each row's tooltip says what the fluid does to
+  the bodies; the tooltips wait until the pointer or a key moves in the
+  list. A choice closes the list and is one undo step. The whole scene is
+  in one fluid; a new scene is in a vacuum.
 - **Primary action:** 56px square, 8px radius, Cobalt fill, Panel glyph,
   fixed bottom-centre of the canvas with 24px clearance. Check glyph in
   Exercise, play glyph in Analyze, becomes replay or retry by state.
-- **Scrubber:** 44px tall inline chip next to the selected element: mono
-  symbol + mono value + muted unit. Drag horizontally to change, click to
-  type. Panel fill, hairline border, Cobalt border when active.
-- **Force ring:** seven 44px circular glyph buttons arranged evenly on a
+- **Scrubber:** 60px tall chip, 144px wide, next to the selected element.
+  Its first line is mono symbol + mono value + muted unit (a value from
+  1000 up shows whole: `m 25000 kg`); under it is its own line: a 2px
+  Hairline track with a 2px Cobalt run from zero (or from its least) to
+  the value, an 8 by 12 Cobalt handle (2px radius, Panel edge) at the
+  value, and the least and the most it may take at its two ends in mono
+  10px Muted Ink (`0.1` and `100000`). Drag the chip horizontally to nudge
+  it a step at a time, click it to type, or press or drag anywhere along
+  the line to jump there (one undo step); PageUp and PageDown move a tenth
+  of the line, Home and End go to its ends. A mass, a volume, a push and a
+  stiffness span powers of ten, so their line gives each power of ten the
+  same room, and a drag along it lands on two significant figures. Panel
+  fill, hairline border, Cobalt border when active, Signal while a typed
+  value is out of range.
+- **Force ring:** eight 44px circular glyph buttons arranged evenly on a
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
-  and wind glyphs have no symbol.
+  and wind glyphs have no symbol. In a fluid the ring holds nine: buoyancy
+  and drag join it and wind leaves it, since the fluid's resistance is its
+  drag; the fluid is then an agent the student can name, with a drop glyph
+  and the fluid's name.
 - **Flag:** small pennant in Signal colour with a chevron feed-forward.
   A filled pennant at an arrow head marks a drawn arrow that is wrong
   (extra, misdirected, wrong agent, wrong size). An outlined pennant at the
@@ -273,14 +311,20 @@ AI glow. Shadows are tinted from Ink at low alpha.
   clear of ropes and the pulley. A pulley's own cluster, and a pendulum's,
   takes the side the rest of the scene leaves clear, and the pulley's `μ 0`
   chip moves off the wheel's upper right when the cluster or a rope is
-  there. The scrubbers by element: a body's m (with the μs and μk under a
-  stacked block) and, for a body free to move (no rope or rope to a post
+  there. A body's m runs from 0.1 kg to 100000 kg (100 t), a pulley's and
+  a seesaw plank's M from 0 as far, and each domino's or brick's m from
+  0.01 kg to 1000 kg. The scrubbers by element: a body's m (with the μs
+  and μk under a stacked block) and, for a body free to move (no rope or rope to a post
   holds it, it hangs from no spring, it sits on nothing and carries
   nothing; a spring to a post along its surface may hold it), its
   starting speed: v
   along its surface (negative runs back toward the surface's start), or vx
-  and vy in the air; a surface's θ, μs and μk, a seesaw's plank mass M and
-  pivot d (metres from its left end) in place of θ; a push's F, a spring's
+  and vy in the air; in a fluid, right after m, every body's volume V in
+  litres (0.5 L when not set, 0.01 L to 100000 L), which sets how hard the
+  fluid buoys it up and drags on it; a surface's θ, μs and μk, a seesaw's
+  starting tilt θ (whole degrees, positive with its right end up, at most
+  until its low end rests on its ground and never past 45°), plank mass M
+  and pivot d (metres from its left end); a push's F, a spring's
   k, a pulley's M; a pendulum's θ (from straight down, at most 80°) and L
   (from the hook to the ball's centre, 1.2 m to 6 m), on its rope; a row of
   dominoes' n, a wall's n with a Muted horizontal arrow (how long) and n
@@ -358,9 +402,13 @@ AI glow. Shadows are tinted from Ink at low alpha.
   rope or the ball is hovered or selected) carries the whole pendulum, and
   dragging the ball swings it, at most 80° out, its rope 1.2 m to 6 m.
 - Seesaw: a plank on a triangular fulcrum that stands on a hatched ground
-  of its own, 64 below the plank. In Build it stays level: its end handle
-  only makes it longer or shorter, its fulcrum standing where it stands,
-  and a Cobalt handle at its pivot slides along it.
+  of its own, 64 below the plank. It starts level unless the student tilts
+  it: its end handle makes it longer or shorter and turns it about its
+  pivot to where the pointer is (level within 2°, whole degrees, at most
+  until its low end rests on its ground), its fulcrum standing where it
+  stands; the θ chip sets the same tilt. A Cobalt handle at its pivot
+  slides along it, and the plank keeps its tilt about the new pivot as far
+  as its ground there allows. Analyze lets it go from that tilt.
 - Dominoes and bricks: small Panel boxes outlined in Ink at 1.5px;
   dominoes 10 by 52 with a Muted line across the middle, 34 apart; bricks
   36 by 18 in courses. A row slides along its surface when dragged (its
@@ -404,7 +452,23 @@ AI glow. Shadows are tinted from Ink at low alpha.
   one scale over the whole run; the spring's arrow reads its value then
   (`Fs = 5708.2 N`), and the `a` arrow hides while `a` is zero (a car
   passing the natural length). The free-body view sums the same instant.
+- Fluid run: in a fluid every body feels buoyancy (`Fb`, straight up from
+  its centre, the weight of the fluid its volume takes the room of) and,
+  while it moves, drag (`Fd`, against its motion, growing with speed: a
+  viscous part 3πμd v plus a form part ½ρC A v², d and A from its
+  volume and C from its shape). Bodies speed up toward
+  their terminal speed instead of at one `a`, so the run plays the real
+  motion for up to 6 s, ending when the first body reaches a limit (a
+  heavy box landing while a light one is still on its way). Its arrows,
+  `a` and labels are those of each instant, on one scale over the whole
+  run, and the drag's arrow reads its value then (`Fd = 4.9 N`). Setups
+  the physics engine plays (cars, pendulums, seesaws, dominoes, bricks,
+  bodies thrown or let go in the air) get the same buoyancy and drag each
+  step.
 - `g 9.8 m/s²` sits in the bottom-left corner of the canvas in Muted Ink.
+  In a fluid the fluid's name and density follow it on the same line
+  (`Water ρ 998 kg/m³`); in Build, clicking them opens the medium picker.
+  The fluid washes the whole canvas in its hue, under the drawing.
 
 ## 6. Layout Principles
 
@@ -445,7 +509,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
 ## 8. Anti-Patterns (Banned)
 
 No headings, section titles or empty-state copy; the only labels are the
-tool and mode names, Describe, Sketch and its Pen and Text, and the
+tool and mode names, the fluid names (Vacuum, Air, Water, Oil, Honey),
+Describe, Sketch and its Pen and Text, and the
 only helper text is the tooltips, the key dialog's sentence, the describe
 box's line, Sketch's line and the
 first-run guide. No

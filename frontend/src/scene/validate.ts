@@ -1,4 +1,5 @@
 import type { Body, Pieces, Pulley, Scene, Shape, Surface, Tether, ValidationIssue } from "./types";
+import { MEDIA, VOLUME_RANGE } from "./fluids";
 
 const messages = {
   too_many_bodies: "Use at most four blocks.",
@@ -14,6 +15,7 @@ const messages = {
   rope_same_surface: "Tie two blocks on one surface straight to each other, without a pulley.",
   angle_range: "Keep the slope between -75° and 75°, or stand it up as a wall at 90°.",
   mass_positive: "Give every block a mass above zero.",
+  volume_range: "Give every body a volume from 0.01 L to 100000 L.",
   pulley_mass: "Give the pulley a mass of zero or more.",
   friction_order: "Keep 0 ≤ μk ≤ μs ≤ 1.5.",
   unknown_surface: "Place the block on a surface.",
@@ -39,7 +41,7 @@ const messages = {
   pieces_mass: "Give each domino or brick a mass above zero.",
   pieces_slope: "Stand dominoes or bricks on a surface no steeper than 30°.",
   pieces_fit: "Keep the dominoes or bricks on their surface, clear of the blocks and of each other.",
-  seesaw_level: "Start a seesaw level, with its fulcrum along it.",
+  seesaw_tilt: "Start a seesaw with its fulcrum along it, tilted at most until its low end rests on its ground.",
   seesaw_mass: "Give the seesaw's plank a mass of zero or more.",
   seesaw_load: "On a seesaw, put blocks or balls only, with no rope, spring or block on top.",
   speed_range: "Keep a starting speed under 40 m/s.",
@@ -58,6 +60,8 @@ export const DOMINO = { width: 10, height: 52 }, DOMINO_STEP = 34, BRICK = { wid
 export const PIECE_LIMITS = { dominoes: { count: 12, rows: 1 }, bricks: { count: 6, rows: 8 } } as const;
 /** A seesaw's fulcrum: how far its ground lies below the plank, and the plank's thickness under its surface line. */
 export const FULCRUM = 64, PLANK = 8;
+/** The steepest a seesaw may start, in degrees, on a side whose end is too short to reach its ground. */
+export const SEESAW_TILT = 45;
 /** A pendulum's stand: how far below the bob's lowest point its foot stands, and how far its post stays clear of the swing. */
 export const STAND_CLEAR = 24, STAND_ROOM = 16;
 /** The steepest a slope with dominoes or bricks may be, the fastest start (m/s), and the widest swing (degrees). */
@@ -105,7 +109,8 @@ export function validate(scene: Scene): ValidationIssue[] {
     if ((surface.angleDeg < -75 || surface.angleDeg > 75) && Math.abs(surface.angleDeg) !== 90) issues.push(issue("angle_range", surface.id));
     if (!(0 <= surface.muK && surface.muK <= surface.muS && surface.muS <= 1.5)) issues.push(issue("friction_order", surface.id));
     if (isSeesaw(surface)) {
-      if (surface.angleDeg !== 0 || !(0.05 <= surface.pivot! && surface.pivot! <= 0.95)) issues.push(issue("seesaw_level", surface.id));
+      const tilt = 0.05 <= surface.pivot! && surface.pivot! <= 0.95 ? seesawTilt(surface) : null;
+      if (!tilt || surface.angleDeg < tilt.min - 1e-6 || surface.angleDeg > tilt.max + 1e-6) issues.push(issue("seesaw_tilt", surface.id));
       if ((surface.mass ?? 0) < 0) issues.push(issue("seesaw_mass", surface.id));
     }
   }
@@ -118,6 +123,7 @@ export function validate(scene: Scene): ValidationIssue[] {
 
   for (const body of scene.bodies) {
     if (body.mass <= 0) issues.push(issue("mass_positive", body.id));
+    if (body.volume != null && !(VOLUME_RANGE.min - 1e-9 <= body.volume && body.volume <= VOLUME_RANGE.max + 1e-9)) issues.push(issue("volume_range", body.id));
     if (Math.hypot(body.vx ?? 0, body.vy ?? 0) > TOP_SPEED) issues.push(issue("speed_range", body.id));
     else if (isMoving(body) && (stays(body) || !!body.onBodyId || carries(body))) issues.push(issue("speed_tied", body.id));
     if (isCar(body) && (!!body.onBodyId || carries(body))) issues.push(issue("car_alone", body.id));
@@ -206,6 +212,19 @@ export function validate(scene: Scene): ValidationIssue[] {
   return [...issues, ...piecesIssues(scene)];
 }
 
+/**
+ * How far a seesaw may start tilted, in degrees: `max` with its left end down (the plank rising to the right, as a
+ * positive angle does) and `min` with its right end down, each as far as that end's lower corner coming to rest on the
+ * fulcrum's ground (FULCRUM below the pivot, the plank PLANK thick under its top line), and never past SEESAW_TILT.
+ */
+export function seesawTilt(surface: Surface) {
+  const side = (arm: number) => {
+    const reach = Math.hypot(arm, PLANK);
+    return reach <= FULCRUM ? SEESAW_TILT : Math.min(SEESAW_TILT, (Math.asin(FULCRUM / reach) - Math.atan2(PLANK, arm)) * 180 / Math.PI);
+  };
+  return { min: -side((1 - surface.pivot!) * surface.length), max: side(surface.pivot! * surface.length) };
+}
+
 /** How far from straight down (degrees, positive when the block hangs out to the right of its hook) a pendulum's rope holds its block; null for any other rope. */
 export function swingOf(scene: Scene, tether: Tether) {
   const body = scene.bodies.find(({ id }) => id === tether.bodyId);
@@ -266,11 +285,11 @@ export function validScene(value: unknown): value is Scene {
     const named = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
     const optional = (item: object, keys: string[]) => keys.every((key) => (item as Record<string, unknown>)[key] == null || Number.isFinite((item as Record<string, unknown>)[key]));
     const pieces = scene.pieces ?? [];
-    return scene.version === 2 && Number.isFinite(scene.g) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers, pieces].every(Array.isArray)
+    return scene.version === 2 && Number.isFinite(scene.g) && (scene.medium === undefined || MEDIA.includes(scene.medium)) && [scene.surfaces, scene.bodies, scene.pulleys, scene.ropes, scene.appliedForces, scene.springs, scene.tethers, pieces].every(Array.isArray)
       && scene.surfaces.every((item) => named(item, ["id"]) && finite(item, ["x", "y", "length", "angleDeg", "muS", "muK"]) && item.length > 0 && optional(item, ["pivot", "mass"]) && (item.gapFrom == null || typeof item.gapFrom === "string"))
       && scene.bodies.every((item) => named(item, ["id", "label"]) && finite(item, ["mass", "s", "x", "y"]) && (item.surfaceId === null || typeof item.surfaceId === "string")
         && (item.onBodyId == null || typeof item.onBodyId === "string") && [item.muS, item.muK].every((value) => value == null || Number.isFinite(value))
-        && (item.shape === undefined || SHAPES.includes(item.shape)) && optional(item, ["vx", "vy"]))
+        && (item.shape === undefined || SHAPES.includes(item.shape)) && optional(item, ["vx", "vy", "volume"]))
       && pieces.every((item) => named(item, ["id", "surfaceId"]) && (item.kind === "dominoes" || item.kind === "bricks") && finite(item, ["s", "count", "mass"]) && optional(item, ["rows"]))
       && scene.pulleys.every((item) => named(item, ["id"]) && finite(item, ["x", "y"]) && (item.mass === undefined || Number.isFinite(item.mass)))
       && scene.ropes.every((item) => named(item, ["id", "fromBodyId", "toBodyId"]) && (item.pulleyId === null || typeof item.pulleyId === "string"))

@@ -4,12 +4,14 @@ import { PLANK, isMoving, pieceSize } from "../scene/validate";
 import type { Body, Scene, Surface } from "../scene/types";
 import type { Analysis } from "./api";
 import { withSpringMotion } from "./oscillation";
+import { buoyancy, dragTerms, inFluid } from "../scene/fluids";
 
 /**
  * Analyze plays out with a rigid-body physics engine (planck.js, a port of Box2D) what keeps no one acceleration for
  * long: dominoes and bricks knocked over, a pendulum swinging, a seesaw tipping, a car jumping a gap, any body that
  * starts with a speed. The run is worked out once, in metres with y up at a fixed step, and kept as frames 1/60 s apart
- * that the canvas, the time track and the graphs all read.
+ * that the canvas, the time track and the graphs all read. In a fluid every body is buoyed up and dragged back at each
+ * step (a seesaw's plank, dominoes and bricks are left out, as the solver leaves them out).
  */
 
 /** Seconds between kept frames, and engine steps in each. */
@@ -217,6 +219,8 @@ function simulate(scene: Scene): PhysicsRun | null {
     return item;
   });
   const byId = new Map(scene.bodies.map((body, index) => [body.id, items[index]]));
+  // The fluid's push up on each body and its drag terms (see scene/fluids.ts).
+  const fluid = inFluid(scene) ? scene.bodies.map((body, index) => ({ item: items[index], lift: buoyancy(scene, body), mass: body.mass, ...dragTerms(scene, body) })) : [];
 
   // A pendulum's rope holds its block at its length from the hook, so the block turns about the hook as one piece.
   // A rope to a post or to a hook above only pulls: it never lets its block get further than its length away.
@@ -237,7 +241,7 @@ function simulate(scene: Scene): PhysicsRun | null {
   });
 
   // Where the scene ends: past this, a body has left the view for good.
-  const bounds = sceneBounds(scene), leftAt = { minX: bounds.minX - 800, maxX: bounds.maxX + 800, maxY: bounds.maxY + 600 };
+  const bounds = sceneBounds(scene), leftAt = { minX: bounds.minX - 800, maxX: bounds.maxX + 800, minY: bounds.minY - 800, maxY: bounds.maxY + 600 };
   const startAngles = items.map((item, index) => (wheelsOf.get(scene.bodies[index].id)?.[0] ?? item).getAngle());
   const record = (): PhysicsFrame => ({
     bodies: items.map((item, index) => {
@@ -266,20 +270,28 @@ function simulate(scene: Scene): PhysicsRun | null {
   for (let index = 1; ; index++) {
     for (let step = 0; step < SUBSTEPS; step++) {
       for (const { body, force } of pushes) body.applyForceToCenter(force, true);
+      // The drag b v + c v² against the velocity, taken implicitly (v / (1 + k dt), k = (b + c v)/m), so a thick fluid
+      // slows a light body to its terminal speed without overshooting, however short its time constant.
+      for (const { item, lift, mass, b, c } of fluid) {
+        const velocity = item.getLinearVelocity(), speed = velocity.length(), k = (b + c * speed) / mass, hold = mass * k / (1 + k * PHYSICS_FRAME / SUBSTEPS);
+        item.applyForceToCenter(new Vec2(-hold * velocity.x, lift - hold * velocity.y), true);
+      }
       world.step(PHYSICS_FRAME / SUBSTEPS, 10, 8);
     }
     frames.push(record());
     const t = index * PHYSICS_FRAME;
     for (const item of tracked) {
       const at = units(item.getPosition());
-      if (at.y > leftAt.maxY || at.x < leftAt.minX || at.x > leftAt.maxX) gone.add(item);
+      if (at.y > leftAt.maxY || at.y < leftAt.minY || at.x < leftAt.minX || at.x > leftAt.maxX) gone.add(item);
     }
     if (bob) {
       // A pendulum turns back at each end of its swing: four turns are two full swings.
       const spin = bob.getAngularVelocity(), now = Math.abs(spin) < 1e-6 ? 0 : Math.sign(spin);
       if (now && sign && now !== sign) turns++;
       if (now) sign = now;
-      if (turns >= 4 || t >= PENDULUM_CAP) { end = t; break; }
+      // In a thick fluid the swing dies away, or creeps down without ever swinging back: once it hangs still, the run ends.
+      still = fluid.length && resting(bob) ? still + PHYSICS_FRAME : 0;
+      if (turns >= 4 || t >= PENDULUM_CAP || still >= SETTLE) { end = t; break; }
       continue;
     }
     // A car that has flown for a moment and comes down on its wheels runs on a little, then the run ends.

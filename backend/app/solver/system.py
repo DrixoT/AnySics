@@ -24,12 +24,17 @@ parting blocks, and holding or slipping friction is solved as a linear system, a
 is consistent (taut ropes pull, touching blocks push, held friction stays within μs·N, slipping blocks slip the way
 their friction assumes) wins, preferring friction that holds and links that stay. All bodies start at rest, so the
 accelerations found at release stay the same for the whole run (only a spring changes its force as it stretches).
+
+In a fluid (see `app.fluids`) every body is buoyed up, so it presses and pulls with its weight less the fluid's push,
+m g - B, while its inertia stays m. Drag grows with speed from nothing at rest, so at release it acts only on a body
+that already moves (a car, say), against its velocity; the accelerations found are then those of the instant of release.
 """
 
 from dataclasses import dataclass, field
 from itertools import product
 from math import atan2, copysign, cos, degrees, hypot, radians, sin
 
+from app.fluids import buoyancy, drag, drag_terms, fluid_name, in_fluid, terminal_speed
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, PULLEY_ROLL, ROLL_FACTOR, Analysis, Body, Force, Motion, Pulley, Scene, Spring, Surface, friction_pair, is_car, is_heavy, is_round,
     is_wall,
@@ -79,6 +84,8 @@ class Member:
     spring: Spring | None = None
     spring_force: float = 0.0  # along e
     roll: float | None = None  # k in I = k·m·r² for a round body on a surface, which friction turns as well as pushes
+    lift: float = 0.0  # the fluid's push up on it (N), its buoyancy
+    drag: tuple[float, float] | None = None  # the fluid's drag on it at release (N, x and y), for a body that already moves
 
 
 @dataclass
@@ -277,7 +284,14 @@ class System:
             else:
                 member = Member(body, "air", (0.0, 1.0), None, 90.0)
             mass = float(body.mass)
-            member.known = -mass * g * member.e[1]
+            # In a fluid it is buoyed up, so its weight pulls with m g - B; drag acts on it only if it already moves.
+            member.lift = buoyancy(scene, body)
+            member.known = -(mass * g - member.lift) * member.e[1]
+            speed = hypot(float(body.vx), float(body.vy))
+            if speed > 1e-9 and in_fluid(scene):
+                resist = drag(scene, body, speed)
+                member.drag = (-resist * float(body.vx) / speed, -resist * float(body.vy) / speed)
+                member.known += member.drag[0] * member.e[0] + member.drag[1] * member.e[1]
             force = pushes.get(body.id)
             if force is not None:
                 fx, fy = float(force.magnitude) * cos(radians(float(force.angleDeg))), float(force.magnitude) * sin(radians(float(force.angleDeg)))
@@ -292,7 +306,9 @@ class System:
             if member.n is None:
                 continue
             body, force = member.body, pushes.get(member.body.id)
-            across = -float(body.mass) * g * member.n[1]
+            across = -(float(body.mass) * g - member.lift) * member.n[1]
+            if member.drag is not None:
+                across += member.drag[0] * member.n[0] + member.drag[1] * member.n[1]
             if force is not None:
                 across += float(force.magnitude) * (cos(radians(float(force.angleDeg))) * member.n[0] + sin(radians(float(force.angleDeg))) * member.n[1])
             loaded = next((m for m in self.members.values() if m.base is not None and m.base.id == body.id), None)
@@ -300,6 +316,10 @@ class System:
             wall = is_wall(member.surface)
             if wall and abs(normal) <= EPSILON:
                 normal = 0.0  # nothing presses the block against the wall, so it slides down it with no friction
+            elif normal <= EPSILON and force is None and member.lift > 0:
+                self.failure = (f"The {body.shape} is lighter than {fluid_name(scene)} it takes the room of, so it floats up off "
+                                f"what it rests on: give it more mass or less volume.")
+                return
             elif normal <= EPSILON:
                 if wall:
                     self.failure = ("The push pulls the top block off the block under it, so aim it at the wall." if member.kind == "stacked"
@@ -625,6 +645,9 @@ def _answer(system: System, outcome: Outcome) -> Analysis:
     for body_id, member in system.members.items():
         body = member.body
         add(body_id, "gravity", float(body.mass) * g, 270, "earth")
+        add(body_id, "buoyancy", member.lift, 90, "fluid")
+        if member.drag is not None:
+            add(body_id, "drag", hypot(*member.drag), degrees(atan2(member.drag[1], member.drag[0])), "fluid")
         if member.kind == "surface":
             add(body_id, "normal", member.normal, member.theta + 90, member.surface.id)
         elif member.kind == "stacked":
@@ -683,8 +706,15 @@ def _answer(system: System, outcome: Outcome) -> Analysis:
         acceleration=_round(acceleration),
         tension=None if tension is None else _round(tension),
         motion=motion,
-        hint=_hint(system, outcome, groups, moving, drive, limit, single),
+        hint=_fluid_hint(system, _hint(system, outcome, groups, moving, drive, limit, single), moving),
     )
+
+
+def _fluid_hint(system: System, hint: str, moving: dict[str, float]) -> str:
+    """In a fluid, a sentence on what moves says that its acceleration is the one it starts with, which the drag wears down."""
+    if not moving or not in_fluid(system.scene) or "drag" in hint or not hint.endswith("."):
+        return hint
+    return f"{hint[:-1]} at first, less as the drag of {fluid_name(system.scene)} grows with the speed."
 
 
 def _hint(system: System, outcome: Outcome, groups: list[list[str]], moving: dict[str, float], drive: float, limit: float, single: bool) -> str:
@@ -777,11 +807,16 @@ def _moving_hint(system: System, outcome: Outcome, groups: list[list[str]], movi
                 return f"The spring's {abs(pull):.1f} N {word} and the {weight:.1f} N weight leave a net force, so the {thing} sets off {_way(member, a)} at {abs(a):.2f} m/s²."
             push = next((f for f in scene.appliedForces if f.bodyId == member.body.id), None)
             if not moving:
+                if member.lift > 0 and push is None:
+                    return f"{_capital(fluid_name(scene))} pushes the {thing} up with {member.lift:.1f} N, as much as its {weight:.1f} N weight, so it floats where it is."
                 return f"The {weight:.1f} N weight is balanced, so the {thing} stays where it is."
             a = moving[member.body.id]
+            if push is None and member.lift > 0:
+                return _sinking(system, member, a)
             if push is None:
                 return f"Only gravity acts, so the {thing} falls at {abs(a):.2f} m/s²."
-            return f"The {float(push.magnitude):.1f} N push and the {weight:.1f} N weight leave {abs(a) * float(member.body.mass):.1f} N, so the {thing} accelerates {_way(member, a)} at {abs(a):.2f} m/s²."
+            buoyed = f", the {weight:.1f} N weight and the {member.lift:.1f} N buoyancy" if member.lift > 0 else f" and the {weight:.1f} N weight"
+            return f"The {float(push.magnitude):.1f} N push{buoyed} leave {abs(a) * float(member.body.mass):.1f} N, so the {thing} accelerates {_way(member, a)} at {abs(a):.2f} m/s²."
 
     # On level ground every pull along the track comes from a hand: call it a push, as students do.
     pushed_on_flat = bool(scene.appliedForces) and all(m.kind != "air" and abs(m.theta) < 1e-9 for m in members.values())
@@ -831,6 +866,8 @@ def _moving_hint(system: System, outcome: Outcome, groups: list[list[str]], movi
 
     falling = [m for m in members.values() if m.kind == "air" and m.spring is None]
     if len(falling) == len(members) > 1 and not system.links and not scene.appliedForces:
+        if in_fluid(scene):
+            return _falling_apart(system, falling, moving)
         return (f"Only its weight acts on each of them, so they all fall at {system.g:.2f} m/s² whatever their mass: a heavier one "
                 f"is pulled harder but has more mass to get moving, so dropped from the same height they land together.")
 
@@ -849,3 +886,45 @@ def _moving_hint(system: System, outcome: Outcome, groups: list[list[str]], movi
         else:
             parts.append(f"{names} {'move' if len(group) > 1 else 'moves'} at {abs(moving[lead]):.2f} m/s²")
     return f"The {'bodies' if round_ids else 'blocks'} do not all move together: {', '.join(parts)}."
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _top_speed(system: System, member: Member, a: float) -> float | None:
+    """The speed at which the fluid's drag on a body falling or rising on its own balances the rest of the pull on it."""
+    b, c = drag_terms(system.scene, member.body)
+    return terminal_speed(abs(a) * float(member.body.mass), b, c)
+
+
+def _sinking(system: System, member: Member, a: float) -> str:
+    """A body on its own in a fluid, let go from rest: its weight against the fluid's push, and the speed its drag holds it to."""
+    weight, thing, fluid = float(member.body.mass) * system.g, member.body.shape, fluid_name(system.scene)
+    top = _top_speed(system, member, a)
+    going = "rises" if a > 0 else "falls" if system.scene.medium == "air" else "sinks"
+    steady = "" if top is None else f", and as it speeds up the drag grows until it {going} steadily at {top:.2f} m/s"
+    if a > 0:
+        return (f"{_capital(fluid)} pushes the {thing} up with {member.lift:.1f} N, more than its {weight:.1f} N weight, so it starts "
+                f"rising at {abs(a):.2f} m/s²{steady}.")
+    return (f"Gravity pulls the {thing} down with {weight:.1f} N and {fluid} pushes it up with {member.lift:.1f} N, so it starts "
+            f"{'falling' if system.scene.medium == 'air' else 'sinking'} at {abs(a):.2f} m/s²{steady}.")
+
+
+def _falling_apart(system: System, falling: list[Member], moving: dict[str, float]) -> str:
+    """Bodies dropped side by side in a fluid: each starts at its own acceleration and the drag holds each to its own top speed."""
+    scene, fluid = system.scene, fluid_name(system.scene)
+    parts = []
+    for member in sorted(falling, key=lambda item: _label(scene, item.body.id)):
+        name, a = _label(scene, member.body.id), moving.get(member.body.id, 0.0)
+        if abs(a) <= 1e-9:
+            parts.append(f"{name} floats where it is")
+            continue
+        top = _top_speed(system, member, a)
+        verb = "rises" if a > 0 else "falls" if scene.medium == "air" else "sinks"
+        parts.append(f"{name} {verb} at first at {abs(a):.2f} m/s²" + ("" if top is None else f" and never faster than {top:.2f} m/s"))
+    if scene.medium == "air":
+        return (f"In {fluid} each body is buoyed up a little and dragged back more the faster it goes, so they fall almost but not "
+                f"quite together: {', '.join(parts)}.")
+    return (f"In {fluid} each body is buoyed up by the fluid it takes the room of and dragged back more the faster it goes, and "
+            f"that matters less for a heavier one of the same size, so they no longer fall together: {', '.join(parts)}.")

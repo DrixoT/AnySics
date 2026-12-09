@@ -47,6 +47,10 @@ export function PendulumGlyph(props: GlyphProps) {
 export function SeesawGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M3 15 25 9.5" /><path d="M14 13l-4.5 8h9Z" /><path d="M4 21h20" /></svg>;
 }
+/** The fluid a scene is in: a tank's walls and floor with waves across it, a body sinking in it. */
+export function MediumGlyph(props: GlyphProps) {
+  return <svg {...base} {...props}><path d="M4 5v18c0 .6.4 1 1 1h18c.6 0 1-.4 1-1V5" /><path d="M7 10c2.3-1.6 4.7-1.6 7 0s4.7 1.6 7 0" strokeWidth="1.75" /><rect x="11" y="15" width="6" height="6" rx="1" strokeWidth="1.75" /></svg>;
+}
 /** A row of dominoes standing on end, the first one tipping into the next, each with its middle line. */
 export function DominoesGlyph(props: GlyphProps) {
   return <svg {...base} {...props}><path d="M2 24h24" /><g strokeWidth="1.75"><rect x="3.5" y="10" width="4" height="14" rx="1" transform="rotate(24 7.5 24)" /><rect x="12" y="10" width="4" height="14" rx="1" /><rect x="19.5" y="10" width="4" height="14" rx="1" /></g><path d="M12.8 17h2.4M20.3 17h2.4" strokeWidth="1" /></svg>;

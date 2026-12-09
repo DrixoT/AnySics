@@ -14,10 +14,11 @@ from typing import Literal
 
 from pydantic import Field
 
+from app.fluids import VOLUME_RANGE, Medium
 from app.schemas import (
     BODY_SIZE, CONTACT_TOLERANCE, FULCRUM, MAX_BODIES, MAX_PIECES, MAX_PULLEYS, MAX_ROPES, PIECE_LIMITS, PIECE_SLOPE, ROLL_FACTOR,
-    STAND_CLEAR, STAND_ROOM, TOP_SPEED, WIDEST_SWING, AppliedForce, Body, Pieces, Pulley, Rope, Scene, SchemaModel, Spring, Surface,
-    Tether, is_seesaw, is_wall, pieces_span, swing_of, validate_scene,
+    SEESAW_TILT, STAND_CLEAR, STAND_ROOM, TOP_SPEED, WIDEST_SWING, AppliedForce, Body, Pieces, Pulley, Rope, Scene, SchemaModel, Spring,
+    Surface, Tether, is_seesaw, is_wall, pieces_span, seesaw_tilt, swing_of, validate_scene,
 )
 
 Label = Literal["A", "B", "C", "D"]
@@ -32,7 +33,7 @@ class SketchSurface(SchemaModel):
     muK: float = Field(description="Kinetic friction coefficient, no larger than muS.")
     blocks: list[Label] = Field(description="Labels of the blocks resting on it, in order from its left end to its right end; on a wall, from the bottom up.")
     joinsPrevious: bool = Field(description="True when it starts where the previous surface in the list ends, as two slopes meet at the top of a double incline.")
-    seesaw: bool = Field(default=False, description="True for a plank resting on a fulcrum that tips: a seesaw or a lever. It is drawn level (angleDeg 0), on its own.")
+    seesaw: bool = Field(default=False, description="True for a plank resting on a fulcrum that tips: a seesaw or a lever, drawn on its own. angleDeg is its tilt as it is let go (0 for level) and risesTo its high end; it tilts at most until its low end rests on its ground, about 15 degrees for a 10 m plank pivoted in its middle.")
     pivotAt: float = Field(default=0.5, description="With seesaw: where its fulcrum is along it, from 0 at its left end to 1 at its right end; 0.5 for the middle.")
     massKg: float = Field(default=0, description="With seesaw: the plank's own mass in kg; 0 for a light plank.")
     afterGap: bool = Field(default=False, description="True when it starts across an empty gap from the previous surface's end, as the platform a jump lands on; joinsPrevious is then false.")
@@ -52,6 +53,7 @@ class SketchBlock(SchemaModel):
     headingDeg: float = Field(default=0, description="With speedMps: the way it moves at the start, in degrees counter-clockwise from the right (0 right, 90 up, 180 left, 270 down); on a surface only the way along it counts.")
     above: str | None = Field(default=None, description="For a body in the air (on and onBlock null) held over a surface it falls or lands on: that surface's id; else null.")
     heightM: float | None = Field(default=None, description="With above: how high the bottom of the body is above that surface, in m.")
+    volumeL: float | None = Field(default=None, description="Its volume in litres when the text gives it or its size (a ball 10 cm across is 0.52 L), which sets how hard a fluid buoys it up and drags on it; null for AnySics's 0.5 L.")
 
 
 class SketchPulley(SchemaModel):
@@ -116,6 +118,7 @@ class Sketch(SchemaModel):
     drawable: bool
     reason: str | None
     g: float
+    medium: Medium = Field(default="vacuum", description="The fluid the whole situation is in, which buoys every body up and drags on what moves through it: vacuum unless the text says otherwise; air when the text asks for air resistance or drag in air; water, oil or honey (syrup too) for a body in that liquid.")
     surfaces: list[SketchSurface]
     blocks: list[SketchBlock]
     pulleys: list[SketchPulley]
@@ -162,9 +165,9 @@ DEFAULT_REST = 3.0  # a post spring's natural length when the text gives none (m
 HOOK_REST = 1.5  # a ceiling spring's natural length when the text gives none (m)
 SHORTEST_SPRING = 0.6  # the canvas draws a spring at least 24 units (0.6 m) long
 HOOK_ROPE = 100  # how far above its block the hook of a rope tied to the ceiling is
-RANGES = {"mass": (0.1, 1000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0),
+RANGES = {"mass": (0.1, 100000.0), "angle": (0.0, 75.0), "mu": (0.0, 1.5), "force": (0.0, 1000.0), "k": (1.0, 2000.0), "g": (0.0, 100.0),
           "speed": (0.0, TOP_SPEED), "rope": (1.2, 6.0), "height": (0.5, 10.0), "gap": (0.5, 20.0), "rise": (-6.0, 6.0),
-          "piece": (0.01, 100.0), "pivot": (0.05, 0.95), "plank": (0.0, 1000.0)}
+          "piece": (0.01, 1000.0), "pivot": (0.05, 0.95), "plank": (0.0, 100000.0)}
 PIECE_GAP = 2 * GAP  # free run between a body and a row of dominoes or a wall of bricks on one surface
 NEAR_END = 20  # between a lone ball, car or moving body and the end of its surface it starts from
 SEESAW_END = 20  # between a seesaw's end and the block nearest it
@@ -314,8 +317,8 @@ class _Layout:
                 self.resting[spec.id].reverse()
         self.surface_of = {label: surface_id for surface_id, labels in self.resting.items() for label in labels}
         for index, spec in enumerate(self.surfaces):
-            if spec.seesaw and (float(spec.angleDeg) != 0 or (index > 0 and (spec.joinsPrevious or spec.afterGap))):
-                self.note("simplified", "A seesaw is drawn level, on its own.", spec.id)
+            if spec.seesaw and index > 0 and (spec.joinsPrevious or spec.afterGap):
+                self.note("simplified", "A seesaw is drawn on its own.", spec.id)
             elif spec.afterGap and index > 0 and not self.gapped(index):
                 self.note("simplified", "A wall or seesaw has no gap before it.", spec.id)
 
@@ -714,7 +717,7 @@ class _Layout:
     def surface_angle(self, spec: SketchSurface) -> float:
         steep = abs(float(spec.angleDeg))
         if spec.seesaw:
-            return 0.0
+            return self.signed_angle(spec)
         if _upright(spec):
             if steep != 90:
                 self.note("simplified", "The surface is so steep that it is drawn as an upright wall.", spec.id)
@@ -733,9 +736,11 @@ class _Layout:
         return round(s, 4), round(k, 4)
 
     def signed_angle(self, spec: SketchSurface) -> float:
-        """The surface's angle as `surface_angle` draws it, without notes (a slope rising to the left is negative)."""
+        """The surface's angle as `surface_angle` draws it, without notes (a slope rising to the left is negative); a
+        seesaw's is its tilt, which `build` keeps within what its ground allows."""
         if spec.seesaw:
-            return 0.0
+            tilt = min(SEESAW_TILT, abs(float(spec.angleDeg)))
+            return tilt if spec.risesTo == "right" or tilt == 0 else -tilt
         steep = 90.0 if _upright(spec) else min(RANGES["angle"][1], abs(float(spec.angleDeg)))
         return steep if spec.risesTo == "right" or steep == 0 else -steep
 
@@ -912,7 +917,7 @@ class _Layout:
         cursor = LEFT
 
         def body(label: str, angle: float | None = None, **where) -> Body:
-            fields = {"surfaceId": None, "s": 0.0, "x": 0.0, "y": 0.0, **where, **self.velocity_of(label, angle)}
+            fields = {"surfaceId": None, "s": 0.0, "x": 0.0, "y": 0.0, **where, **self.velocity_of(label, angle), **self.volume_of(label)}
             return Body(id=self.ids[label], label=label, mass=round(self.mass[label], 4), shape=self.shape[label], **fields)
 
         for run in self.chains():
@@ -932,7 +937,15 @@ class _Layout:
                     if abs(extra["pivot"] - float(spec.pivotAt)) > 1e-9:
                         self.note("simplified", "The seesaw's fulcrum is drawn a little in from its end.", spec.id)
                     extra["mass"] = round(_clamp(spec.massKg, "plank"), 4)
-                surface = Surface(id=self.ids[spec.id], x=x, y=y, length=self.length[spec.id], angleDeg=self.surface_angle(spec), muS=mu_s, muK=mu_k, **extra)
+                angle = self.surface_angle(spec)
+                if spec.seesaw and angle != 0:
+                    # Tilted at most until its low end rests on its ground.
+                    low, high = seesaw_tilt(Surface(id="x", x=0, y=0, length=self.length[spec.id], angleDeg=0, muS=0, muK=0, pivot=extra["pivot"]))
+                    kept = round(min(high, max(low, angle)), 4)
+                    if abs(kept - angle) > 1e-6:
+                        self.note("simplified", f"The seesaw is drawn tilted {abs(kept):.0f}°, as far as its low end resting on its ground.", spec.id)
+                    angle = kept
+                surface = Surface(id=self.ids[spec.id], x=x, y=y, length=self.length[spec.id], angleDeg=angle, muS=mu_s, muK=mu_k, **extra)
                 placed.append(surface)
                 x, y = _end_point(surface)
             ids = {spec.id: surface for spec, surface in zip(run, placed)}
@@ -963,8 +976,8 @@ class _Layout:
                 if _upright(spec) and self.resting[spec.id]:
                     # Blocks against a wall stand out from it, on their side.
                     xs.append(float(surface.x) + (-1 if spec.risesTo == "right" else 1) * (BODY_SIZE + 2))
-            # A seesaw's fulcrum stands on a ground of its own, FULCRUM below the plank.
-            lowest = max(p + (FULCRUM if is_seesaw(surface) else 0.0) for surface in placed for p in (float(surface.y), _end_point(surface)[1]))
+            # A seesaw's fulcrum stands on a ground of its own, FULCRUM below the plank's pivot.
+            lowest = max(_pivot_y(surface) + FULCRUM if is_seesaw(surface) else p for surface in placed for p in (float(surface.y), _end_point(surface)[1]))
             dx, dy = cursor - min(xs), FLOOR - lowest
             for surface in placed:
                 surface.x, surface.y = _round(float(surface.x) + dx), _round(float(surface.y) + dy)
@@ -1055,7 +1068,17 @@ class _Layout:
             rows.append(Pieces(id=self.ids[spec.id], kind=spec.kind, surfaceId=self.ids[spec.on], s=round(self.piece_centre[spec.id] / self.length[spec.on], 9),
                                count=count, rows=courses, mass=mass))
         return Scene(version=2, g=round(g, 4), surfaces=surfaces, bodies=ordered, pulleys=[pulleys[p] for p in sorted(pulleys, key=lambda p: self.ids[p])],
-                     ropes=ropes, appliedForces=forces, springs=springs, tethers=tethers, pieces=rows)
+                     ropes=ropes, appliedForces=forces, springs=springs, tethers=tethers, pieces=rows, medium=self.sketch.medium)
+
+    def volume_of(self, label: str) -> dict:
+        """A body's volume, when the sketch gives one, kept within what AnySics allows."""
+        spec = self.blocks.get(label)
+        if spec is None or spec.volumeL is None:
+            return {}
+        volume = min(VOLUME_RANGE[1], max(VOLUME_RANGE[0], float(spec.volumeL)))
+        if abs(volume - float(spec.volumeL)) > 1e-9:
+            self.note("simplified", f"{label}'s volume is drawn at {volume:g} L, within what AnySics allows.", label)
+        return {"volume": round(volume, 4)}
 
     def run(self) -> Drawing:
         self.read_blocks()
@@ -1145,6 +1168,8 @@ def read_back(scene: Scene) -> Sketch:
             under = _surface_under(scene, body)
             if under is not None:
                 extra.update(above=names[under[0]], heightM=round(under[1] / UNITS_PER_METRE, 2))
+        if body.volume is not None:
+            extra["volumeL"] = float(body.volume)
         blocks.append(SketchBlock(
             label=body.label, massKg=float(body.mass), on=names.get(body.surfaceId) if body.surfaceId else None,
             onBlock=labels[body.onBodyId] if stacked else None,
@@ -1218,8 +1243,13 @@ def read_back(scene: Scene) -> Sketch:
         else:
             at = "left" if float(item.s) < 0.4 else "right" if float(item.s) > 0.6 else "middle"
         pieces.append(SketchPieces(id=item.id, kind=item.kind, on=names[item.surfaceId], count=item.count, rows=item.rows, massKg=float(item.mass), at=at))
-    return Sketch(startsFrom="nothing", drawable=True, reason=None, g=float(scene.g), surfaces=surfaces, blocks=blocks, pulleys=pulleys,
-                  ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, pieces=pieces, notes=[])
+    return Sketch(startsFrom="nothing", drawable=True, reason=None, g=float(scene.g), medium=scene.medium, surfaces=surfaces, blocks=blocks,
+                  pulleys=pulleys, ropes=ropes, touching=touching, pushes=pushes, springs=springs, tethers=tethers, pieces=pieces, notes=[])
+
+
+def _pivot_y(surface: Surface) -> float:
+    """How high a seesaw's pivot is on the screen (y down): its fulcrum's ground lies FULCRUM below it."""
+    return float(surface.y) - float(surface.pivot) * float(surface.length) * sin(radians(float(surface.angleDeg)))
 
 
 def _surface_under(scene: Scene, body: Body) -> tuple[str, float] | None:

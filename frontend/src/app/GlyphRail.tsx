@@ -4,6 +4,7 @@ import { AppliedGlyph, BlockGlyph, BricksGlyph, CarGlyph, DominoesGlyph, Pendulu
 import { useSceneStore } from "../scene/store";
 import { Fragment, useRef, useState } from "react";
 import { beginGesture, useHistory } from "../scene/history";
+import { MediumPicker } from "./MediumPicker";
 
 /** Each tool's name, shown under its glyph, and how to use it, shown on hover and focus. */
 export const tools = [
@@ -16,7 +17,7 @@ export const tools = [
   // The setups the physics engine plays out in Analyze.
   { value: "car", label: "Car", how: "Drag onto a surface: a car already driving at 5 m/s, its wheels turning freely. Select it to set its mass and its speed", Glyph: CarGlyph },
   { value: "pendulum", label: "Pendulum", how: "Drag onto the canvas: a ball on a rope from a stand, pulled out 30°. Drag the ball, or select the rope to set its angle and length", Glyph: PendulumGlyph },
-  { value: "seesaw", label: "Seesaw", how: "Drag onto the canvas, then put blocks or balls on its plank. Drag its pivot along it, or select it to give the plank a mass", Glyph: SeesawGlyph },
+  { value: "seesaw", label: "Seesaw", how: "Drag onto the canvas, then put blocks or balls on its plank. Drag its end to tilt it, drag its pivot along it, or select it to set its starting tilt and the plank's mass", Glyph: SeesawGlyph },
   { value: "dominoes", label: "Dominoes", how: "Drag onto a surface: a row a moving body can knock over. Select it to set how many", Glyph: DominoesGlyph },
   { value: "bricks", label: "Bricks", how: "Drag onto a surface: a wall a moving body can knock down. Select it to set how long and how high", Glyph: BricksGlyph },
 ] as const;
@@ -48,5 +49,8 @@ export function GlyphRail() {
         useSceneStore.getState().setRailDrag({ tool: value, x: event.clientX, y: event.clientY, pointerId: event.pointerId });
       }} onPointerUp={() => { suppressClick.current = press.current?.dragged ?? false; press.current = null; }} onPointerCancel={() => { suppressClick.current = true; press.current = null; }} onClick={() => { if (!suppressClick.current) setTool(tool === value ? null : value); suppressClick.current = false; }}><Glyph className="tool-glyph" /><span aria-hidden="true" className="tool-label">{label}</span></Button></TooltipTrigger><TooltipContent side="right" sideOffset={8} className="max-w-[220px]">{how}</TooltipContent></Tooltip>
     </Fragment>)}
+    {/* The third group: what fills the whole scene. */}
+    <div aria-hidden="true" className="tool-divider" />
+    <MediumPicker disabled={disabled} />
   </aside>;
 }

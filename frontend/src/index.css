@@ -21,7 +21,14 @@
   --force-tension: #6B7A14;
   --force-applied: #7E3F8C;
   --force-spring: #8F5E07;
+  --force-buoyancy: #2A7AB8;
+  --force-drag: #A8336A;
   --signal: #C8322B;
+  /* The fluid a scene is in: a wash over the canvas (see .fluid-tint) and a swatch in the rail's picker. */
+  --fluid-air: #7FA7C9;
+  --fluid-water: #3F8FD0;
+  --fluid-oil: #C9A227;
+  --fluid-honey: #D0841A;
   --radius: 8px;
   --radius-key-card: 12px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -50,6 +57,8 @@
   --force-tension: #B9CB4A;
   --force-applied: #C98AD6;
   --force-spring: #E3B04B;
+  --force-buoyancy: #72B6EA;
+  --force-drag: #E57AAA;
   --signal: #F07068;
   --radius-key-card: 12px;
 }
@@ -69,6 +78,8 @@
   --color-force-tension: var(--force-tension);
   --color-force-applied: var(--force-applied);
   --color-force-spring: var(--force-spring);
+  --color-force-buoyancy: var(--force-buoyancy);
+  --color-force-drag: var(--force-drag);
   --color-signal: var(--signal);
   --font-display: "Bricolage Grotesque Variable";
   --font-sans: "Geist Variable";
@@ -109,6 +120,22 @@
 .tool-button { height: 60px; gap: 4px; }
 .tool-glyph { width: 28px; height: 28px; }
 .tool-divider { flex-shrink: 0; width: 40px; height: 1px; margin: 2px 0; background: var(--hairline); }
+/* The fluid that fills the scene: a flat wash over the board (under the drawing), stronger for a thicker fluid. */
+.fluid-tint { position: absolute; inset: 0; pointer-events: none; transition: background-color var(--dur-ui) var(--ease-out-expo); }
+.fluid-tint[data-medium="air"] { background-color: color-mix(in srgb, var(--fluid-air) 8%, transparent); }
+.fluid-tint[data-medium="water"] { background-color: color-mix(in srgb, var(--fluid-water) 12%, transparent); }
+.fluid-tint[data-medium="oil"] { background-color: color-mix(in srgb, var(--fluid-oil) 14%, transparent); }
+.fluid-tint[data-medium="honey"] { background-color: color-mix(in srgb, var(--fluid-honey) 20%, transparent); }
+/* On night paper a wash shows more, so it is lighter there. */
+.dark .fluid-tint[data-medium="air"] { background-color: color-mix(in srgb, var(--fluid-air) 6%, transparent); }
+.dark .fluid-tint[data-medium="water"] { background-color: color-mix(in srgb, var(--fluid-water) 10%, transparent); }
+.dark .fluid-tint[data-medium="oil"] { background-color: color-mix(in srgb, var(--fluid-oil) 9%, transparent); }
+.dark .fluid-tint[data-medium="honey"] { background-color: color-mix(in srgb, var(--fluid-honey) 11%, transparent); }
+.fluid-swatch { flex-shrink: 0; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--hairline); background: var(--paper); }
+.fluid-swatch[data-medium="air"] { background-color: color-mix(in srgb, var(--fluid-air) 35%, var(--paper)); }
+.fluid-swatch[data-medium="water"] { background-color: color-mix(in srgb, var(--fluid-water) 45%, var(--paper)); }
+.fluid-swatch[data-medium="oil"] { background-color: color-mix(in srgb, var(--fluid-oil) 50%, var(--paper)); }
+.fluid-swatch[data-medium="honey"] { background-color: color-mix(in srgb, var(--fluid-honey) 60%, var(--paper)); }
 @media (max-height: 820px) {
   .tool-rail { padding: 8px 0; gap: 2px; }
   .tool-button { height: 52px; gap: 3px; }

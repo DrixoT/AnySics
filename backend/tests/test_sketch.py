@@ -177,16 +177,16 @@ def test_values_outside_what_anysics_draws_are_brought_in_and_noted():
     drawing = lay_out(sketch(
         g=9.8,
         surfaces=[surface(angle=80, blocks=["A"], mu=(0.2, 0.5))],
-        blocks=[block("A", 5000, on="s1"), block("B")],
+        blocks=[block("A", 500000, on="s1"), block("B")],
         pushes=[{"id": "f1", "block": "B", "magnitudeN": 30, "angleDeg": 45}],
     ))
     scene = drawing.scene
     assert scene.surfaces[0].angleDeg == 75
     assert (scene.surfaces[0].muS, scene.surfaces[0].muK) == (0.5, 0.5)
-    assert scene.bodies[0].mass == 1000
+    assert scene.bodies[0].mass == 100000
     assert scene.appliedForces[0].angleDeg == 90  # a block in the air is pushed straight up or down
     texts = " ".join(note.text for note in drawing.notes)
-    assert "75°" in texts and "1000 kg" in texts and "straight up" in texts and "μs" in texts
+    assert "75°" in texts and "100000 kg" in texts and "straight up" in texts and "μs" in texts
     assert all("—" not in note.text and "–" not in note.text for note in drawing.notes)
 
 

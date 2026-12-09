@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs", "vx", "vy", "L", "d", "n"]);
-const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m"]);
-// The names painted under the tool glyphs and beside the mode glyphs, the Describe and Sketch buttons in Build and the Play my forces
-// button in Exercise.
-const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Car", "Pendulum", "Seesaw", "Dominoes", "Bricks", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
+const allowedNotation = new Set(["m", "M", "θ", "μ", "μs", "μk", "g", "F", "N", "f", "T", "a", "mg", "F∥", "μsN", "=", "t", "x", "v", "k", "Fs", "vx", "vy", "L", "d", "n", "V", "ρ", "Fb", "Fd"]);
+const allowedUnits = new Set(["kg", "N", "m/s²", "°", "s", "m", "m/s", "N/m", "L", "kg/m³"]);
+// The names painted under the tool glyphs (the last one the fluid the scene is in, and the fluids in its list) and beside the mode
+// glyphs, the Describe and Sketch buttons in Build and the Play my forces button in Exercise.
+const allowedLabels = new Set(["Block", "Surface", "Pulley", "Rope", "Spring", "Push", "Car", "Pendulum", "Seesaw", "Dominoes", "Bricks", "Vacuum", "Air", "Water", "Oil", "Honey", "Build", "Exercise", "Analyze", "Describe", "Sketch", "Play", "my", "forces"]);
 
 async function assertTextCensus(page: Page) {
   const census = await page.evaluate(() => {
@@ -633,4 +633,87 @@ test("a car pulls a spring tied to a post: it keeps its speed, and Analyze shows
   const view = page.getByRole("region", { name: "Free-body diagram of car A" });
   await expect(view).toBeVisible();
   await expect(view.getByLabel("adds up", { exact: true })).toHaveCount(2);
+});
+
+test("in water the heavy box sinks faster than the light one, and the drag grows as they speed up", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 23", exact: true }).click();
+  // The preset list hands the focus back to its button as it closes: Escape then shuts that button's tooltip.
+  await expect(page.getByRole("button", { name: "Presets" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  // The rail's last button is the fluid the scene is in: a vacuum, until water is picked from its list.
+  const rail = page.locator('aside[aria-label="Tools"]');
+  await rail.getByRole("button", { name: "Medium: Vacuum" }).click();
+  const list = page.getByRole("radiogroup", { name: "Medium" });
+  await expect(list.getByRole("radio")).toHaveCount(5);
+  await assertTextCensus(page);
+  await list.getByRole("radio", { name: "Water" }).click();
+  await expect(rail.getByRole("button", { name: "Medium: Water" })).toBeVisible();
+  // The list hands the focus back to the rail's button without popping its tooltip up.
+  await expect(rail.getByRole("button", { name: "Medium: Water" })).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.locator('.fluid-tint[data-medium="water"]')).toHaveCount(1);
+  // Each box now has a volume, 0.5 L to start with.
+  await page.locator('#stage-host .canvas-element-button[aria-label="Block A"]').focus();
+  await expect(page.getByRole("button", { name: "Volume in litres, which sets how hard the fluid buoys the body up and drags on it" })).toContainText("0.50");
+  await assertTextCensus(page);
+
+  // Analyze: each box sinks at first at (mg - ρVg)/m, the 5 kg one faster, and it reaches the floor first.
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: "Replay" }).waitFor();
+  await expect(page.getByRole("status", { name: "Analysis result" })).toContainText(/A a 4\.91 m\/s², B a 8\.82 m\/s²/);
+  const time = page.getByRole("slider", { name: "Time" });
+  const end = Number(await time.getAttribute("aria-valuemax"));
+  expect(end).toBeGreaterThan(1.5);
+  expect(end).toBeLessThan(1.8);
+  // By then the drag on each box reads its value, the light one's almost its weight less its buoyancy.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { Konva: { stages: { find: (selector: string) => { isVisible: () => boolean; text: () => string }[] }[] } }).Konva.stages.some((stage) => stage.find("Text").filter((text) => text.isVisible() && /^Fd = \d+\.\d N$/.test(text.text())).length === 2))).toBe(true);
+  await assertTextCensus(page);
+  // Undo in Build brings the vacuum back.
+  await page.getByRole("radio", { name: "Build" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rail.getByRole("button", { name: "Medium: Vacuum" })).toBeVisible();
+});
+
+test("every value has its own line from its min to its max: dragged along it, a block's mass goes up to 100 t", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  await page.reload();
+  await page.getByRole("button", { name: "Presets" }).click();
+  await page.getByRole("button", { name: "Preset 23", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Presets" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.locator('#stage-host .canvas-element-button[aria-label="Block A"]').focus();
+  const mass = page.getByRole("button", { name: "Mass in kilograms" }), line = mass.locator(".value-line");
+  // The line reads its ends: 0.1 kg to 100000 kg.
+  await expect(line).toContainText("0.1");
+  await expect(line).toContainText("100000");
+  await assertTextCensus(page);
+  // Pressed at its far end, the mass jumps to 100 t, one undo step, and the block says so.
+  const box = (await line.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .5, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 20, box.y + 4, { steps: 6 });
+  await page.mouse.up();
+  await expect(mass.locator("> div").first()).toHaveText(/m\s*100000\s*kg/);
+  await expect(page.locator('#stage-host .canvas-element-button[aria-label="Block A"]')).toHaveCount(1);
+  // Home takes it to its least, and typing past the most is refused.
+  await mass.focus();
+  await mass.press("Home");
+  await expect(mass.locator("> div").first()).toHaveText(/m\s*0\.1\s*kg/);
+  await mass.press("Enter");
+  await page.getByRole("textbox", { name: "Mass in kilograms" }).fill("250000");
+  await expect(mass).toHaveClass(/border-signal/);
+  await page.getByRole("textbox", { name: "Mass in kilograms" }).press("Escape");
+  // Two undos bring back the 1 kg the preset had.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator('#stage-host .canvas-element-button[aria-label="Block A"]').focus();
+  await expect(page.getByRole("button", { name: "Mass in kilograms" }).locator("> div").first()).toHaveText(/m\s*1\.0\s*kg/);
 });
