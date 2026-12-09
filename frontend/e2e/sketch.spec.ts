@@ -62,9 +62,11 @@ test("a palm touch while the pencil is drawing never cancels or joins the pen st
 
   // Finger on: a palm touching while the pencil draws is still ignored, while a second finger still cancels a finger stroke.
   await page.getByRole("button", { name: "Clear the drawing" }).click();
-  const finger = page.getByRole("button", { name: "Finger" });
+  await page.getByRole("button", { name: "Pen options" }).click();
+  const finger = page.getByRole("switch", { name: "Draw with finger" });
   await finger.click();
-  await expect(finger).toHaveAttribute("aria-pressed", "true");
+  await expect(finger).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
   await pen(cdp, "mousePressed", 350, 350);
   await pen(cdp, "mouseMoved", 500, 350);
   await touch(cdp, "touchStart", [{ x: 800, y: 650, id: 1 }]);

@@ -282,7 +282,9 @@ test("HTML overlays block board gestures and Sketch Finger-on staggered pinch do
   expect(after.x - before.x).toBeCloseTo(0, 1);
   expect(after.y - before.y).toBeCloseTo(0, 1);
 
-  await page.getByRole("button", { name: "Finger" }).click();
+  await page.getByRole("button", { name: "Pen options" }).click();
+  await page.getByRole("switch", { name: "Draw with finger" }).click();
+  await page.keyboard.press("Escape");
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 400, y: 450, id: 1 }] });
   await sleep(16);
   for (let i = 1; i <= 4; i++) {
