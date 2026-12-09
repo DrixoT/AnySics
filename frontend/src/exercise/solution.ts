@@ -5,9 +5,9 @@ import { bodyNoun } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import { acute, forceTerm, slopeOf } from "./axes";
 
-/** One of the solver's forces on a body, taken apart along that body's chosen x and y axes. */
+/** One of the solver's forces on a body, taken apart along that body's x and y axes. */
 export type SolutionForce = Force & { symbol: string; x: number; y: number; xTerm: string; yTerm: string };
-/** Newton's second law on one chosen axis, written with the solver's numbers. */
+/** Newton's second law on one axis, written with the solver's numbers. */
 export type SolutionRow = {
   axis: "x" | "y";
   /** ΣFx = T − mg sin θ − f */
@@ -29,7 +29,7 @@ export type SolutionBody = {
 /** One step of the solve: what it comes from, its line(s) and the bodies whose equations it uses. */
 export type SolutionStep = { from: string; lines: string[]; bodyIds: string[] };
 /**
- * The solver's answer written on the student's axes. `derived` is true only when every step reproduced the solver's
+ * The solver's answer written on each body's axes. `derived` is true only when every step reproduced the solver's
  * number; otherwise `steps` is empty and only the balanced rows can be shown. `results` are the solver's own numbers
  * for every unknown (acceleration first), whether or not the steps reached them.
  */
@@ -114,7 +114,7 @@ function* subsets<T>(items: T[], size: number, start = 0): Generator<T[]> {
 }
 
 /**
- * The solver's answer written on each body's chosen axes (`axes`: body id → x-axis angle in degrees): every force split
+ * The solver's answer written on each body's axes (`axes`: body id → x-axis angle in degrees): every force split
  * into components, ΣF = m·a on both axes with the numbers, and the unknowns (normal forces, static friction, tensions
  * and accelerations) solved step by step, each step checked against the solver's own number.
  */

@@ -5,7 +5,7 @@ import { bodyNoun, supportSurface } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import { agrees, planPlay, playedSize, STILL } from "./playForces";
 
-/** A direction the axes snap to: level, or along the surface the body rests on. */
+/** A direction the working's axes can lie along: level, or along the surface the body rests on. */
 export type AxisChoice = { deg: number; kind: "level" | "slope" };
 
 /** Returns level axes and, when appropriate, axes along the body's supporting surface. */
@@ -19,25 +19,22 @@ export function axisChoices(scene: Scene, body: Body): AxisChoice[] {
   return choices;
 }
 
-/** Selects the next preset direction, wrapping to level when the last one is selected. */
-export function nextAxisChoice(current: number, choices: AxisChoice[]): number {
-  const index = choices.findIndex(({ deg }) => deg === ((Math.round(current) % 360) + 360) % 360);
-  return choices[(index + 1 + choices.length) % choices.length]?.deg ?? choices[0]?.deg ?? 0;
+/**
+ * The x axis the working is written on for a body, in degrees: along the slope the body rests on (x up the slope, y out
+ * of it), as a textbook resolves an incline, else level (x to the right, y up).
+ */
+export function naturalAxis(scene: Scene, body: Body) {
+  return axisChoices(scene, body).at(-1)!.deg;
 }
 
-/** Rounds a free direction and snaps it to a preset axis line within the given tolerance. */
-export function snapAxis(deg: number, choices: AxisChoice[], tolerance = 6): number {
-  const normalized = ((Math.round(deg) % 360) + 360) % 360;
-  for (const { deg: choice } of choices) for (const offset of [0, 90, 180, 270]) {
-    const target = (choice + offset) % 360, difference = Math.abs(((normalized - target + 540) % 360) - 180);
-    if (difference <= tolerance) return target;
-  }
-  return normalized;
+/** Every body's natural x axis (see `naturalAxis`), by body id. */
+export function naturalAxes(scene: Scene): Record<string, number> {
+  return Object.fromEntries(scene.bodies.map((body) => [body.id, naturalAxis(scene, body)]));
 }
 
-/** One of a student's force arrows, resolved along the chosen x and y axes. */
+/** One of a student's force arrows, resolved along the working's x and y axes. */
 export type WorkingForce = { id: string; type: StudentForce["type"]; symbol: string; magnitude: number; angleDeg: number; x: number; y: number };
-/** Newton's second law written on one chosen axis. */
+/** Newton's second law written on one of the working's axes. */
 export type WorkingRow = {
   axis: "x" | "y"; terms: string; sum: string; accel: string; value: number; real: number; agrees: boolean;
 };
@@ -68,7 +65,7 @@ export function forceTerm(force: { symbol: string }, angle: number, axis: "x" | 
   return `${force.symbol} ${axis === "x" ? "cos" : "sin"} ${angle}°`;
 }
 
-/** Writes the student's forces on the chosen axes and compares the result with the reference motion. */
+/** Writes the student's forces on the given axes and compares the result with the reference motion. */
 export function workingOf(scene: Scene, forces: StudentForce[], reference: Analysis, bodyId: string, axisDeg: number): Working | null {
   const body = scene.bodies.find(({ id }) => id === bodyId);
   if (!body || !reference.supported) return null;
@@ -103,6 +100,6 @@ export function workingOf(scene: Scene, forces: StudentForce[], reference: Analy
   const alongX = [axisDeg, axisDeg + 180].some((axis) => lineDistance(realDirection, axis) <= 1);
   const note = realSize >= STILL
     ? aligned ? `The real motion lies along ${alongX ? "x" : "y"}, so ΣF${alongX ? "y" : "x"} = 0: one equation gives a.` : "a has an x part and a y part."
-    : aligned ? "Nothing moves, so ΣFx = 0 and ΣFy = 0." : "Nothing moves, so ΣFx = 0 and ΣFy = 0. Axes along the surface give shorter sums.";
+    : "Nothing moves, so ΣFx = 0 and ΣFy = 0.";
   return { bodyId, label: body.label, noun: bodyNoun(body), mass, axisDeg, slopeDeg, forces: played, rows, size, directionDeg, resultant, real: { x: realX, y: realY, size: realSize }, matches: agrees(playedBody.mine, playedBody.real), aligned, note };
 }

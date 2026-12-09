@@ -13,11 +13,12 @@ import { CheckResult } from "./CheckResult";
 import { PlayedBlocks } from "./PlayedBlocks";
 import { PlayForcesAction } from "./PlayForcesAction";
 import { playedShift, usePlayForces } from "./playForces";
-import { AxesGizmo } from "./AxesGizmo";
-import { gizmoSpots, workingDock } from "./axesLayout";
+import { workingDock } from "./workingDock";
 import { WorkingPanel, defaultWorkingBody } from "./WorkingPanel";
 import { ShapeGlyph, SurfaceGlyph, RopeGlyph, SpringGlyph } from "../glyphs/tools";
 import { useSceneStore } from "../scene/store";
+import { useHistory } from "../scene/history";
+import { aimTargets, snapAim, snappedTarget } from "./aim";
 import { BODY_SIZE, blocksTouching, bodyName, bodyNoun, bodyPose, forceEdgePoint, fulcrumOf, isRound, isWall, ropePath, springGeometry, springPoints, surfaceEnd, tetherGeometry, tetherPoints } from "../scene/geometry";
 import type { Body, Scene } from "../scene/types";
 import type { ThemeTokens } from "../theme";
@@ -52,6 +53,10 @@ type Props = {
   setFeedbackFindingId: (id: string | null) => void;
   errorLine: string;
   unsupportedCheck?: boolean;
+  /** The check's one line on what to look at next, shown beside Check once no flag is open. */
+  advice?: string;
+  /** The AI, not the solver, gave the correct forces (a scene the solver cannot settle): Play stays off. */
+  aiJudged?: boolean;
   runCheck: () => void;
 };
 
@@ -77,7 +82,12 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
   const overlayBody = flag && flag.findings[0].kind !== "optional" && feedbackStep === flag.steps ? flag.findings[0].bodyId : null;
   const crowded = overlayBody && reference ? crowdedStudentSymbols(scene, forces, reference, overlayBody, transform.scale) : null;
   const matched = overlayBody && reference ? referenceMatches(correctForces(forces, findings), reference, overlayBody) : null;
+  // Each body's snap directions: straight up, down and sideways, along and across its surface, along its rope and its push.
+  const aim = useMemo(() => Object.fromEntries(scene.bodies.map((body) => [body.id, aimTargets(scene, body)])), [scene]);
+  const aimed = forces.find(({ id }) => id === selectedStudentForceId), aiming = useAiming(aimed);
+  const snapped = aimed && aiming ? snappedTarget(aimed.angleDeg, aim[aimed.bodyId] ?? []) : null;
   return <>
+    {aimed && snapped !== null && <AimGuide scene={scene} force={aimed} angleDeg={snapped} transform={transform} color={tokens.accent} />}
     {surface && <Line points={[surface.x, surface.y, ...Object.values(surfaceEnd(surface))]} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />}
     {ropes.map((rope) => <Line key={rope.id} points={ropePath(scene, rope)} stroke={tokens.accent} strokeWidth={6 / transform.scale} opacity={.72} listening={false} />)}
     {springs.map((spring) => <Line key={spring.id} points={spring.points} stroke={tokens.accent} strokeWidth={6 / transform.scale} lineJoin="round" opacity={.72} listening={false} />)}
@@ -87,12 +97,42 @@ export function ExerciseCanvasLayer({ scene, tokens, transform, agentForceId, re
       if (!layout) return null;
       const selected = item.id === selectedStudentForceId, focusId = agentForceId ?? selectedStudentForceId;
       return <Group key={item.id} onMouseDown={(event) => { event.cancelBubble = true; onSelectForce(item.id); }} onTap={(event) => { event.cancelBubble = true; onSelectForce(item.id); }}>
-        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={arrowOpacity(item, { focusId, checked, flag, step: feedbackStep })} hideSymbol={!!crowded?.has(item.id)} hideHead={!!matched?.has(item.id)} knockout={tokens.panel} onAngleChange={(angleDeg) => onAngleChange(item.id, angleDeg)} />
+        <StudentArrow force={item} x={layout.start.x} y={layout.start.y} length={layout.length} color={forceColor(item.type, tokens)} selected={selected} opacity={arrowOpacity(item, { focusId, checked, flag, step: feedbackStep })} hideSymbol={!!crowded?.has(item.id)} hideHead={!!matched?.has(item.id)} knockout={tokens.panel} onAngleChange={(angleDeg) => onAngleChange(item.id, snapAim(angleDeg, aim[item.bodyId] ?? []))} />
       </Group>;
     })}
     {overlayBody && reference && <ReferenceOverlay key={feedbackFindingId} scene={scene} reference={reference} bodyId={overlayBody} transform={transform} tokens={tokens} />}
     <PlayedBlocks scene={scene} tokens={tokens} scale={transform.scale} />
   </>;
+}
+
+/**
+ * Whether the selected arrow is being aimed: while its head is dragged, and for a moment after each turn (a drag or an
+ * arrow key), so the guide of the direction it snapped to can be read.
+ */
+function useAiming(force: StudentForce | undefined) {
+  const gesture = useHistory((state) => state.gesture);
+  const [recent, setRecent] = useState(false), last = useRef<{ id: string; angleDeg: number } | null>(null);
+  const id = force?.id, angleDeg = force?.angleDeg;
+  useEffect(() => {
+    const before = last.current;
+    last.current = id === undefined || angleDeg === undefined ? null : { id, angleDeg };
+    if (!before || before.id !== id) { setRecent(false); return; }
+    if (before.angleDeg === angleDeg) return;
+    setRecent(true);
+    const timer = setTimeout(() => setRecent(false), 900);
+    return () => clearTimeout(timer);
+  }, [id, angleDeg]);
+  return !!force && (gesture || recent);
+}
+
+/** A dashed Cobalt line through the body along the direction its arrow snapped to, from behind it to past the arrowhead. */
+function AimGuide({ scene, force, angleDeg, transform, color }: { scene: Scene; force: StudentForce; angleDeg: number; transform: StageTransform; color: string }) {
+  const body = scene.bodies.find(({ id }) => id === force.bodyId);
+  if (!body) return null;
+  const pose = bodyPose(scene, body), round = isRound(body), r = angleDeg * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r);
+  const back = forceEdgePoint(pose, angleDeg + 180, pose.rotationDeg, BODY_SIZE, round), front = forceEdgePoint(pose, angleDeg, pose.rotationDeg, BODY_SIZE, round);
+  const past = 20 / transform.scale, reach = 80 / transform.scale + 28 / transform.scale;
+  return <Line points={[back.x - ux * past, back.y - uy * past, front.x + ux * reach, front.y + uy * reach]} stroke={color} strokeWidth={1.5 / transform.scale} dash={[5 / transform.scale, 4 / transform.scale]} opacity={.6} lineCap="round" listening={false} />;
 }
 
 function ReferenceOverlay({ scene, reference, bodyId, transform, tokens }: { scene: Scene; reference: Analysis; bodyId: string; transform: StageTransform; tokens: ThemeTokens }) {
@@ -126,7 +166,7 @@ function PushHands({ scene, transform }: { scene: Scene; transform: StageTransfo
   })}</>;
 }
 
-export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, runCheck, reference }: Omit<Props, "tokens">) {
+export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyId, agentForceId, setAgentForceId, feedbackFindingId, setFeedbackFindingId, errorLine, unsupportedCheck = false, advice = "", aiJudged = false, runCheck, reference }: Omit<Props, "tokens">) {
   const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const studentForces = useSceneStore((state) => state.studentForces), selectedStudentForceId = useSceneStore((state) => state.selectedStudentForceId);
   const findings = useSceneStore((state) => state.findings), checkState = useSceneStore((state) => state.checkState), feedbackStep = useSceneStore((state) => state.feedbackStep);
@@ -192,11 +232,13 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     : agentLayout && !coach.agent ? { message: "Tap what exerts this force.", style: coachSpot }
     : studentForces.length && !agentForceId && checkState === "idle" && !coach.checked ? { message: "Add every force, then press the check.", style: coachSpot }
     : blockingFindings(findings).length && !coach.flagged ? { message: "Tap a flag to see what to fix.", style: coachSpot }
+    // The check's advice: what to look at next across the whole diagram, or the next step once it is right.
+    : checkState === "done" && advice && !agentForceId ? { message: advice, style: coachSpot }
     : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pulseForces = allCorrect && !reduceMotion;
-  // The working is read from the answer the play was made from; turning the axes, or undoing a turn, keeps both.
-  const plan = usePlayForces((state) => state.plan), studentAxes = useSceneStore((state) => state.studentAxes);
+  // The working is read from the answer the play was made from.
+  const plan = usePlayForces((state) => state.plan);
   const [workingPick, setWorkingPick] = useState<string | null>(null);
   useEffect(() => { setWorkingPick(null); }, [plan]);
   const playedReference = plan && reference?.supported ? reference : null;
@@ -212,15 +254,11 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     });
     return workingDock([...boxes, ...arrows.map(({ tip }) => ({ ...tip, r: 16 }))], size);
   }, [plan, scene, transform, size, arrows]);
-  // Each gizmo keeps clear of the undo and redo, the bottom action row and, while it is open, the working panel.
+  // The surfaces and ropes as drawn, in screen px: marks keep off them.
   const lines = useMemo(() => {
     const segments = (points: number[]) => points.slice(0, -2).flatMap((_, index) => index % 2 ? [] : [{ from: transform.worldToScreen(points[index], points[index + 1]), to: transform.worldToScreen(points[index + 2], points[index + 3]) }]);
     return [...scene.surfaces.flatMap((surface) => { const end = surfaceEnd(surface); return segments([surface.x, surface.y, end.x, end.y]).map((line) => ({ ...line, solid: true })); }), ...scene.ropes.flatMap((rope) => segments(ropePath(scene, rope)))];
   }, [scene, transform]);
-  const spots = useMemo(() => gizmoSpots(bodies.map(({ id, x, y, halfSize, rotationDeg }) => ({ id, x, y, halfSize, rotationDeg })), arrows, lines, [
-    { x: 16, y: 16, width: 92, height: 46 }, { x: 0, y: size.height - 80, width: size.width, height: 80 },
-    ...(workingBodyId && dock ? [dock] : []),
-  ], size), [bodies, arrows, lines, size, workingBodyId, dock]);
   // Marks also keep off a slope wedge's upright side and base, which the surface line alone leaves out.
   const markLines = useMemo(() => [...lines, ...scene.surfaces.flatMap((surface) => {
     if (!surface.angleDeg || isWall(surface) || fulcrumOf(surface)) return [];
@@ -228,8 +266,6 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
     const corner = surface.angleDeg > 0 ? at(end.x, surface.y) : at(surface.x, end.y);
     return [{ from: at(end.x, end.y), to: corner }, { from: at(surface.x, surface.y), to: corner }].filter(({ from, to }) => Math.hypot(from.x - to.x, from.y - to.y) > 1);
   })], [lines, scene.surfaces, transform]);
-  // Flags keep off every gizmo, shown or not (one fades while its block's ring is open), so no flag moves when a ring opens.
-  const gizmoObstacles = useMemo(() => Object.values(spots).map((point) => ({ ...point, radius: 32 })), [spots]);
   return <>
     <PushHands scene={scene} transform={transform} />
     {!studentForces.length && !coach.added && !ringBodyId && scene.bodies.map((body) => {
@@ -279,13 +315,12 @@ export function ExerciseLayer({ scene, transform, size, ringBodyId, setRingBodyI
         {selectedStudentForceId === force.id && agentForceId !== force.id && forceSymbol(force.type) && <MagnitudeScrubber symbol={forceSymbol(force.type) ?? ""} value={force.magnitude} onChange={(magnitude) => useSceneStore.getState().updateStudentForce(force.id, { magnitude })} style={magnitudeChipPlacement(tip, force.angleDeg, transform.scale, forceSymbol(force.type) ?? "", size)} />}
       </span>;
     })}
-    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} obstacles={gizmoObstacles} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
+    <ExerciseFlags key={sceneEpoch} flags={playShown || unsupportedCheck || checkState === "error" ? noFlags : flags} correct={playShown || unsupportedCheck || checkState === "error" ? noCorrect : correct} bodies={bodies} arrows={arrows} segments={markLines} size={size} activeKey={feedbackFindingId} step={feedbackStep} behind={!!ringBodyId || !!agentForceId} onStep={(key, step) => { setFeedbackFindingId(key); setFeedbackStep(step); }} />
     {checkState === "done" && !unsupportedCheck && <div role="status" aria-label="Check result" className="sr-only">{correct.length} of {studentForces.length} forces correct{counts.wrong > 0 ? `, ${counts.wrong} wrong` : ""}{counts.missing > 0 ? `, ${counts.missing} missing` : ""}{counts.optional > 0 ? `, ${counts.optional} optional` : ""}</div>}
     {(checkState === "error" || (checkState === "done" && unsupportedCheck)) && <ActionFeedback issue={{ code: unsupportedCheck ? "unsupported" : "check-error", message: errorLine }} />}
-    {scene.bodies.map((body) => spots[body.id] && <AxesGizmo key={body.id} scene={scene} body={body} at={spots[body.id]} centre={bodies.find(({ id }) => id === body.id)!} deg={studentAxes[body.id] ?? 0} linked={body.id === workingBodyId} hidden={ringBodyId === body.id || agentForce?.bodyId === body.id} />)}
-    {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} axisDeg={studentAxes[workingBodyId] ?? 0} dock={dock} />}
-    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} allCorrect={allCorrect} runCheck={runCheck} centre={size.width / 2} />
-    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} quiet={allCorrect} /></div>
+    {workingBodyId && playedReference && dock && <WorkingPanel scene={scene} forces={studentForces} reference={playedReference} bodyId={workingBodyId} onBody={setWorkingPick} dock={dock} />}
+    <PlayForcesAction scene={scene} reference={reference} checkState={checkState} unsupported={unsupportedCheck} blocked={aiJudged && checkState === "done" ? "Play needs the solver, which doesn't cover this setup yet" : undefined} allCorrect={allCorrect && !aiJudged} runCheck={runCheck} centre={size.width / 2} />
+    <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2"><CheckAction state={checkState} disabled={!studentForces.length} onCheck={runCheck} quiet={allCorrect && !aiJudged} /></div>
     {showResult && <CheckResult ref={resultRef} counts={counts} allCorrect={allCorrect} left={size.width / 2 + 40} />}
   </>;
 }

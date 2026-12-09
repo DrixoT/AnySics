@@ -5,16 +5,14 @@ import { fmt, type FreeBody, type FreeBodyForce } from "../analyze/freeBody";
 import { Diagram } from "../analyze/FreeBodyPanel";
 import { logEvent } from "../events";
 import { bodyName, bodyNoun } from "../scene/geometry";
-import { useSceneStore } from "../scene/store";
 import type { Scene } from "../scene/types";
-import { workingOf } from "./axes";
+import { naturalAxes, workingOf } from "./axes";
 import { solutionOf } from "./solution";
-import { useTurn } from "./AxesGizmo";
 import type { PlayPlan } from "./playForces";
-import type { Rect } from "./axesLayout";
+import type { Rect } from "./workingDock";
 
 const rad = (deg: number) => deg * Math.PI / 180;
-/** A line's shape without its numbers: it changes when a term does (a snap to the slope), not on every degree of a turn. */
+/** A line's shape without its numbers: a row settles in again when a term changes, not when only a number does. */
 const shape = (text: string) => text.replace(/\d+(\.\d+)?/g, "#");
 
 /** The body a play's working opens on: the one whose played motion is furthest from the real one, else the first with forces. */
@@ -35,23 +33,23 @@ function Line({ text }: { text: string }) {
 const switchButton = (on: boolean) => `flex h-10 items-center justify-center rounded-[6px] transition-colors duration-[var(--dur-ui)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-accent text-on-accent" : "text-muted hover:bg-ink/5 hover:text-ink"}`;
 
 /**
- * The student's working, while a play of their forces is on screen: their forces on one body resolved along the x and y
- * axes they chose (the gizmo beside the block), Newton's second law written on each axis with their numbers, and each
- * result beside the real motion. Turning the axes turns the diagram and rewrites the rows as it goes. The Solution view
- * writes the solver's answer on the same axes instead: the real forces, both rows balanced, and the steps that give
- * each unknown, shown only when every step reproduced the solver's number.
+ * The student's working, while a play of their forces is on screen: their forces on one body resolved along x and y,
+ * Newton's second law written on each axis with their numbers, and each result beside the real motion. The axes are the
+ * ones a textbook would take (`naturalAxes`): along the slope for a body resting on one, else level; the mini diagram
+ * draws them. The Solution view writes the solver's answer on the same axes instead: the real forces, both rows
+ * balanced, and the steps that give each unknown, shown only when every step reproduced the solver's number.
  */
-export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg, dock }: {
-  scene: Scene; forces: StudentForce[]; reference: Analysis; bodyId: string; onBody: (id: string) => void; axisDeg: number; dock: Rect & { compact: boolean };
+export function WorkingPanel({ scene, forces, reference, bodyId, onBody, dock }: {
+  scene: Scene; forces: StudentForce[]; reference: Analysis; bodyId: string; onBody: (id: string) => void; dock: Rect & { compact: boolean };
 }) {
+  const axes = useMemo(() => naturalAxes(scene), [scene]), axisDeg = axes[bodyId] ?? 0;
   const working = useMemo(() => workingOf(scene, forces, reference, bodyId, axisDeg), [scene, forces, reference, bodyId, axisDeg]);
-  const studentAxes = useSceneStore((state) => state.studentAxes);
   const [view, setView] = useState<View>("yours");
   const scrollRef = useRef<HTMLDivElement>(null), stepsRef = useRef<HTMLOListElement>(null);
   const [stepsVisible, setStepsVisible] = useState(false), [moreBelow, setMoreBelow] = useState(false);
-  const solution = useMemo(() => view === "solution" ? solutionOf(scene, reference, studentAxes) : null, [view, scene, reference, studentAxes]);
+  const solution = useMemo(() => view === "solution" ? solutionOf(scene, reference, axes) : null, [view, scene, reference, axes]);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [view, bodyId]);
-  // Read live on every scroll, resize and change, so a late layout (turning the axes rewrites the steps) never leaves a stale state.
+  // Read live on every scroll, resize and change, so a late layout (a switch of view rewrites the steps) never leaves a stale state.
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -68,15 +66,14 @@ export function WorkingPanel({ scene, forces, reference, bodyId, onBody, axisDeg
     changes.observe(root, { childList: true, characterData: true, subtree: true });
     return () => { root.removeEventListener("scroll", update); resize.disconnect(); changes.disconnect(); };
   }, [view, bodyId, solution, axisDeg, dock.height]);
-  const turned = useTurn(axisDeg, false);
   if (!working) return null;
   const body = scene.bodies.find(({ id }) => id === bodyId)!, name = `${bodyName(body)} ${working.label}`;
   const real = solution?.bodies.find((item) => item.bodyId === bodyId);
   const drawn = real ? real.forces : working.forces.map((force) => ({ bodyId, type: force.type as FreeBodyForce["type"], magnitude: force.magnitude, angleDeg: force.angleDeg, exertedBy: force.id, regime: null, symbol: force.symbol }));
   const diagram: FreeBody = {
-    bodyId, label: working.label, shape: bodyNoun(body), mass: working.mass, axisDeg: turned, acrossDeg: turned + 90, slopeDeg: working.slopeDeg, hanging: false,
+    bodyId, label: working.label, shape: bodyNoun(body), mass: working.mass, axisDeg, acrossDeg: axisDeg + 90, slopeDeg: working.slopeDeg, hanging: false,
     accel: real ? real.accel : working.directionDeg === null ? 0 : working.size, rows: [],
-    forces: drawn.map((force) => ({ ...force, along: force.magnitude * Math.cos(rad(force.angleDeg - turned)), across: force.magnitude * Math.sin(rad(force.angleDeg - turned)), alongTerm: "", acrossTerm: "" })),
+    forces: drawn.map((force) => ({ ...force, along: force.magnitude * Math.cos(rad(force.angleDeg - axisDeg)), across: force.magnitude * Math.sin(rad(force.angleDeg - axisDeg)), alongTerm: "", acrossTerm: "" })),
   };
   const described = `${name}: ${drawn.map(({ symbol }) => symbol).join(", ") || "no forces"}; x at ${working.axisDeg}°, y at ${(working.axisDeg + 90) % 360}°`;
   const choose = (next: View) => { if (next === view) return; setView(next); logEvent("working", { view: next }); };

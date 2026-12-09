@@ -13,13 +13,14 @@ import { planPlay, usePlayForces } from "./playForces";
  * the real motion; pressed before a check, it checks first and plays once the solver's answer is back. After the play
  * one line says how the two motions compare, and a small key tells the two blocks apart.
  */
-export function PlayForcesAction({ scene, reference, checkState, unsupported, allCorrect = false, runCheck, centre }: {
-  scene: Scene; reference: Analysis | null; checkState: "idle" | "checking" | "done" | "error"; unsupported: boolean; allCorrect?: boolean; runCheck: () => void; centre: number;
+export function PlayForcesAction({ scene, reference, checkState, unsupported, blocked, allCorrect = false, runCheck, centre }: {
+  /** `blocked`: why Play cannot run for this check (the AI judged a scene the solver cannot play), shown as its tooltip. */
+  scene: Scene; reference: Analysis | null; checkState: "idle" | "checking" | "done" | "error"; unsupported: boolean; blocked?: string; allCorrect?: boolean; runCheck: () => void; centre: number;
 }) {
   const plan = usePlayForces((state) => state.plan), playing = usePlayForces((state) => state.playing), waiting = usePlayForces((state) => state.waiting);
   const hasForces = useSceneStore((state) => state.studentForces.length > 0);
   const cancel = useRef<(() => void) | null>(null);
-  const ready = checkState === "done" && !!reference && !unsupported;
+  const ready = checkState === "done" && !!reference && !unsupported && !blocked;
 
   const play = (answer: Analysis) => {
     cancel.current?.();
@@ -43,9 +44,9 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, al
 
   if (!hasForces) return null;
   const busy = playing || waiting || checkState === "checking";
-  const primary = allCorrect && !plan && !waiting;
+  const primary = allCorrect && !plan && !waiting && !blocked;
   const onClick = () => {
-    if (busy) return;
+    if (busy || blocked) return;
     if (ready && reference) play(reference);
     else { usePlayForces.getState().wait(); runCheck(); }
   };
@@ -60,7 +61,7 @@ export function PlayForcesAction({ scene, reference, checkState, unsupported, al
       </div>}
       {/* The verdict sits over the group Play heads, its pointer over Play, the action that produced it; it wraps to fit beside the centre. */}
       {plan && !playing && <div role="status" aria-label="Play result" className="pointer-events-none absolute right-0 bottom-full mb-3 w-max max-w-[min(52ch,calc(50vw-56px))] max-[959px]:max-w-[22ch]"><Feedback issue={{ code: "play", message: plan.verdict }} pointer="down" style={{ position: "relative", left: 0, top: 0, textWrap: "balance", "--caret-x": "calc(100% - 72px)" } as CSSProperties} /></div>}
-      <button type="button" onClick={onClick} aria-disabled={busy} aria-busy={busy} data-primary={primary ? "true" : undefined} title="Play the motion your forces would give, beside the real one" className={`relative flex h-11 items-center gap-2 rounded-[8px] border px-3 font-sans text-[14px] shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:opacity-60 ${primary ? "border-accent bg-accent text-on-accent" : "border-hairline bg-panel text-ink hover:border-accent"}`}>
+      <button type="button" onClick={onClick} aria-disabled={busy || !!blocked} aria-busy={busy} data-primary={primary ? "true" : undefined} title={blocked ?? "Play the motion your forces would give, beside the real one"} className={`relative flex h-11 items-center gap-2 rounded-[8px] border px-3 font-sans text-[14px] shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:-translate-y-px aria-disabled:opacity-60 ${primary ? "border-accent bg-accent text-on-accent" : "border-hairline bg-panel text-ink hover:border-accent"}`}>
         {primary && <span aria-hidden="true" className="play-pulse pointer-events-none absolute -inset-px rounded-[8px]" />}
         <Play size={18} weight="fill" className={primary ? "text-on-accent" : "text-accent"} />Play my forces
       </button>

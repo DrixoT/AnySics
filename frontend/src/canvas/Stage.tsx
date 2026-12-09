@@ -97,7 +97,7 @@ export function Stage({ children }: { children?: ReactNode }) {
     </KonvaStage>}
     <div key={mode} className="mode-overlays pointer-events-none absolute inset-0">
     {!sketching && <BuildScrubbers build={build} scene={scene} mode={mode} transform={transform} size={size} />}
-    {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} runCheck={exercise.runCheck} />}
+    {mode === "exercise" && <ExerciseLayer scene={scene} reference={exercise.reference} transform={transform} size={size} ringBodyId={exercise.ringBodyId} setRingBodyId={exercise.setRingBodyId} agentForceId={exercise.agentForceId} setAgentForceId={exercise.setAgentForceId} feedbackFindingId={exercise.feedbackFindingId} setFeedbackFindingId={exercise.setFeedbackFindingId} errorLine={exercise.errorLine} unsupportedCheck={exercise.unsupportedCheck} advice={exercise.advice} aiJudged={exercise.judge === "ai"} runCheck={exercise.runCheck} />}
     <AnalyzeNetPull analyze={analyze} mode={mode} tokens={tokens} />
     {mode !== "analyze" && !sketching && <HistoryControls mode={mode} />}
     <AnalyzeFeedback analyze={analyze} mode={mode} size={size} />

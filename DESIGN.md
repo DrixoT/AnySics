@@ -215,7 +215,7 @@ AI glow. Shadows are tinted from Ink at low alpha.
   leader runs from its edge to the mark. The open mark carries a 2px Ink ring just around its glyph and drops its chevron.
   Visited flags turn Muted Ink. Marks scale in over 180ms expo-out,
   staggered 60ms each; on re-check, resolved marks scale and fade out. Marks
-  never overlap each other, another body, an arrowhead, an axes gizmo, a
+  never overlap each other, another body, an arrowhead, a
   surface, a wedge side or a rope, no drawn line ever runs between a mark and
   the arrowhead it judges, and
   the line never covers the arrow or body it talks about.
@@ -230,6 +230,17 @@ AI glow. Shadows are tinted from Ink at low alpha.
   chip's border turns Cobalt and its correct glyph becomes the same 16px
   filled Cobalt disc with a Panel check. It enters with the same 180ms
   expo-out scale-in; when both show, the coach line starts after the chip.
+- **Advice line:** once a supported check completes, the coach line's
+  place beside Check (after the result chip) carries the check's advice:
+  one or two short sentences, a feedback popover with its pointer on the
+  left, on what to look at next across the whole diagram, starting from
+  the most basic force still wrong (the weight, then what the body
+  touches, then ropes and springs, then the hand and the fluid) without
+  giving a flag's answer away; once nothing blocks, the next step (give
+  each force its size, or Play my forces). The AI writes it with the
+  hints when there is a key, else a written one stands in. The one-time
+  coach lines go first; the advice waits while a flag is open, a force's
+  agent buttons show or a play runs, and leaves with any edit.
 - **Describe:** in Build, a 44px Panel button with a Cobalt speech glyph
   and its name, bottom-centre with 24px clearance. It opens, in the same
   place, a Panel card (8px radius, at most 640px wide): a three-line text
@@ -289,7 +300,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
   text and glyph) with a single 400ms Cobalt ring pulse spreading 8px out
   (colour change only under reduced motion), while Check turns quiet (Panel
   fill, hairline border, Cobalt glyph), both returning to their usual look
-  as soon as a force is edited or a play is shown. It checks first if needed, then plays
+  as soon as a force is edited or a play is shown. After a check the AI
+  judged (a scene the solver cannot settle) it stays off, aria-disabled,
+  its tooltip saying Play needs the solver. It checks first if needed, then plays
   the student's own forces taken literally (their size where they typed
   one, else the real force's of that kind, else the block's weight) beside
   the real motion: each block's copy moves by s = ½at² under the student's
@@ -314,38 +327,31 @@ AI glow. Shadows are tinted from Ink at low alpha.
   (the AI's answer then breaks Newton's second law). Escape or its close
   glyph ends it; a new answer closes it. Before it is first opened, a
   one-time note in the same corner says it exists.
-- **Axes gizmo:** in Exercise, beside each body, the x and y axes the
-  student resolves its forces on: two 28px arrows from one origin,
-  labelled `x` and `y` in Geist Mono 12px, inside a 64px round target
-  (Fitts: a large target right where the eye already is, beside the
-  block). It sits at the block's lower-left, else the next free corner,
-  else straight above, left, right or below it a little further out
-  (a block on a slope with N, f and mg drawn has no free corner),
-  clear of every body, arrow, surface (and the ground under it), rope,
-  the undo and redo, the bottom action row and the working panel. Muted
-  Ink at rest, Ink once turned, Cobalt while turning (with the angle in
-  mono in the quarter the axes leave open behind them) and while its
-  working is shown. A tap flips between
-  the two presets, level and along the slope (Hick: two choices); with
-  only the level one it nudges a few degrees and back. Dragging either
-  arrow turns the axes freely, snapping to the presets with one faint
-  Cobalt ring; arrow keys turn them 5° (1° with Shift). Each tap, key
-  or drag is one undo step; Escape mid-drag puts them back. Turns ease
-  over 400ms expo-out the short way round. Hidden while the body's
-  force ring or agent buttons are open.
+- **Aiming an arrow:** in Exercise, a selected arrow turns by its
+  arrowhead (a 44px target) or by the arrow keys, 5° a press (1° with
+  Shift). The scene's lines pull it in: straight up, down and sideways,
+  along and straight out of the surface the body rests on (and the body's
+  own sides when it turns), along a rope to a post or hook, the push the
+  scene draws and the line of a starting speed, each both ways. A drag
+  within 6° of one lands on it exactly; an arrow key press that would pass
+  one stops on it. While a drag snaps, and for a moment after a key lands
+  on a line, a 1.5px dashed Cobalt guide at 60% opacity runs through the
+  body along that line, past the arrowhead. Each drag or key press is one
+  undo step. No axes are drawn beside the bodies: the working takes the
+  axes a textbook would (see Working panel).
 - **Working panel:** while a play of the student's forces is on screen,
   a 320px Panel card with the student's working for one body: its name
   and mass (a segmented switch of letters when there are two bodies),
-  the free-body diagram on the student's x and y axes (dashed hairlines,
+  the free-body diagram on the x and y axes a textbook takes, along the
+  slope for a body resting on one and level otherwise (dashed hairlines,
   dashed parts of any force along neither, the student's `a` in Cobalt),
   then ΣFx = … = m·ax and ΣFy = … = m·ay with their numbers, a Cobalt
   tick when a row matches the real motion and a Signal warning with the
   real value when it does not, the resultant `a`, and one muted sentence
   on what the axes did. It docks top right, else top left under the undo
   and redo, without the diagram if it must, so it covers no body, played
-  copy or arrowhead; it leaves with the play. Turning the gizmo turns the
-  diagram's axes with it, and a row whose terms change settles in with a
-  short fade. Its header holds a second segmented switch of two glyphs,
+  copy or arrowhead; it leaves with the play. A row whose terms change
+  settles in with a short fade. Its header holds a second segmented switch of two glyphs,
   **Yours** (a pencil, where it opens) and **Solution** (a numbered
   list), one-word tooltips, the same 40px-high targets. Solution draws the
   body selector in a quiet Ink tint, leaving Cobalt for the view switch. Its
@@ -364,9 +370,8 @@ AI glow. Shadows are tinted from Ink at low alpha.
   line(s) in Geist Mono, Ink when the step uses the open body's equations and
   Muted when it uses only another body's. Steps appear only when every
   one reproduces the solver's number; otherwise the rows stand alone.
-  Axes along the slope give a short chain, level or free axes a system
-  solved together, so turning the gizmo rewrites the steps live with the
-  same settle. The panel never grows past its dock: its body scrolls and
+  Axes along the slope give a short chain, level axes a system solved
+  together. The panel never grows past its dock: its body scrolls and
   takes keyboard focus.
 - **Feedback popover:** one line of Geist 14px, max 52ch, Panel fill,
   hairline border, 8px radius, anchored by a small pointer to the canvas
@@ -377,7 +382,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Preset grid:** popover from the presets glyph, 3 by 2 grid of 120x80
   thumbnails, each a miniature render of its scene. No names.
 - **Key gate:** never blocks the app. Build and Exercise need no key (Check's
-  findings come from the solver, its hints fall back to the written ones).
+  findings come from the solver, its hints and advice fall back to the
+  written ones). With a key, Check also asks the AI for the correct forces
+  of a scene the solver cannot settle: the advice then opens with "The AI
+  checked this setup, since the solver doesn't cover it yet.", sizes are
+  not judged, and Play my forces stays off (its tooltip says why).
   The card opens when Analyze gets a 401 from the backend (no key anywhere,
   or one Anthropic refused) and runs that Analyze again once a key is
   accepted; the top bar's key glyph opens it too, and Escape, the close

@@ -176,44 +176,96 @@ test("key on demand, analyze, and exercise smoke", async ({ page, request }) => 
   await expect.poll(eventCount, { timeout: 6000 }).toBeGreaterThan(before);
 });
 
-test("axes: choose, play, read the working", async ({ page }) => {
+/** The selected student arrow's start and tip, in page px, read off the Konva stage. */
+async function selectedArrow(page: Page) {
+  return page.evaluate(() => {
+    type Node = { getClassName: () => string; draggable: () => boolean; radius?: () => number; strokeWidth?: () => number; points?: () => number[]; getParent: () => { getChildren: () => Node[] }; getAbsoluteTransform: () => { point: (p: { x: number; y: number }) => { x: number; y: number } } };
+    const stage = (window as unknown as { Konva: { stages: { find: (s: string) => Node[]; container: () => HTMLElement }[] } }).Konva.stages[0];
+    const rect = stage.container().getBoundingClientRect();
+    const handle = stage.find("Circle").find((node) => node.draggable() && node.radius?.() === 22);
+    const shaft = handle?.getParent().getChildren().find((node) => node.getClassName() === "Line" && node.strokeWidth?.() === 3);
+    const points = shaft?.points?.();
+    if (!handle || !shaft || !points) return null;
+    const at = (x: number, y: number) => { const point = shaft.getAbsoluteTransform().point({ x, y }); return { x: rect.left + point.x, y: rect.top + point.y }; };
+    return { start: at(points[0], points[1]), tip: at(points[2], points[3]) };
+  });
+}
+
+/**
+ * Drags the selected arrow's head round its start to `angleDeg` (counter-clockwise from the right, y up). The start
+ * slides round the body's edge as the arrow turns, so the pointer is set again from where the start has moved to.
+ */
+async function aimTo(page: Page, angleDeg: number) {
+  const first = await selectedArrow(page);
+  if (!first) throw new Error("no selected arrow");
+  const reach = Math.hypot(first.tip.x - first.start.x, first.tip.y - first.start.y), rad = angleDeg * Math.PI / 180;
+  await page.mouse.move(first.tip.x, first.tip.y);
+  await page.mouse.down();
+  for (let pass = 0; pass < 4; pass++) {
+    const arrow = await selectedArrow(page);
+    if (!arrow) throw new Error("the arrow went away mid-drag");
+    await page.mouse.move(arrow.start.x + Math.cos(rad) * reach, arrow.start.y - Math.sin(rad) * reach, { steps: 6 });
+  }
+  await page.mouse.up();
+}
+
+test("aim: an arrow snaps to the scene's lines, a check gives one line of advice, and the working takes the slope's axes", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
+  // The one-time coach lines are done, so the check's own advice line shows.
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); localStorage.setItem("anysics.coach", JSON.stringify({ added: true, aimed: true, agent: true, checked: true, flagged: true })); });
   await page.reload();
   await page.getByRole("button", { name: "Presets" }).click();
   await page.getByRole("button", { name: "Preset 2", exact: true }).click();
   await page.getByRole("radio", { name: "Exercise" }).click();
-  // The gizmo beside the block flips between level axes and axes along the slope; each flip is one undo step.
-  const gizmo = page.getByRole("button", { name: /^Axes of block A/ });
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 0°");
-  await gizmo.focus();
-  await gizmo.press("Enter");
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
-  await assertTextCensus(page);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 0°");
-  await page.getByRole("button", { name: "Redo" }).click();
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
+  // No x and y axes sit beside the blocks any more.
+  await expect(page.getByRole("button", { name: /^Axes of/ })).toHaveCount(0);
 
-  // One force, played: the working writes ΣF = m·a on the chosen axes, and turning the axes rewrites it.
   const blockA = page.locator('#stage-host .canvas-element-button[aria-label="Block A"]');
   await blockA.focus();
   await blockA.press("Enter");
-  await page.getByRole("button", { name: "Weight", exact: true }).click();
+  await page.getByRole("button", { name: "Normal force", exact: true }).click();
+  await page.locator('[data-agent-choice][aria-label="Surface"]').click();
+  await page.getByRole("button", { name: /^Normal force, / }).focus();
+  // Dropped a few degrees off the line straight out of the 30° slope, the arrow lands on it; far from every line, it stays put.
+  await aimTo(page, 116);
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 120°");
+  await aimTo(page, 86);
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 90°");
+  await aimTo(page, 104);
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 104°");
+  // One drag is one undo step.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 90°");
+  await page.getByRole("button", { name: /^Normal force, / }).focus();
+  await aimTo(page, 123);
+  await expect(page.getByRole("button", { name: /^Normal force, / })).toHaveAccessibleName("Normal force, 120°");
+
+  // A check gives one line of advice beside it: the weight, the most basic force, is still missing.
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Check" }).click();
+  const advice = page.locator("[data-feedback]");
+  await expect(advice).toHaveText("Start with the force every object with mass feels, then look at what touches block A.");
+  await assertTextCensus(page);
+  // An open flag takes the line's place, and the advice comes back once it closes.
+  await page.getByRole("button", { name: /forces? missing on this block$/ }).click();
+  await expect(advice).toHaveCount(1);
+  await expect(advice).not.toContainText("Start with the force");
+  await page.keyboard.press("Escape");
+  await expect(advice).toHaveText("Start with the force every object with mass feels, then look at what touches block A.");
+
+  // One more force, played: block A rests on the slope, so its working is written on axes along it.
+  await blockA.focus();
+  await blockA.press("Enter");
+  await page.getByRole("button", { name: "Weight", exact: true }).click();
+  await page.locator('[data-agent-choice][aria-label="Earth"]').click();
+  await page.getByRole("button", { name: /^Weight, / }).focus();
+  for (let step = 0; step < 27; step++) await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: /^Weight, / })).toHaveAccessibleName("Weight, 270°");
   await page.getByRole("button", { name: "Play my forces" }).click();
   const working = page.getByRole("region", { name: "Working of block A" });
   await expect(working).toContainText("ΣFx =", { timeout: 8000 });
   await expect(working).toContainText("ΣFy =");
-  const before = await working.innerText();
-  await gizmo.focus();
-  await gizmo.press("ArrowLeft");
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 35°");
-  await expect.poll(() => working.innerText()).not.toBe(before);
-  // Undoing the turn keeps the check and the play: the working stays and turns back.
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
-  await expect.poll(() => working.innerText()).toBe(before);
+  await expect(working).toContainText(/mg sin|mg cos/);
   await expect(page.getByRole("status", { name: "Play result" })).toContainText("Your forces");
 });
 

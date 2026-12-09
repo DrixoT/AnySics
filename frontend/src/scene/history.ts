@@ -6,19 +6,18 @@ import { logEvent } from "../events";
 
 const LIMIT = 50;
 
-type ExerciseSnapshot = { forces: StudentForce[]; axes: Record<string, number> };
-type Snapshot = Scene | ExerciseSnapshot;
-type History = { build: Scene[]; exercise: ExerciseSnapshot[]; buildFuture: Scene[]; exerciseFuture: ExerciseSnapshot[]; gesture: boolean };
+type Snapshot = Scene | StudentForce[];
+type History = { build: Scene[]; exercise: StudentForce[][]; buildFuture: Scene[]; exerciseFuture: StudentForce[][]; gesture: boolean };
 export const useHistory = create<History>(() => ({ build: [], exercise: [], buildFuture: [], exerciseFuture: [], gesture: false }));
 
 let restoring = false;
-let gestureStart: { scene: Scene; forces: StudentForce[]; axes: Record<string, number> } | null = null;
+let gestureStart: { scene: Scene; forces: StudentForce[] } | null = null;
 
 /** A pointer gesture is one reversible edit, regardless of its duration. */
 export function beginGesture() {
   if (gestureStart) return;
-  const { scene, studentForces, studentAxes } = useSceneStore.getState();
-  gestureStart = { scene, forces: studentForces, axes: studentAxes };
+  const { scene, studentForces } = useSceneStore.getState();
+  gestureStart = { scene, forces: studentForces };
   editGesture.active = true;
   useHistory.setState({ gesture: true });
 }
@@ -26,11 +25,11 @@ export function endGesture() {
   const start = gestureStart;
   if (!start) return;
   gestureStart = null;
-  const { scene, studentForces, studentAxes } = useSceneStore.getState();
-  record(scene, start.scene, studentForces, start.forces, studentAxes, start.axes);
+  const { scene, studentForces } = useSceneStore.getState();
+  record(scene, start.scene, studentForces, start.forces);
   editGesture.active = false;
   useHistory.setState({ gesture: false });
-  if (scene !== start.scene || studentForces !== start.forces || studentAxes !== start.axes) logEvent("edit", { action: "update", elementType: scene !== start.scene ? "scene" : studentAxes !== start.axes ? "axes" : "forces" });
+  if (scene !== start.scene || studentForces !== start.forces) logEvent("edit", { action: "update", elementType: scene !== start.scene ? "scene" : "forces" });
 }
 export function cancelGesture() {
   const start = gestureStart;
@@ -40,36 +39,36 @@ export function cancelGesture() {
   try {
     const store = useSceneStore.getState();
     if (store.scene !== start.scene) store.applySceneSnapshot(start.scene);
-    if (store.studentForces !== start.forces || store.studentAxes !== start.axes) store.applyExerciseSnapshot({ forces: start.forces, axes: start.axes });
+    if (store.studentForces !== start.forces) store.applyForcesSnapshot(start.forces);
   } finally {
     restoring = false;
     editGesture.active = false;
     useHistory.setState({ gesture: false });
   }
 }
-function record(scene: Scene, previousScene: Scene, forces: StudentForce[], previousForces: StudentForce[], axes: Record<string, number>, previousAxes: Record<string, number>) {
+function record(scene: Scene, previousScene: Scene, forces: StudentForce[], previousForces: StudentForce[]) {
   if (scene !== previousScene) useHistory.setState(({ build }) => ({ build: [...build, previousScene].slice(-LIMIT), buildFuture: [] }));
-  // Force and axis pruning belong to their build edit.
-  if (scene === previousScene && (forces !== previousForces || axes !== previousAxes) && (forces.length || previousForces.length || Object.keys(axes).length || Object.keys(previousAxes).length)) useHistory.setState(({ exercise }) => ({ exercise: [...exercise, { forces: previousForces, axes: previousAxes }].slice(-LIMIT), exerciseFuture: [] }));
+  // Arrow pruning belongs to its build edit.
+  if (scene === previousScene && forces !== previousForces && (forces.length || previousForces.length)) useHistory.setState(({ exercise }) => ({ exercise: [...exercise, previousForces].slice(-LIMIT), exerciseFuture: [] }));
 }
 useSceneStore.subscribe((state, previous) => {
   if (restoring) return;
   if (state.mode !== previous.mode) endGesture();
   if (gestureStart) return;
-  record(state.scene, previous.scene, state.studentForces, previous.studentForces, state.studentAxes, previous.studentAxes);
+  record(state.scene, previous.scene, state.studentForces, previous.studentForces);
 });
 
 function apply(mode: "build" | "exercise", snapshot: Snapshot) {
   restoring = true;
   try {
     if (mode === "build") useSceneStore.getState().applySceneSnapshot(snapshot as Scene);
-    else useSceneStore.getState().applyExerciseSnapshot(snapshot as ExerciseSnapshot);
+    else useSceneStore.getState().applyForcesSnapshot(snapshot as StudentForce[]);
   } finally { restoring = false; }
 }
 
 function current(mode: "build" | "exercise"): Snapshot {
   const state = useSceneStore.getState();
-  return mode === "build" ? state.scene : { forces: state.studentForces, axes: state.studentAxes };
+  return mode === "build" ? state.scene : state.studentForces;
 }
 
 export function undo(mode: "build" | "exercise") {

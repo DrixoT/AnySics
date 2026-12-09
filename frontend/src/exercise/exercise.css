@@ -30,21 +30,11 @@
   .exercise-flag-exit, .exercise-leader-exit { visibility: hidden; }
 }
 
-/* The axes gizmo: it slides to another corner beside its block, fades while the block's ring is open, nudges when there is nowhere to flip to, and rings once on a snap. */
-.axes-gizmo { transition: opacity var(--dur-ui) var(--ease-out-expo); }
-.axes-gizmo-button { transform: translate(calc(-50% + var(--gizmo-x)), calc(-50% + var(--gizmo-y))); transition: transform var(--dur-rail) var(--ease-out-expo), color var(--dur-ui) var(--ease-out-expo); }
-@keyframes axes-nudge { 0% { rotate: 0deg; } 35% { rotate: -9deg; } 70% { rotate: 3deg; } 100% { rotate: 0deg; } }
-.axes-nudge { animation: axes-nudge 420ms var(--ease-out-expo) 1; }
-@keyframes axes-snap { from { opacity: .55; r: 6px; } to { opacity: 0; r: 18px; } }
-.axes-snap { animation: axes-snap var(--dur-rail) var(--ease-out-expo) both; }
-.axes-angle { animation: exercise-scale-in var(--dur-ui) var(--ease-out-expo) both; }
 /* The working panel comes down from its corner; a row whose terms change settles in place of the old one. */
 @keyframes working-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
 .working-panel { animation: working-in var(--dur-rail) var(--ease-out-expo) both; }
 @keyframes working-settle { from { opacity: 0; transform: translateY(3px); filter: blur(1px); } to { opacity: 1; transform: none; filter: none; } }
 .working-settle { animation: working-settle var(--dur-rail) var(--ease-out-expo) both; }
 @media (prefers-reduced-motion: reduce) {
-  .axes-gizmo, .axes-gizmo-button { transition: none; }
-  .axes-nudge, .axes-snap, .axes-angle, .working-panel, .working-settle { animation: none !important; }
-  .axes-snap { opacity: 0; }
+  .working-panel, .working-settle { animation: none !important; }
 }

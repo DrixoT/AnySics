@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("marks an optional applied force and keeps its flag clear of axes", async ({ page }) => {
+test("marks an optional applied force and steps through its hint", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
   await page.reload();
@@ -19,22 +19,6 @@ test("marks an optional applied force and keeps its flag clear of axes", async (
   await expect(optional).toBeVisible();
   await expect(page.getByRole("button", { name: "Flag: Applied force" })).toHaveCount(0);
   await expect(page.getByRole("status", { name: "Check result" })).toContainText("0 of 1 forces correct, 3 missing, 1 optional");
-
-  const centres = await page.evaluate(() => {
-    const flags = [...document.querySelectorAll<HTMLButtonElement>(".exercise-flag")].map((button) => {
-      const rect = button.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    });
-    const gizmos = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label^="Axes of"]')].map((button) => {
-      const rect = button.getBoundingClientRect();
-      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-    });
-    return { flags, gizmos };
-  });
-  expect(centres.flags.length).toBeGreaterThan(0);
-  for (const flag of centres.flags) for (const gizmo of centres.gizmos) {
-    expect(flag.x < gizmo.left || flag.x > gizmo.right || flag.y < gizmo.top || flag.y > gizmo.bottom).toBe(true);
-  }
 
   await optional.click();
   await expect(page.locator("[data-feedback]")).toContainText("Must a push (F) act here?");
@@ -111,8 +95,7 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
       ...[...document.querySelectorAll(".exercise-correct")].map((el) => ({ kind: "correct", ...rectCenter(el) })),
     ];
     const bodies = [...document.querySelectorAll('.canvas-element-button[data-body-id]')].map(rectCenter);
-    const gizmos = [...document.querySelectorAll('button[aria-label^="Axes of"]')].map(rectCenter);
-    return { marks, bodies, gizmos };
+    return { marks, bodies };
   });
   // 3 drawn arrows (1 correct, 1 wrong, 1 optional) + 1 missing-forces flag = 4 marks total.
   expect(geometry.marks).toHaveLength(4);
@@ -124,9 +107,6 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
     }
     for (const body of geometry.bodies) {
       expect(mark.x < body.left || mark.x > body.right || mark.y < body.top || mark.y > body.bottom).toBe(true);
-    }
-    for (const gizmo of geometry.gizmos) {
-      expect(mark.x < gizmo.left || mark.x > gizmo.right || mark.y < gizmo.top || mark.y > gizmo.bottom).toBe(true);
     }
   }
 

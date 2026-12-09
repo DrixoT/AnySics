@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("solution: the solver's answer worked on the student's axes, shorter along the slope", async ({ page }) => {
+test("solution: the solver's answer worked on the textbook axes, along the slope for the block on it", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 768 });
   await page.goto("/");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("anysics.guide.seen", "1"); });
@@ -26,13 +26,14 @@ test("solution: the solver's answer worked on the student's axes, shorter along 
   await solution.click();
   await expect(solution).toHaveAttribute("aria-pressed", "true");
 
-  // On level axes every equation carries several unknowns: they are solved together, then the rest follow.
+  // Block A rests on the slope, so its axes run along it: N comes straight from ΣFy and T cancels between the two blocks.
   const steps = panel.getByRole("list", { name: "Solution steps" });
   await expect(panel.locator('[aria-label="balanced"]')).toHaveCount(2);
-  await expect(steps).toContainText(/a = (.* = )?2\.90 m\/s²/);
-  await expect(steps).toContainText(/T = (.* = )?20\.70 N/);
+  await expect(steps).toContainText("T cancels");
+  await expect(steps).toContainText(/a = .* = 2\.90 m\/s²/);
+  await expect(steps).toContainText(/T = .* = 20\.70 N/);
   const scroll = panel.locator(".working-scroll");
-  const shortDock = await page.addStyleTag({ content: ".working-scroll { max-height: 360px !important; }" });
+  const shortDock = await page.addStyleTag({ content: ".working-scroll { max-height: 220px !important; }" });
   const stepsButton = panel.getByRole("button", { name: "Steps" });
   await expect(stepsButton).toBeVisible();
   await stepsButton.click();
@@ -41,7 +42,6 @@ test("solution: the solver's answer worked on the student's axes, shorter along 
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   // Let the smooth scroll to the steps land before switching blocks.
   await expect.poll(() => scroll.evaluate((element) => new Promise((done) => { const top = element.scrollTop; setTimeout(() => done(element.scrollTop === top), 150); }))).toBe(true);
-  const level = (await steps.innerText()).length;
 
   await panel.getByRole("button", { name: "Block B", exact: true }).click();
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(0);
@@ -50,18 +50,10 @@ test("solution: the solver's answer worked on the student's axes, shorter along 
   await panel.getByRole("button", { name: "Block A", exact: true }).click();
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(0);
 
-  // Axes along the slope: N comes straight from ΣFy and T cancels between the two blocks, so the steps get shorter.
+  // In a roomier window block A's first steps show without scrolling.
   await shortDock.evaluate((element) => element.remove());
   await page.setViewportSize({ width: 1280, height: 800 });
   await scroll.evaluate((element) => { element.scrollTop = 0; });
-  const gizmo = page.getByRole("button", { name: /^Axes of block A/ });
-  await gizmo.focus();
-  await gizmo.press("Enter");
-  await expect(gizmo).toHaveAccessibleName("Axes of block A, x at 30°");
-  await expect(steps).toContainText("T cancels");
-  await expect.poll(async () => (await steps.innerText()).length).toBeLessThan(level);
-  await expect(steps).toContainText(/a = .* = 2\.90 m\/s²/);
-  await expect(steps).toContainText(/T = .* = 20\.70 N/);
   await expect(steps.locator("li").nth(0)).toBeInViewport();
   await expect(steps.locator("li").nth(1)).toBeInViewport();
 

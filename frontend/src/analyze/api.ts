@@ -68,8 +68,15 @@ export function checkKey(key: string) {
 export function analyze(scene: Scene) {
   return request<{ answer: Analysis }>("/api/analyze", { method: "POST", body: JSON.stringify({ scene }) });
 }
+/**
+ * Who gave the correct forces a check judged against: the solver, or (for a scene the solver cannot settle, with a key)
+ * the AI, whose sizes are not judged and which Play cannot play.
+ */
+export type Judge = "solver" | "ai";
+/** `advice`: one line on what to look at next across the whole diagram, written by the AI when there is a key. */
+export type CheckResponse = { findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null; advice?: string | null; judge?: Judge | null };
 export function check(scene: Scene, studentForces: StudentForce[]) {
-  return request<{ findings: Finding[]; reference: Analysis; supported: boolean; reason: string | null }>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
+  return request<CheckResponse>("/api/check", { method: "POST", body: JSON.stringify({ scene, studentForces }) });
 }
 /** What the AI took for granted (assumed), could not draw (left out) or drew more simply (simplified), and on what. */
 export type DescribeNote = { kind: "assumed" | "left out" | "simplified"; text: string; elementId: string | null };
