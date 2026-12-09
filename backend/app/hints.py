@@ -318,6 +318,10 @@ def _first(findings: list[Finding]) -> Finding:
     return min(findings, key=lambda finding: (finding.kind == "wrong_magnitude", rank.get(finding.forceType, len(ORDER)), KINDS.index(finding.kind)))
 
 
+# The advice in Forces when every arrow is right but some name no agent yet (the app words it the same after an edit).
+UNNAMED_AGENTS = "Every arrow points the right way. Tap any arrow with no object named and pick what exerts it, then go on to Sizes."
+
+
 def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, student_forces=(), judge: str = "solver",
                     step: str = "sizes") -> str:
     """The one next step for the whole diagram, in one or two short sentences, without giving away a flag's answer.
@@ -330,6 +334,9 @@ def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, 
         if judge == "ai":
             return "Every arrow matches what the AI expects here, though sizes are not judged for this setup."
         if step == "forces":
+            # An arrow with no agent named is not wrong, but naming what exerts each force is part of drawing them.
+            if any(not force.exertedBy for force in student_forces or () if force.type not in NOT_FORCES):
+                return UNNAMED_AGENTS
             return "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons."
         if step == "axes":
             return "Every force is right. Mark each one's moment about your origin, and press Play my forces to see ΣF = m·a written on your axes."

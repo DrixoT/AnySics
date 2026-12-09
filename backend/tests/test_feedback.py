@@ -113,6 +113,22 @@ def test_advice_names_the_next_step():
         "Every force is right. Mark each one's moment about your origin, and press Play my forces to see ΣF = m·a written on your axes."
 
 
+def test_an_arrow_with_no_agent_named_is_judged_on_its_direction_alone():
+    # The checks that showed red flags on right arrows: every arrow pointed the right way and named no object.
+    on_slope = slope()
+    reference = solve(on_slope)
+    unnamed = [arrow(id=f"sf{i}", type=force.type, exertedBy="", angleDeg=force.angleDeg) for i, force in enumerate(reference.forces)]
+    assert compare(reference, unnamed) == []
+    # So the advice asks for the agents before Sizes; a wrong one named is still flagged.
+    assert advice_template([], reference, on_slope, unnamed, step="forces") == \
+        "Every arrow points the right way. Tap any arrow with no object named and pick what exerts it, then go on to Sizes."
+    named_wrong = [unnamed[0].model_copy(update={"exertedBy": "hand"}), *unnamed[1:]]
+    assert [(finding.kind, finding.studentForceId) for finding in compare(reference, named_wrong)] == [("wrong_agent", "sf0")]
+    # One pointing the wrong way is still misdirected, named or not.
+    turned = [unnamed[0].model_copy(update={"angleDeg": unnamed[0].angleDeg + 90}), *unnamed[1:]]
+    assert [finding.kind for finding in compare(reference, turned)] == ["misdirected"]
+
+
 def test_the_forces_step_never_flags_a_size():
     # A right arrow with a wrong size gets no flag while the forces are being drawn; the Sizes step judges it.
     sliding = slope(mu_s=0.2, mu_k=0.1)

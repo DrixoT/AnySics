@@ -59,6 +59,35 @@ describe("scene store", () => {
     expect(useSceneStore.getState().findings.map(({ studentForceId }) => studentForceId)).toEqual(["student-b", null]);
   });
 
+  it("judges every edit after a check at once, until a change of step, origin or scene sets the check aside", () => {
+    const scene = structuredClone(presets[1]), bodyId = scene.bodies[0].id;
+    useSceneStore.getState().loadScene(scene);
+    const store = () => useSceneStore.getState(), current = store().scene;
+    const weight = { id: "w", bodyId, type: "gravity" as const, exertedBy: "", angleDeg: 200 };
+    store().addStudentForce(weight);
+    const flag = { kind: "misdirected" as const, bodyId, forceType: "gravity" as const, studentForceId: "w", expectedAngleDeg: 270, expectedMagnitude: null, question: "q", explanation: "e" };
+    const reference = { supported: true, forces: [{ bodyId, type: "gravity" as const, magnitude: 19.6, angleDeg: 270, exertedBy: "earth", regime: null }], drive: 0, maxStaticFriction: 0, regime: "static" as const, acceleration: 0, motion: [], hint: "" };
+    store().setFindings([flag], { scene: current, step: "forces", reference, judge: "solver", sizes: false, frame: null, forces: [weight], findings: [flag], advice: "a" });
+    // Fixed, its flag goes and the check stands, with a mark for it.
+    store().updateStudentForce("w", { angleDeg: 270 });
+    expect([store().checkState, store().findings, store().liveCheck?.unjudged]).toEqual(["done", [], []]);
+    // Turned the wrong way again it waits for the next check; undone back to as checked, its flag returns.
+    store().updateStudentForce("w", { angleDeg: 100 });
+    expect([store().checkState, store().findings, store().liveCheck?.unjudged]).toEqual(["done", [], ["w"]]);
+    store().applyExerciseSnapshot({ forces: [weight], frame: {} });
+    expect([store().checkState, store().findings, store().liveCheck?.unjudged]).toEqual(["done", [flag], []]);
+    // A new arrow of a kind the answer lacks waits too; taking it out leaves the check as it was.
+    store().addStudentForce({ id: "t", bodyId, type: "tension", exertedBy: "", angleDeg: 0 });
+    expect(store().liveCheck?.unjudged).toEqual(["t"]);
+    store().removeStudentForce("t");
+    expect([store().checkState, store().findings, store().liveCheck?.unjudged]).toEqual(["done", [flag], []]);
+    // Moving the origin, changing step or the scene sets it aside.
+    store().setStudentFrame({ origin: { bodyId, at: { x: 0, y: 20 } } });
+    expect([store().checkState, store().findings, store().liveCheck]).toEqual(["idle", [], null]);
+    store().updateStudentForce("w", { angleDeg: 270 });
+    expect([store().checkState, store().liveCheck]).toEqual(["idle", null]);
+  });
+
   it("clears student forces when a preset is loaded", () => {
     const scene = structuredClone(presets[5]);
     useSceneStore.getState().loadScene(scene);

@@ -183,7 +183,7 @@ export function ExerciseFlags({ flags, correct = noCorrect, bodies, arrows, obst
     {placed.checks.map((check) => {
       const delay = check.exiting ? undefined : `${(activeCheckOrder.get(check.key) ?? 0) * 60}ms`;
       return <div key={check.key} aria-hidden="true" hidden={!!overlay} className="pointer-events-none absolute z-20 flex h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 items-center justify-center" style={{ left: check.x, top: check.y }}>
-        <span data-force-id={check.forceId} className={`exercise-correct flex h-[22px] w-[22px] items-center justify-center rounded-full bg-accent text-on-accent ${check.exiting ? "exercise-flag-exit" : ""}`} style={delay ? { animationDelay: delay } : undefined}>
+        <span data-force-id={check.forceId} className={`exercise-correct flex h-[22px] w-[22px] items-center justify-center rounded-full bg-success text-on-success ${check.exiting ? "exercise-flag-exit" : ""}`} style={delay ? { animationDelay: delay } : undefined}>
           <Check size={14} weight="bold" />
         </span>
       </div>;

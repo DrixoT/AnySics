@@ -6,6 +6,7 @@ import { bodyPose } from "./geometry";
 import type { AppliedForce, Body, Medium, Pieces, Pulley, Rope, Scene, Spring, Surface, Tether } from "./types";
 import type { Finding, StudentForce } from "../analyze/api";
 import { logEvent } from "../events";
+import { judgeLive, type CheckRecord, type LiveCheck } from "../exercise/live";
 
 export type Mode = "build" | "exercise" | "analyze";
 /** The rail's tools: the six first ones, then the car, the pendulum, the seesaw, a row of dominoes and a wall of bricks. */
@@ -38,8 +39,21 @@ type SceneStore = {
   exerciseStep: ExerciseStep; studentFrame: StudentFrame;
   /** The epoch whose scene is framed in the view it was drawn in (a scene built where it was drawn on the board), until its ink has faded. */
   keptEpoch: number | null; selectedStudentForceId: string | null; findings: Finding[]; checkState: "idle" | "checking" | "done" | "error"; feedbackStep: number;
+  /**
+   * The check that stands, which every edit to the forces is judged against at once (see exercise/live.ts), and the
+   * arrows it has left unjudged since; null while none stands (none made, one the solver and the AI could not settle,
+   * or one set aside by a change of scene, step or origin).
+   */
+  liveCheck: LiveCheck | null;
   setMode: (mode: Mode) => void; setTool: (tool: Tool) => void; select: (id: string | null) => void;
-  addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void; setFindings: (findings: Finding[]) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
+  /**
+   * Edits to the student's forces. After a check each is judged at once against it, so the check stands with its flags
+   * and marks brought up to date (a fixed arrow trades its flag for a check mark); without one the edit only drops the
+   * flags it changed.
+   */
+  addStudentForce: (force: StudentForce) => void; updateStudentForce: (id: string, patch: Partial<StudentForce>) => void; removeStudentForce: (id: string) => void; selectStudentForce: (id: string | null) => void; setCheckState: (state: SceneStore["checkState"]) => void;
+  /** A finished check's findings; `record`, the check itself, for one that can judge the edits after it. */
+  setFindings: (findings: Finding[], record?: CheckRecord) => void; setFeedbackStep: (step: number) => void; resetExercise: () => void;
   /** Moves to another exercise step; the last check belonged to the step it was made in, so it goes. */
   setExerciseStep: (step: ExerciseStep) => void;
   /**
@@ -80,11 +94,24 @@ function keptFrame(frame: StudentFrame, scene: Scene): StudentFrame {
   const { origin: _gone, ...rest } = frame;
   return rest;
 }
+const originKey = (origin: StudentFrame["origin"]) => origin ? `${origin.bodyId} ${origin.at?.x ?? 0} ${origin.at?.y ?? 0}` : "";
+/** The check set aside: no flags, no marks, nothing to judge an edit against. */
+const noCheck = { findings: [] as Finding[], checkState: "idle" as const, feedbackStep: 0, liveCheck: null };
+/**
+ * After a check, the forces as edited judged at once against it: the check stands with its flags and marks brought up to
+ * date. Null when no check stands for this scene and step to judge them by.
+ */
+function judgedEdit(state: SceneStore, studentForces: StudentForce[]) {
+  const live = state.liveCheck;
+  if (state.checkState !== "done" || !live || live.record.scene !== state.scene || live.record.step !== state.exerciseStep) return null;
+  const { findings, unjudged, open } = judgeLive(live.record, studentForces);
+  return { findings, feedbackStep: 0, liveCheck: { record: live.record, unjudged, open } };
+}
 function sceneChange(state: SceneStore, scene: Scene) {
   const studentForces = state.studentForces.filter((force) => scene.bodies.some((body) => body.id === force.bodyId));
   const removed = studentForces.length !== state.studentForces.length, studentFrame = keptFrame(state.studentFrame, scene);
   persist(scene);
-  return { scene, studentForcesRevision: state.studentForcesRevision + 1, findings: [], checkState: "idle" as const, feedbackStep: 0,
+  return { scene, studentForcesRevision: state.studentForcesRevision + 1, ...noCheck,
     ...(removed ? { studentForces, selectedStudentForceId: studentForces.some((force) => force.id === state.selectedStudentForceId) ? state.selectedStudentForceId : null } : {}),
     ...(studentFrame !== state.studentFrame ? { studentFrame } : {}) };
 }
@@ -92,9 +119,9 @@ const norm = (deg: number) => { const turned = ((deg % 360) + 360) % 360; return
 export const useSceneStore = create<SceneStore>((set) => ({
   scene: initialScene(), mode: "build", tool: null, selectionId: null,
   railDrag: null, setRailDrag: (railDrag) => set({ railDrag }),
-  studentForces: [], studentForcesRevision: 0, sceneEpoch: 0, keptEpoch: null, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0,
+  studentForces: [], studentForcesRevision: 0, sceneEpoch: 0, keptEpoch: null, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0, liveCheck: null,
   exerciseStep: "forces", studentFrame: {},
-  setExerciseStep: (exerciseStep) => { if (useSceneStore.getState().exerciseStep === exerciseStep) return; set({ exerciseStep, findings: [], checkState: "idle", feedbackStep: 0 }); logEvent("exercise_step", { step: exerciseStep }); },
+  setExerciseStep: (exerciseStep) => { if (useSceneStore.getState().exerciseStep === exerciseStep) return; set({ exerciseStep, ...noCheck }); logEvent("exercise_step", { step: exerciseStep }); },
   setStudentFrame: (patch) => {
     const state = useSceneStore.getState(), before = state.studentFrame;
     const merged: StudentFrame = patch === null ? {} : { ...before, ...patch };
@@ -102,21 +129,21 @@ export const useSceneStore = create<SceneStore>((set) => ({
     if (merged.origin && !state.scene.bodies.some((body) => body.id === merged.origin!.bodyId)) delete merged.origin;
     if (merged.origin?.at && Math.hypot(merged.origin.at.x, merged.origin.at.y) < .5) merged.origin = { bodyId: merged.origin.bodyId };
     if (!merged.origin) delete merged.origin;
-    const key = (origin: StudentFrame["origin"]) => origin ? `${origin.bodyId} ${origin.at?.x ?? 0} ${origin.at?.y ?? 0}` : "";
-    const sameOrigin = key(merged.origin) === key(before.origin);
+    const sameOrigin = originKey(merged.origin) === originKey(before.origin);
     if (merged.deg === before.deg && sameOrigin) return;
-    set({ studentFrame: merged, ...(sameOrigin ? {} : { findings: [], checkState: "idle" as const, feedbackStep: 0 }) });
+    set({ studentFrame: merged, ...(sameOrigin ? {} : noCheck) });
     logEdit({ action: "update", elementType: "axes" });
   },
   setMode: (mode) => { set({ mode, tool: null, selectionId: null, railDrag: null }); logEvent("mode", { mode }); }, setTool: (tool) => set({ tool }), select: (selectionId) => set({ selectionId }),
-  addStudentForce: (force) => { set((state) => ({ studentForces: [...state.studentForces, force], studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: force.id, checkState: "idle", findings: [], feedbackStep: 0 })); logEdit({ action: "add", elementType: force.type }); },
-  updateStudentForce: (id, patch) => { set((state) => ({ studentForces: state.studentForces.map((force) => force.id === id ? { ...force, ...patch } : force), studentForcesRevision: state.studentForcesRevision + 1, findings: state.findings.filter((finding) => finding.studentForceId !== id), checkState: "idle", feedbackStep: 0 })); logEdit({ action: "update", elementType: "force" }); },
-  removeStudentForce: (id) => { const force = useSceneStore.getState().studentForces.find((item) => item.id === id); set((state) => ({ studentForces: state.studentForces.filter((item) => item.id !== id), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: state.selectedStudentForceId === id ? null : state.selectedStudentForceId, findings: state.findings.filter((finding) => finding.studentForceId !== id), checkState: "idle", feedbackStep: 0 })); if (force) logEdit({ action: "remove", elementType: force.type }); },
-  selectStudentForce: (id) => set({ selectedStudentForceId: id }), setCheckState: (checkState) => set({ checkState }), setFindings: (findings) => set({ findings, checkState: "done", feedbackStep: 0 }), setFeedbackStep: (feedbackStep) => set({ feedbackStep }), resetExercise: () => set((state) => ({ studentForces: [], studentFrame: {}, exerciseStep: "forces", studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })),
+  addStudentForce: (force) => { set((state) => { const studentForces = [...state.studentForces, force]; return { studentForces, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: force.id, ...(judgedEdit(state, studentForces) ?? noCheck) }; }); logEdit({ action: "add", elementType: force.type }); },
+  updateStudentForce: (id, patch) => { set((state) => { const studentForces = state.studentForces.map((force) => force.id === id ? { ...force, ...patch } : force); return { studentForces, studentForcesRevision: state.studentForcesRevision + 1, ...(judgedEdit(state, studentForces) ?? { ...noCheck, findings: state.findings.filter((finding) => finding.studentForceId !== id) }) }; }); logEdit({ action: "update", elementType: "force" }); },
+  removeStudentForce: (id) => { const force = useSceneStore.getState().studentForces.find((item) => item.id === id); set((state) => { const studentForces = state.studentForces.filter((item) => item.id !== id); return { studentForces, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: state.selectedStudentForceId === id ? null : state.selectedStudentForceId, ...(judgedEdit(state, studentForces) ?? { ...noCheck, findings: state.findings.filter((finding) => finding.studentForceId !== id) }) }; }); if (force) logEdit({ action: "remove", elementType: force.type }); },
+  selectStudentForce: (id) => set({ selectedStudentForceId: id }), setCheckState: (checkState) => set(checkState === "done" ? { checkState } : { checkState, liveCheck: null }), setFindings: (findings, record) => set({ findings, checkState: "done", feedbackStep: 0, liveCheck: record ? { record, unjudged: [], open: 0 } : null }), setFeedbackStep: (feedbackStep) => set({ feedbackStep }), resetExercise: () => set((state) => ({ studentForces: [], studentFrame: {}, exerciseStep: "forces", studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, ...noCheck })),
   applySceneSnapshot: (scene) => { set((state) => ({ ...sceneChange(state, scene), selectionId: null, tool: null })); logEdit({ action: "undo", elementType: "scene" }); },
   applyForcesSnapshot: (forces) => useSceneStore.getState().applyExerciseSnapshot({ forces, frame: useSceneStore.getState().studentFrame }),
-  applyExerciseSnapshot: ({ forces, frame }) => { set((state) => ({ studentForces: forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentFrame: keptFrame(frame, state.scene), studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); logEdit({ action: "undo", elementType: "forces" }); },
-  loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentFrame: {}, exerciseStep: "forces", studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, findings: [], checkState: "idle", feedbackStep: 0 })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
+  // An undo or redo is judged like any edit while the origin the check's moments were taken about stays.
+  applyExerciseSnapshot: ({ forces, frame }) => { set((state) => { const studentForces = forces.filter((force) => state.scene.bodies.some((body) => body.id === force.bodyId)), studentFrame = keptFrame(frame, state.scene); return { studentForces, studentFrame, studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, ...((originKey(studentFrame.origin) === originKey(state.studentFrame.origin) ? judgedEdit(state, studentForces) : null) ?? noCheck) }; }); logEdit({ action: "undo", elementType: "forces" }); },
+  loadScene: (scene, presetIndex, keepFrame = false) => { const copy = structuredClone(scene); persist(copy); set((state) => ({ scene: copy, sceneEpoch: state.sceneEpoch + 1, keptEpoch: keepFrame ? state.sceneEpoch + 1 : null, tool: null, selectionId: null, studentForces: [], studentFrame: {}, exerciseStep: "forces", studentForcesRevision: state.studentForcesRevision + 1, selectedStudentForceId: null, ...noCheck })); if (presetIndex !== undefined) logEvent("preset", { index: presetIndex }); },
   releaseFrame: () => set((state) => state.keptEpoch === null ? state : { keptEpoch: null }),
   add: (kind, element) => useSceneStore.getState().addAll([{ kind, element }]),
   addAll: (items) => { if (!items.length) return; set((state) => {
