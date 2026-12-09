@@ -44,6 +44,10 @@ describe("moments in the Axes step", () => {
     const marked = [force("w", "gravity", 270, "none")], [wrong] = momentFindings(scene, [force("w", "gravity", 270, "in")], [], frame);
     expect(momentAdvice(marked, [], true)).toBe("Every force and every moment is right. Press Play my forces to see ΣF = m·a written on your axes.");
     expect(momentAdvice(marked, [], false)).toBe("Every force and every moment is right.");
+    // The acceleration (a) is no force: it takes no moment mark, and none is asked for.
+    const accel: StudentForce = { id: "acc", bodyId: id, type: "acceleration", exertedBy: "", angleDeg: 210 };
+    expect(momentAdvice([...marked, accel], [], false)).toBe("Every force and every moment is right.");
+    expect(momentFindings(scene, [...marked, { ...accel, moment: "out" }], [], frame)).toEqual([]);
     expect(momentAdvice([force("w", "gravity", 270)], [], true)).toContain("Tap each arrow and mark its moment about your origin");
     expect(momentAdvice(marked, [wrong], true)).toContain("a flagged moment is not");
     // A force still wrong: the check's own advice stands.

@@ -10,6 +10,7 @@ for the whole diagram, and `situation` and `diagnosis` put in words what the AI 
 from app.directions import angle_gap, direction_words, motion_words, support_surface
 from app.fluids import in_fluid
 from app.schemas import Analysis, Body, Finding, Force, Scene, StudentForce, friction_pair, is_car, is_heavy, is_round, is_wall
+from app.solver.compare import ACCELERATION, body_acceleration
 
 FORCES = {
     "gravity": ("weight", "mg"), "normal": ("normal force", "N"),
@@ -38,6 +39,15 @@ ORDER = ("gravity", "normal", "friction", "tension", "spring", "applied", "buoya
 # Arrows a student may draw that are no force at all: a "force of motion" and a wind.
 NOT_FORCES = ("motion", "air")
 KINDS = ("missing", "extra", "misdirected", "wrong_agent", "wrong_magnitude", "optional")
+
+
+def _forces(student_forces) -> list[StudentForce]:
+    """The arrows that are forces: an object exerts each one, and each has a size in newtons. The `a` arrow is neither."""
+    return [force for force in student_forces or () if force.type not in NOT_FORCES and force.type != ACCELERATION]
+
+
+def _accelerations_drawn(student_forces) -> list[StudentForce]:
+    return [force for force in student_forces or () if force.type == ACCELERATION]
 
 
 def _body(scene: Scene, body_id: str | None) -> Body | None:
@@ -276,10 +286,46 @@ def _wrong_magnitude(finding: Finding, reference: Analysis, scene: Scene, body: 
     return {"question": f"Is {sym} really that size here?", "explanation": explanation}
 
 
+def _steady(body: Body | None) -> bool:
+    """Whether a body already moves when the scene starts (so with a = 0 it keeps a steady speed, not at rest)."""
+    return body is not None and bool(body.vx or body.vy)
+
+
+def _acceleration(finding: Finding, reference: Analysis, scene: Scene, body: Body | None, student: StudentForce | None) -> dict[str, str]:
+    """A finding on the student's `a` arrow: a points the way the forces add up to, and its size is ΣF/m; a body whose
+    forces cancel has a = 0 and takes no `a` at all."""
+    thing = body.shape if body is not None else "block"
+    if finding.kind == "missing":
+        words = direction_words(finding.expectedAngleDeg, scene, body) if finding.expectedAngleDeg is not None else None
+        way = f" {words}" if words else ""
+        return {"question": f"Do the forces on the {thing} cancel out, or do they add up to a net force?",
+                "explanation": f"They add up to a net force{way}, so the {thing} accelerates that way, and its acceleration (a) is missing."}
+    if finding.kind == "extra":
+        # An `a` on a body that does accelerate is extra only as a second one.
+        if body_acceleration(reference, finding.bodyId) is not None:
+            return {"question": f"How many accelerations can the {thing} have at once?",
+                    "explanation": f"The {thing} has one acceleration, and it is already drawn, so this second a can go."}
+        keeps = "keeps its steady speed" if _steady(body) else "stays at rest"
+        return {"question": f"Do the forces on the {thing} cancel out?",
+                "explanation": f"They cancel, so the {thing} {keeps} and a = 0, which takes no a arrow."}
+    if finding.kind == "misdirected":
+        angle = finding.expectedAngleDeg if finding.expectedAngleDeg is not None else 0.0
+        words = direction_words(angle, scene, body)
+        drawn = direction_words(student.angleDeg, scene, body) if student is not None else None
+        instead = f", not {drawn}" if drawn and drawn != words else ""
+        return {"question": f"Which way do the forces on the {thing} add up to?",
+                "explanation": f"The acceleration points the way the net force does, so a points {words}{instead}."}
+    value = finding.expectedMagnitude or 0
+    return {"question": "Is a really that size here?",
+            "explanation": f"The acceleration is the net force over the mass, a = ΣF/m, so a is {value:.2f} m/s² here."}
+
+
 def phrase_template(finding: Finding, reference: Analysis, scene: Scene, student_forces=()) -> dict[str, str]:
     name, sym = FORCES.get(finding.forceType, (finding.forceType, finding.forceType))
     body = _body(scene, finding.bodyId)
     thing = body.shape if body is not None else "block"
+    if finding.forceType == ACCELERATION:
+        return _acceleration(finding, reference, scene, body, _student(finding, student_forces))
     if finding.kind == "missing":
         return _missing(finding, reference, scene, body)
     if finding.kind == "extra":
@@ -320,6 +366,23 @@ def _first(findings: list[Finding]) -> Finding:
 
 # The advice in Forces when every arrow is right but some name no agent yet (the app words it the same after an edit).
 UNNAMED_AGENTS = "Every arrow points the right way. Tap any arrow with no object named and pick what exerts it, then go on to Sizes."
+# The advice in Forces once every arrow is right, without an `a` drawn (every body at rest or at a steady speed) and with.
+ALL_RIGHT = "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons."
+ALL_RIGHT_WITH_A = "Every arrow is right: the right forces and the acceleration, each the right way. Go on to Sizes to give each one its size."
+
+
+def size_advice(student_forces) -> str:
+    """The advice in Sizes once every arrow points the right way: the sizes still to give (each force in newtons, a in
+    m/s²), else the next step. The app words it the same after an edit (exercise/live.ts)."""
+    forces = any(force.magnitude is None for force in _forces(student_forces))
+    acceleration = any(force.magnitude is None for force in _accelerations_drawn(student_forces))
+    if forces and acceleration:
+        return "Every arrow points the right way. Give each force its size in newtons and a its size in m/s², then check again to test the numbers."
+    if forces:
+        return "Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers."
+    if acceleration:
+        return "Every arrow points the right way. Give a its size in m/s², the net force over the mass, then check again to test it."
+    return "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion."
 
 
 def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, student_forces=(), judge: str = "solver",
@@ -335,19 +398,26 @@ def advice_template(findings: list[Finding], reference: Analysis, scene: Scene, 
             return "Every arrow matches what the AI expects here, though sizes are not judged for this setup."
         if step == "forces":
             # An arrow with no agent named is not wrong, but naming what exerts each force is part of drawing them.
-            if any(not force.exertedBy for force in student_forces or () if force.type not in NOT_FORCES):
+            if any(not force.exertedBy for force in _forces(student_forces)):
                 return UNNAMED_AGENTS
-            return "Every arrow is right: the right forces, each the right way. Go on to Sizes to give each one its size in newtons."
+            return ALL_RIGHT_WITH_A if _accelerations_drawn(student_forces) else ALL_RIGHT
         if step == "axes":
             return "Every force is right. Mark each one's moment about your origin, and press Play my forces to see ΣF = m·a written on your axes."
-        if any(force.magnitude is None for force in student_forces or () if force.type not in NOT_FORCES):
-            return "Every arrow points the right way. Give each force its size in newtons, then check again to test the numbers."
-        return "Every force is right, sizes included. Go on to Axes to choose your axes, or press Play my forces to see the motion."
+        return size_advice(student_forces)
     if any(finding.forceType in NOT_FORCES for finding in blocking):
         return "A force always has an object that pushes or pulls, so take out any arrow that nothing exerts."
     first = _first(blocking)
     body = _body(scene, first.bodyId)
     name, kind = body_name(body), first.forceType
+    # The acceleration comes after every force: it points the way they add up to, and its size is their sum over m.
+    if kind == ACCELERATION:
+        if first.kind == "missing":
+            return f"Add up the forces on {name}: they don't cancel out, so draw its acceleration too (tap {name} and pick a)."
+        if first.kind == "extra":
+            return f"Check whether the forces on {name} cancel out: if they do, it has no acceleration to draw."
+        if first.kind == "misdirected":
+            return f"Add up the forces on {name}: its acceleration points the way their sum does."
+        return f"Your arrows point the right way. The size of a is the net force on {name} over its mass."
     if first.kind == "wrong_magnitude":
         motion = next((item for item in reference.motion if item.bodyId == first.bodyId), None)
         if reference.regime == "static" or motion is None:
@@ -429,9 +499,20 @@ def _force_words(angle: float, exerted_by: str, magnitude: float | None, scene: 
     return f"points {direction_words(angle, scene, body)}, exerted by {agent}{size}"
 
 
+def _acceleration_words(angle: float, size: float | None, scene: Scene, body: Body | None) -> str:
+    value = f", {size:.2f} m/s²" if size is not None else ", no size given"
+    return f"points {direction_words(angle, scene, body)}{value}"
+
+
 def diagnosis(finding: Finding, reference: Analysis, scene: Scene, student_forces=()) -> dict:
     """A finding in words for the AI: what the student drew, what is right, and the written hint to improve on."""
     body = _body(scene, finding.bodyId)
+    if finding.forceType == ACCELERATION:
+        student, real = _student(finding, student_forces), body_acceleration(reference, finding.bodyId)
+        drawn = _acceleration_words(student.angleDeg, student.magnitude, scene, body) if student is not None else None
+        correct = _acceleration_words(real[0], real[1], scene, body) if real is not None else "none: its forces cancel, so a = 0"
+        return {"about": f"the acceleration (a) of {body_name(body)}", "kind": finding.kind, "drawn": drawn, "correct": correct,
+                "baseline": phrase_template(finding, reference, scene, student_forces)}
     name, sym = FORCES.get(finding.forceType, (finding.forceType, finding.forceType))
     student, force = _student(finding, student_forces), _reference_force(finding, reference)
     drawn = _force_words(student.angleDeg, student.exertedBy, student.magnitude, scene, body) if student is not None else None

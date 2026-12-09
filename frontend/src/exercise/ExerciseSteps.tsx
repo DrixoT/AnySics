@@ -3,14 +3,14 @@ import { AxesGlyph } from "../glyphs/tools";
 import { EXERCISE_STEPS, useSceneStore, type ExerciseStep } from "../scene/store";
 
 const STEPS: Record<ExerciseStep, { name: string; tip: string; glyph: React.ReactNode }> = {
-  forces: { name: "Forces", tip: "Draw every force and aim it: Check judges which forces act and which way, not their sizes", glyph: <ArrowUpRight size={18} /> },
-  sizes: { name: "Sizes", tip: "Give each force its size in newtons: Check judges the sizes too", glyph: <Ruler size={18} /> },
+  forces: { name: "Forces", tip: "Draw every force and aim it, and the acceleration a of each body that speeds up or slows down: Check judges which arrows belong and which way, not their sizes", glyph: <ArrowUpRight size={18} /> },
+  sizes: { name: "Sizes", tip: "Give each force its size in newtons and each a in m/s²: Check judges the sizes too", glyph: <Ruler size={18} /> },
   axes: { name: "Axes", tip: "Turn the x and y axes, move their origin and mark each force's moment about it: Play my forces writes ΣF = m·a on them", glyph: <AxesGlyph width={18} height={18} /> },
 };
 
 /**
- * The exercise's three steps, beside the undo and redo: Forces (draw and aim; Check never judges sizes here), Sizes
- * (Check judges the typed sizes too) and Axes (the scene's one set of axes, and the moments about their origin, which
+ * The exercise's three steps, beside the undo and redo: Forces (draw and aim the forces and each body's acceleration;
+ * Check never judges sizes here), Sizes (Check judges the typed sizes too, a's in m/s²) and Axes (the scene's one set of axes, and the moments about their origin, which
  * Check judges; sizes are not). Changing step clears the last check, which belonged to the step it was made in.
  */
 export function ExerciseSteps() {

@@ -37,6 +37,11 @@ describe("play my forces", () => {
     for (const body of plan.bodies) expect(agrees(body.mine, body.real)).toBe(true);
   });
 
+  it("plays the forces alone: an acceleration arrow (a) drawn, whichever way, changes nothing", () => {
+    const accel = (bodyId: string, angleDeg: number): StudentForce => ({ id: `${bodyId}-a`, bodyId, type: "acceleration", exertedBy: "", angleDeg, magnitude: 9 });
+    expect(planPlay(scene, [...correct, accel("b1", 30), accel("b2", 90)], incline)).toEqual(planPlay(scene, correct, incline));
+  });
+
   it("uses the student's size, else the real force's, else the block's weight", () => {
     const block = scene.bodies[0];
     expect(playedSize(drawn("b1", "normal", 90, 5), block, incline, 9.8)).toBe(5);

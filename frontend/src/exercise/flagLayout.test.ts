@@ -171,6 +171,21 @@ it("keeps the agent arc's targets separate at canvas edges", () => {
   }
 });
 
+describe("a mark on the acceleration arrow (a)", () => {
+  // Block A, and its `a` drawn up and to the right of it, pointing back left: its head is the end nearer the block.
+  const block: FlagBody = { id: "A", x: 300, y: 300, halfSize: 40, rotationDeg: 0 };
+  const accel: FlagArrow = { id: "acc", bodyId: "A", start: { x: 424, y: 240 }, tip: { x: 380, y: 240 }, angleDeg: 180, mark: { tie: { x: 424, y: 240 }, at: { x: 428, y: 240 } } };
+  const flag = { key: "A:acceleration:misdirected:acc", bodyId: "A", studentForceId: "acc" };
+
+  it("sits past its end further from the block, not between the arrow and the block", () => {
+    expect(layoutFlags([flag], [block], [accel], { width: 800, height: 600 })).toEqual([{ key: flag.key, x: 452, y: 240 }]);
+    expect(layoutFlags([{ ...flag, half: 11 }], [block], [accel], { width: 800, height: 600 })).toEqual([{ key: flag.key, x: 441, y: 240 }]);
+    // Without a mark, a flag goes off the head, toward the block.
+    const [offHead] = layoutFlags([flag], [block], [{ ...accel, mark: undefined }], { width: 800, height: 600 });
+    expect(offHead.x).toBeLessThan(380);
+  });
+});
+
 describe("magnitude chip", () => {
   const size = { width: 1280, height: 744 }, chip = (left: number, top: number, symbol: string) => ({ x: left, y: top, width: (symbol.length + 6) * 8 + 40, height: 44 });
   const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;

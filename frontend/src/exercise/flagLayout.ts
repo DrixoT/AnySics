@@ -6,8 +6,12 @@ import { rectDistance, rectSegmentDistance } from "../analyze/labels";
 
 export type Point = { x: number; y: number };
 export type FlagBody = Point & { id: string; halfSize: number; rotationDeg: number };
-/** `label`: the box the arrow's symbol is painted in, in screen px. */
-export type FlagArrow = { id: string; bodyId?: string; start: Point; tip: Point; angleDeg: number; label?: Point & { width: number; height: number } };
+/**
+ * `label`: the box the arrow's symbol is painted in, in screen px. `mark`, when an arrow's mark is not placed off its tip:
+ * the point of the arrow it is tied to (`tie`), and the way it goes from there (toward `at`), its first choice being
+ * just past `at`. The `a` arrow, beside its body, takes its mark past whichever of its ends is further from the body.
+ */
+export type FlagArrow = { id: string; bodyId?: string; start: Point; tip: Point; angleDeg: number; label?: Point & { width: number; height: number }; mark?: { at: Point; tie: Point } };
 /** `half`: half the mark's size in px. A flag is a 44px target (22, the default); a check mark is a 22px disc (11) and sits closer to its arrowhead. */
 export type FlagAnchor = { key: string; bodyId: string; studentForceId: string | null; half?: number };
 export type FlagPosition = Point & { key: string };
@@ -66,7 +70,7 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
   // Keep surviving flags in place before searching for spaces for new ones.
   for (const flag of flags) {
     const old = previous.find(({ key }) => key === flag.key), half = flag.half ?? 22, ownBodyId = flag.studentForceId ? undefined : flag.bodyId;
-    const tie = arrows.find(({ id }) => id === flag.studentForceId)?.tip;
+    const tied = arrows.find(({ id }) => id === flag.studentForceId), tie = tied?.mark?.tie ?? tied?.tip;
     if (old && clear(old, half, ownBodyId, tie)) placed.push({ key: old.key, x: old.x, y: old.y, half });
   }
   for (const flag of flags) {
@@ -88,15 +92,17 @@ export function layoutFlags(flags: FlagAnchor[], bodies: FlagBody[], arrows: Fla
       }
     }
     if (!point) {
-      const offset = arrow && flagOffset(arrow.angleDeg, half * 2 + 2);
-      const anchor = arrow && offset ? { x: arrow.tip.x + offset.x, y: arrow.tip.y + offset.y }
+      const offset = arrow && flagOffset(arrow.angleDeg, half * 2 + 2), tie = arrow?.mark?.tie ?? arrow?.tip;
+      const out = arrow?.mark && { x: arrow.mark.at.x - arrow.mark.tie.x, y: arrow.mark.at.y - arrow.mark.tie.y }, outLength = out ? Math.hypot(out.x, out.y) || 1 : 1;
+      const anchor = arrow?.mark && out ? { x: arrow.mark.at.x + out.x / outLength * (half + 2), y: arrow.mark.at.y + out.y / outLength * (half + 2) }
+        : arrow && offset ? { x: arrow.tip.x + offset.x, y: arrow.tip.y + offset.y }
         : { x: body.x + Math.sin(rotation) * (body.halfSize + 48), y: body.y - Math.cos(rotation) * (body.halfSize + 48) };
       const origin = { x: Math.max(half, Math.min(size.width - half, anchor.x)), y: Math.max(half, Math.min(size.height - half, anchor.y)) };
-      point = clear(origin, half, ownBodyId, arrow?.tip) ? origin : undefined;
+      point = clear(origin, half, ownBodyId, tie) ? origin : undefined;
       for (let radius = 8; !point && radius <= Math.hypot(size.width, size.height); radius += 8) {
         for (let angle = 0; angle < 360; angle += 15) {
           const candidate = { x: origin.x + Math.sin(angle * Math.PI / 180) * radius, y: origin.y - Math.cos(angle * Math.PI / 180) * radius };
-          if (clear(candidate, half, ownBodyId, arrow?.tip)) { point = candidate; break; }
+          if (clear(candidate, half, ownBodyId, tie)) { point = candidate; break; }
         }
       }
     }
@@ -176,7 +182,8 @@ export function crowdedStudentSymbols(scene: Scene, students: StudentForce[], re
   });
   return new Set(students.filter((force) => {
     const symbol = forceSymbol(force.type);
-    if (force.bodyId !== bodyId || !symbol) return false;
+    // The `a` arrow is drawn beside the body, away from the forces' arrows.
+    if (force.bodyId !== bodyId || !symbol || force.type === "acceleration") return false;
     const start = forceEdgePoint(pose, force.angleDeg, pose.rotationDeg, BODY_SIZE, isRound(body)), box = forceLabelBox(start.x, start.y, force.angleDeg, 80 / scale, symbol);
     return references.some((other) => rectDistance(box, other) * scale < 12);
   }).map(({ id }) => id));

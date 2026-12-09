@@ -35,7 +35,7 @@ Laws applied everywhere:
 - Hick: the top bar holds the mode switch and four glyph buttons
   (presets, theme, key, help). Eleven tool glyphs in two groups a hairline
   apart (six that build a textbook setup, five that the physics engine
-  plays out). Seven force glyphs in a radial ring. Eight preset thumbnails. No inspector panel, no settings
+  plays out). Nine glyphs in a radial ring (the forces, two misconceptions and the acceleration). Eight preset thumbnails. No inspector panel, no settings
   page, no nested menus.
 
 ## 2. Color Palette & Roles
@@ -81,7 +81,9 @@ All colours are CSS variables defined on `:root` (light) and `.dark`
 | Success (check marks on right arrows) | | #237A33 | #5BC27A |
 
 Misconception glyphs (motion streaks, wind) use Muted Ink: they are not
-real forces and must not borrow a force colour. Success marks only what a
+real forces and must not borrow a force colour. The student's acceleration
+arrow (`a`) is Cobalt, dashed, as Analyze's acceleration marker: it is no
+force either, so it takes no force colour. Success marks only what a
 check found right, with the glyph on it in the same colour as on Cobalt.
 
 ### Fluid hues (the canvas wash and the medium picker's swatches only)
@@ -182,13 +184,14 @@ AI glow. Shadows are tinted from Ink at low alpha.
   same room, and a drag along it lands on two significant figures. Panel
   fill, hairline border, Cobalt border when active, Signal while a typed
   value is out of range.
-- **Force ring:** eight 44px circular glyph buttons arranged evenly on a
+- **Force ring:** nine 44px circular glyph buttons arranged evenly on a
   96px-radius ring around the clicked body. Each glyph is a short arrow in
   its force colour with its symbol in mono beside the head. Motion streaks
-  and wind glyphs have no symbol. In a fluid the ring holds nine: buoyancy
-  and drag join it and wind leaves it, since the fluid's resistance is its
-  drag; the fluid is then an agent the student can name, with a drop glyph
-  and the fluid's name.
+  and wind glyphs have no symbol. The last is the body's acceleration: a
+  dashed Cobalt shaft (4 3) with an open head and `a`. In a fluid the ring
+  holds ten: buoyancy and drag join it and wind leaves it, since the
+  fluid's resistance is its drag; the fluid is then an agent the student
+  can name, with a drop glyph and the fluid's name.
 - **Flag:** after a Check, every drawn arrow carries one verdict mark at its
   arrowhead, laid out together in one slot family (flags taking first choice
   of position). A 22px Success disc with a Panel check sits 24px off the tip
@@ -205,12 +208,20 @@ AI glow. Shadows are tinted from Ink at low alpha.
   stopping 14px short of the mark's centre; the leader sits under the marks,
   enters, leaves, mutes and hides during overlays with its mark. An outlined
   Signal pennant anchored like a badge at a corner of its body marks missing
-  forces, one per body, always showing `+1`, `+2`, …; it starts at the four
+  forces, one per body, always showing `+1`, `+2`, … (a missing acceleration
+  takes a pennant of its own, `+a`, named "Acceleration missing on this
+  block", laid out the same way, clear of the spot where its expected `a`
+  will show); it starts at the four
   corners pushed 14px outward in the body's rotation, taking the clear
   corner farthest from that body's drawn arrows (hugging its own block
   without entering the mass label while keeping clear of other blocks) and
   falling back to the spiral search; its flow is the question once, one
-  explanation per missing force, then the overlay. The hint bubble tries the
+  explanation per missing force, then the overlay. A flag on the
+  acceleration (missing, turned or the wrong size) ends on the expected `a`
+  alone, dashed at the arrow's place, with "The dashed a shows the expected
+  acceleration."; one on an `a` drawn where the forces cancel ends on the
+  expected forces, which show no `a`. The marks of an `a` sit past its end
+  farther from its body, never between the arrow and the body. The hint bubble tries the
   four spots beside its mark first, then falls back to the nearest clear
   spot around it (including left and right of the mark's column), with its
   pointer on the mark's side. It covers no arrow, arrow symbol, body, mark,
@@ -240,9 +251,9 @@ AI glow. Shadows are tinted from Ink at low alpha.
 - **Result row:** right of the Check button (12px apart), a 44px Panel chip
   (8px radius, hairline border) appears once a supported check completes. It
   shows non-zero counts in Geist Mono tabular figures beside 16px glyphs, in
-  order: a Success check for correct drawn forces, a filled Signal pennant
-  for wrong drawn forces, an outlined Signal pennant for missing forces (the
-  same total as the `+n` badges), and a Muted Ink dashed circle for optional
+  order: a Success check for correct drawn arrows, a filled Signal pennant
+  for wrong drawn arrows, an outlined Signal pennant for missing forces and
+  accelerations (the same total as the `+n` and `+a` badges), and a Muted Ink dashed circle for optional
   findings, each with a one-word tooltip (`Correct`, `Wrong`, `Missing`,
   `Optional`). When a supported check finishes with nothing blocking (or an
   edit after it leaves nothing blocking or unjudged), the chip's border
@@ -256,10 +267,11 @@ AI glow. Shadows are tinted from Ink at low alpha.
   one or two short sentences, a feedback popover with its pointer on the
   left, on what to look at next across the whole diagram, starting from
   the most basic force still wrong (the weight, then what the body
-  touches, then ropes and springs, then the hand and the fluid) without
-  giving a flag's answer away; once nothing blocks, the next step (in
-  Forces, name the agent of any arrow that names none, then on to Sizes;
-  in Sizes, give each force its size, then Axes or Play my forces; in
+  touches, then ropes and springs, then the hand and the fluid, and the
+  acceleration last) without giving a flag's answer away; once nothing
+  blocks, the next step (in Forces, name the agent of any arrow that names
+  none, then on to Sizes; in Sizes, give each force its size in newtons and
+  `a` its size in m/s², then Axes or Play my forces; in
   Axes, mark the moments, fix a flagged one, then Play my forces). The AI
   writes it with the hints when there is a key, else a written one stands
   in. The one-time coach lines go first; the advice waits while a flag is
@@ -381,14 +393,38 @@ AI glow. Shadows are tinted from Ink at low alpha.
   and a 9px Cobalt ring the one it took. P steps the point through them
   from the centre (Shift+P back); the arrow's hidden button names where it
   acts, and its agent badge moves 16px up the shaft off the dot.
+- **Acceleration arrow (a):** picked last in the force ring, it is drawn at
+  once (no agent buttons: nothing exerts an acceleration), selected and
+  focused at 45° for the arrow keys; picked again on the same body it
+  selects the one there, since a body has one acceleration. It is drawn
+  beside its body, not from it: a 44px dashed Cobalt arrow (2px, dash 5 4,
+  open 8px head, as Analyze's marker) that turns about its middle by its
+  arrowhead (44px target) or the arrow keys, snapping as a force does, with
+  a mono `a` 12px beside its middle on the side away from the body. Its
+  place never depends on the answer: off the body's upper right corner
+  (away from the surface it rests on), else the upper left, then round to
+  the sides and the top, never into the ground under it, a little further
+  out where a body, a surface or wedge side, a rope or spring, a pulley,
+  a push's hand, a drawn force with its symbol or another body's `a` is in
+  the way, and nearer its own body than any other where it can be. No
+  arrow means a = 0. P and M pass it by: it has no point of application,
+  no moment, and no part in Play's sums or the working. Check judges which
+  way it points in every step (missing on a body whose forces add up to a
+  net force, extra on one whose forces cancel or as a second `a`, turned
+  more than 10° off the net force) and its size only in Sizes, within 5%,
+  typed in m/s² on its magnitude chip (two decimals, scrubbed 0.05 a px),
+  which sits beyond the arrow on the side away from the body. Once an `a`
+  is drawn or found missing, the status line counts arrows, not forces.
 - **Exercise steps:** right of the undo and redo, a Panel segmented group
   (hairline border, 8px radius) of three 40px-high radio buttons, each a
   Cobalt glyph and its name in Geist 14px: **Forces** (an arrow), **Sizes**
   (a ruler) and **Axes** (x and y from a ⊙); the chosen one has a Cobalt
   fill with on-accent glyph and name, and each tooltip says what Check
   judges in it. Forces: which forces act, which way each points and what
-  exerts it once one is named, never sizes; no size chip shows. Sizes: the
-  typed sizes too, from the magnitude chip (mono symbol, value and muted N;
+  exerts it once one is named, and which way each moving body's `a` points,
+  never sizes; no size chip shows. Sizes: the
+  typed sizes too, from the magnitude chip (mono symbol, value and muted N,
+  or m/s² for `a`;
   a muted "? N" until a size is typed, since a dash would read as minus, so
   it reads as a box that takes a number; a Cobalt border while typing; on a
   touch screen its field is 16px, so the tablet doesn't zoom when it

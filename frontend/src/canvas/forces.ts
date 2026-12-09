@@ -2,11 +2,13 @@ import type { StudentForce } from "../analyze/api";
 import type { ThemeTokens } from "../theme";
 
 export function forceSymbol(type: StudentForce["type"]): string | undefined {
-  return { gravity: "mg", normal: "N", friction: "f", tension: "T", applied: "F", spring: "Fs", buoyancy: "Fb", drag: "Fd", motion: undefined, air: undefined }[type];
+  return { gravity: "mg", normal: "N", friction: "f", tension: "T", applied: "F", spring: "Fs", buoyancy: "Fb", drag: "Fd", motion: undefined, air: undefined, acceleration: "a" }[type];
 }
 
 export function forceColor(type: StudentForce["type"], tokens: ThemeTokens): string {
   if (type === "motion" || type === "air") return tokens.muted;
+  // The acceleration is Cobalt, as Analyze draws it: it is no force, so it takes no force colour.
+  if (type === "acceleration") return tokens.accent;
   return tokens[`force-${type}`];
 }
 

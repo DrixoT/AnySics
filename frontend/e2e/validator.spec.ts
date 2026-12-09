@@ -1,4 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Draws a block's acceleration (a) from its force ring: it takes no object, and is aimed from 45° by `steps` presses of `key`. */
+async function addAcceleration(page: Page, blockLabel: string, steps: number, key: "ArrowLeft" | "ArrowRight") {
+  const block = page.getByRole("button", { name: `Block ${blockLabel}`, exact: true });
+  await block.focus();
+  await block.press("Enter");
+  await page.locator("[data-force-ring]").getByRole("button", { name: "Acceleration", exact: true }).click();
+  const acceleration = page.getByRole("button", { name: /^Acceleration, / }).last();
+  await expect(acceleration).toBeFocused();
+  for (let i = 0; i < steps; i++) await page.keyboard.press(key);
+}
 
 test("marks an optional applied force and steps through its hint", async ({ page }) => {
   await page.goto("/");
@@ -18,7 +29,7 @@ test("marks an optional applied force and steps through its hint", async ({ page
   const optional = page.getByRole("button", { name: "Optional: Applied force" });
   await expect(optional).toBeVisible();
   await expect(page.getByRole("button", { name: "Flag: Applied force" })).toHaveCount(0);
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("0 of 1 forces correct, 3 missing, 1 optional");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("0 of 1 arrows correct, 4 missing, 1 optional");
 
   await optional.click();
   await expect(page.locator("[data-feedback]")).toContainText("Must a push (F) act here?");
@@ -62,13 +73,13 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
   await addForce("Applied force", "Hand", "ArrowRight", 3);
   await page.getByRole("button", { name: "Check" }).click();
 
-  // Result chip shows 1 correct, 1 wrong (misdirected Normal), 1 missing (Friction), 1 optional.
+  // Result chip shows 1 correct, 1 wrong (misdirected Normal), 2 missing (Friction, and the sliding block's a), 1 optional.
   const chip = page.locator("[data-check-result]");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("aria-hidden", "true");
   await expect(chip.locator('[data-count="correct"]')).toHaveText("1");
   await expect(chip.locator('[data-count="wrong"]')).toHaveText("1");
-  await expect(chip.locator('[data-count="missing"]')).toHaveText("1");
+  await expect(chip.locator('[data-count="missing"]')).toHaveText("2");
   await expect(chip.locator('[data-count="optional"]')).toHaveText("1");
 
   // Wait for staggered marks to finish scaling in, then verify counts and non-overlap geometry.
@@ -76,6 +87,7 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
   await expect(page.getByRole("button", { name: "Flag: Normal force" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Optional: Applied force" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "1 force missing on this block" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Acceleration missing on this block" })).toHaveCount(1);
 
   // Coach line ("Tap a flag to see what to fix.") starts after the result chip when both show.
   const rowBoxes = await page.evaluate(() => {
@@ -97,8 +109,8 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
     const bodies = [...document.querySelectorAll('.canvas-element-button[data-body-id]')].map(rectCenter);
     return { marks, bodies };
   });
-  // 3 drawn arrows (1 correct, 1 wrong, 1 optional) + 1 missing-forces flag = 4 marks total.
-  expect(geometry.marks).toHaveLength(4);
+  // 3 drawn arrows (1 correct, 1 wrong, 1 optional) + 1 missing-forces flag + 1 missing-acceleration flag = 5 marks total.
+  expect(geometry.marks).toHaveLength(5);
   for (let i = 0; i < geometry.marks.length; i++) {
     const mark = geometry.marks[i];
     for (let j = i + 1; j < geometry.marks.length; j++) {
@@ -114,20 +126,22 @@ test("shows one mark per arrow head, counts in the result chip, and keeps every 
   await chip.locator('[data-count="correct"]').hover();
   await expect(page.locator('[data-slot="tooltip-content"]').first()).toHaveText("Correct");
 
-  // Fix Normal from 90° to 120° (6 × ArrowLeft), add Friction at 30° (3 × ArrowRight from 45°), remove optional push: only Cobalt check remains.
+  // Fix Normal from 90° to 120° (6 × ArrowLeft), add Friction at 30° (3 × ArrowRight from 45°) and a down the slope at 210°
+  // (33 × ArrowLeft from 45°), remove optional push: only check marks remain.
   await page.getByRole("button", { name: /^Normal force, / }).focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowLeft");
   await addForce("Friction", "Surface", "ArrowRight", 3);
+  await addAcceleration(page, "A", 33, "ArrowLeft");
   await page.getByRole("button", { name: /^Applied force, / }).focus();
   await page.keyboard.press("Backspace");
   await page.getByRole("button", { name: "Check" }).click();
 
-  await expect(chip.locator('[data-count="correct"]')).toHaveText("3");
+  await expect(chip.locator('[data-count="correct"]')).toHaveText("4");
   await expect(chip.locator('[data-count="wrong"]')).toHaveCount(0);
   await expect(chip.locator('[data-count="missing"]')).toHaveCount(0);
   await expect(chip.locator('[data-count="optional"]')).toHaveCount(0);
   await expect(chip).toHaveAttribute("data-all-correct", "true");
-  await expect(page.locator(".exercise-correct")).toHaveCount(3);
+  await expect(page.locator(".exercise-correct")).toHaveCount(4);
   await expect(page.locator(".exercise-flag")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Play my forces" })).toHaveAttribute("data-primary", "true");
 });
@@ -165,9 +179,9 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   await expect(chip).toBeVisible();
   await expect(chip.locator('[data-count="correct"]')).toHaveText("2");
   await expect(chip.locator('[data-count="wrong"]')).toHaveText("1");
-  await expect(chip.locator('[data-count="missing"]')).toHaveText("3");
+  await expect(chip.locator('[data-count="missing"]')).toHaveText("5");
   await expect(chip.locator('[data-count="optional"]')).toHaveText("1");
-  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 4 forces correct, 1 wrong, 3 missing, 1 optional");
+  await expect(page.getByRole("status", { name: "Check result" })).toContainText("2 of 4 arrows correct, 1 wrong, 5 missing, 1 optional");
 
   // Chip's four counts match what the canvas shows.
   await expect(page.locator(".exercise-correct")).toHaveCount(2);
@@ -179,6 +193,8 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   await expect(hangingMissing).toBeVisible();
   await expect(slopeMissing).toHaveText("+1");
   await expect(hangingMissing).toHaveText("+2");
+  // Both blocks speed up: each one's acceleration is missing, under a flag of its own.
+  await expect(page.getByRole("button", { name: "Acceleration missing on this block" })).toHaveCount(2);
 
   // Wrong flag (and optional flag) have 1px leaders from arrowhead tip to mark.
   await expect(page.locator("[data-flag-leader]")).toHaveCount(2);
@@ -225,7 +241,8 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   const playBtn = page.getByRole("button", { name: "Play my forces" });
   await expect(playBtn).not.toHaveAttribute("data-primary", "true");
 
-  // Fix every force for an all-correct check: Friction to 210° (36 × ArrowLeft from 30°), remove Applied, add Tension on A (30°) and Weight (270°) + Tension (90°) on B.
+  // Fix every force for an all-correct check: Friction to 210° (36 × ArrowLeft from 30°), remove Applied, add Tension on A (30°) and Weight (270°) + Tension (90°) on B,
+  // and each block's a: up the slope on A (30°), down on B (270°).
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(400);
   await page.getByRole("button", { name: /^Friction, / }).focus();
@@ -235,9 +252,11 @@ test("preset 3: marks tie to their block or arrow, hint stays nearby at 768, and
   await addForce("A", "Tension", "Rope", "ArrowRight", 3);
   await addForce("B", "Weight", "Earth", "ArrowRight", 27);
   await addForce("B", "Tension", "Rope", "ArrowLeft", 9);
+  await addAcceleration(page, "A", 3, "ArrowRight");
+  await addAcceleration(page, "B", 27, "ArrowRight");
   await page.getByRole("button", { name: "Check" }).click();
 
-  await expect(chip.locator('[data-count="correct"]')).toHaveText("6");
+  await expect(chip.locator('[data-count="correct"]')).toHaveText("8");
   await expect(chip.locator('[data-count="wrong"]')).toHaveCount(0);
   await expect(chip.locator('[data-count="missing"]')).toHaveCount(0);
   await expect(chip.locator('[data-count="optional"]')).toHaveCount(0);

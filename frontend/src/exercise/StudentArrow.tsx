@@ -9,6 +9,7 @@ import type { StudentForce } from "../analyze/api";
 import type { Point } from "./points";
 import type { Moment } from "./frame";
 import { MOMENT_NAMES, MOMENT_TIPS, MOMENTS } from "./moments";
+import { accelerationArrow, accelerationSymbol } from "./acceleration";
 
 /**
  * A student's force arrow. Without an application point it leaves the body's edge (x, y) as before; with one (`point`,
@@ -39,6 +40,37 @@ export function StudentArrow({ force, x, y, point, color, length, selected, opac
       <Circle name="point-handle" x={tail.x} y={tail.y} radius={px(22)} fill="transparent" draggable onDragStart={beginGesture} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => { onDrag(event, true); endGesture(); }} />
     </>}
   </>;
+}
+
+/**
+ * The student's `a` arrow: Analyze's acceleration marker (a 44px dashed Cobalt line with an open head, in screen px)
+ * drawn about its middle `centre` beside the body, with its symbol beside the shaft on the side away from the body
+ * (`body`, its centre). A tap anywhere on it selects it; selected, its head turns it about its middle.
+ */
+export function AccelerationArrow({ centre, body, angleDeg, scale, color, selected, opacity = 1, hideSymbol = false, knockout, onAngleChange }: {
+  centre: Point; body: Point; angleDeg: number; scale: number; color: string; selected: boolean; opacity?: number; hideSymbol?: boolean; knockout?: string;
+  onAngleChange: (angleDeg: number) => void;
+}) {
+  const { tail, tip } = accelerationArrow(centre, angleDeg, scale), head = 8 / scale, angle = Math.atan2(tip.y - tail.y, tip.x - tail.x);
+  const wing = (side: number) => [tip.x - Math.cos(angle + side * .5) * head, tip.y - Math.sin(angle + side * .5) * head];
+  const symbol = accelerationSymbol(centre, angleDeg, scale, body);
+  const onDrag = (event: { target: { x: () => number; y: () => number; position: (point: Point) => void } }, reset: boolean) => {
+    onAngleChange(Math.atan2(centre.y - event.target.y(), event.target.x() - centre.x) * 180 / Math.PI);
+    if (reset) event.target.position(tip);
+  };
+  return <Group opacity={opacity}>
+    {selected && <Line points={[tail.x, tail.y, tip.x, tip.y]} stroke={color} strokeWidth={12 / scale} opacity={.18} lineCap="round" listening={false} />}
+    <Line points={[tail.x, tail.y, tip.x, tip.y]} stroke={color} strokeWidth={2 / scale} dash={[5 / scale, 4 / scale]} lineCap="round" listening={false} />
+    <Line points={[...wing(-1), tip.x, tip.y, ...wing(1)]} stroke={color} strokeWidth={2 / scale} lineCap="round" lineJoin="round" listening={false} />
+    {!hideSymbol && <>
+      {knockout && <Rect x={symbol.x - 5} y={symbol.y - 8} width={10} height={16} cornerRadius={2} fill={knockout} listening={false} />}
+      <Text x={symbol.x - 6} y={symbol.y - 8} width={12} height={16} align="center" verticalAlign="middle" text="a" fontFamily="Geist Mono Variable" fontSize={13} fill={color} listening={false} />
+    </>}
+    {selected && <Circle x={tip.x} y={tip.y} radius={6 / scale} fill={color} stroke="white" strokeWidth={2 / scale} listening={false} />}
+    {/* A tap on the shaft selects it too, a short dashed line being a small target. */}
+    <Line points={[tail.x, tail.y, tip.x, tip.y]} stroke="transparent" strokeWidth={1 / scale} hitStrokeWidth={22 / scale} />
+    <Circle x={tip.x} y={tip.y} radius={22 / scale} fill="transparent" draggable={selected} onDragStart={beginGesture} onDragMove={(event) => onDrag(event, false)} onDragEnd={(event) => { onDrag(event, true); endGesture(); }} />
+  </Group>;
 }
 
 /** A moment's mark on the canvas, in its force's colour: ⊙ out of the page, ⊗ into it, a mono `M=0` for none. */
@@ -85,14 +117,20 @@ export function MomentChip({ value, onChange, style }: { value?: Moment; onChang
   </div>;
 }
 
-export function MagnitudeScrubber({ symbol, value, onChange, style }: { symbol: string; value?: number; onChange: (value: number | undefined) => void; style: React.CSSProperties }) {
+/**
+ * The selected arrow's size in the Sizes step: tap to type it, drag sideways to scrub it (`perPx` a pixel). A force's is in
+ * newtons to one decimal; the `a` arrow's in m/s² to two, as Analyze writes the acceleration.
+ */
+export function MagnitudeScrubber({ symbol, value, onChange, style, unit = "N", digits = 1, perPx = .1 }: {
+  symbol: string; value?: number; onChange: (value: number | undefined) => void; style: React.CSSProperties; unit?: string; digits?: number; perPx?: number;
+}) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value === undefined ? "" : String(value)), drag = useRef<{ x: number; value: number } | null>(null), input = useRef<HTMLInputElement>(null);
   // The input is shown and focused inside the tap itself (flushSync): a tablet opens its keyboard only for a focus made
   // during the touch, not for one made after it. The mouse press a touch is followed by then must not take the focus back.
   const startEdit = () => { flushSync(() => { setDraft(value === undefined ? "" : String(value)); setEditing(true); }); input.current?.focus(); };
   const commit = () => { if (draft.trim() === "") onChange(undefined); else { const parsed = Number(draft); if (Number.isFinite(parsed) && parsed >= 0) onChange(parsed); } setEditing(false); };
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => { if (editing) return; drag.current = { x: event.clientX, value: value ?? 0 }; event.currentTarget.setPointerCapture(event.pointerId); };
-  return <div role="group" aria-label="Magnitude" title="Magnitude" className={`absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border ${editing ? "border-accent" : "border-hairline"} bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none`} style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
-    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-[6ch] bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : <span className={value === undefined ? "text-muted" : undefined}>{value === undefined ? "?" : value.toFixed(1)}</span>}<span className="text-muted">N</span>
+  return <div role="group" aria-label="Magnitude" title="Magnitude" className={`absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border ${editing ? "border-accent" : "border-hairline"} bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none`} style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * perPx) * 10 ** digits) / 10 ** digits)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
+    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-[6ch] bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : <span className={value === undefined ? "text-muted" : undefined}>{value === undefined ? "?" : value.toFixed(digits)}</span>}<span className="text-muted">{unit}</span>
   </div>;
 }

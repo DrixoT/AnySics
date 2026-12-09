@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, Force, StudentForce } from "../analyze/api";
-import { angleDifference, judgeForces } from "./judge";
+import { angleDifference, judgeAccelerations, judgeForces } from "./judge";
 
 // The backend's compare tests (backend/tests/test_compare.py), case for case: the app judges an edit by the same rules.
 const analysis = (forces: Force[]): Analysis => ({ supported: true, forces, drive: 0, maxStaticFriction: 0, regime: "static", acceleration: 0, motion: [], hint: "" });
@@ -63,5 +63,45 @@ describe("judging the student's arrows as the backend does", () => {
     expect(judgeForces(under, [down], true)[0].expectedAngleDeg).toBe(90);
     // Named the floor, it is matched to the floor's push and points the wrong way.
     expect(verdicts(judgeForces(under, [{ ...down, exertedBy: "s1" }], true))).toEqual([["misdirected", "normal", "sf1"], ["missing", "normal", null]]);
+  });
+});
+
+// The backend's acceleration tests (backend/tests/test_acceleration.py): the student's `a` arrow, judged after the forces.
+describe("judging the student's acceleration arrow (a)", () => {
+  const sliding: Analysis = { ...reference, regime: "moving", acceleration: 3.2, motion: [{ bodyId: "a", directionDeg: 210 }] };
+  const forces = [arrow(), arrow({ id: "sf2", type: "normal", exertedBy: "s1", angleDeg: 120, magnitude: undefined })];
+  const a = (values: Partial<StudentForce> = {}) => arrow({ id: "sfa", type: "acceleration", exertedBy: "", angleDeg: 210, magnitude: undefined, ...values });
+
+  it("finds a body that speeds up with no `a` missing it, after its forces, and one that keeps still with none needs none", () => {
+    const [missing] = judgeForces(sliding, forces, true);
+    expect([missing.kind, missing.forceType, missing.studentForceId, missing.expectedAngleDeg, missing.expectedMagnitude]).toEqual(["missing", "acceleration", null, 210, 3.2]);
+    expect(verdicts(judgeForces(sliding, [], true))).toEqual([["missing", "gravity", null], ["missing", "normal", null], ["missing", "acceleration", null]]);
+    expect(judgeForces(reference, forces, true)).toEqual([]);
+  });
+
+  it("takes an `a` within 10° of the net force's way, and flags one further off with the way it points", () => {
+    expect(judgeForces(sliding, [...forces, a({ angleDeg: 219 })], true)).toEqual([]);
+    const [turned] = judgeForces(sliding, [...forces, a({ angleDeg: 30 })], true);
+    expect([turned.kind, turned.studentForceId, turned.expectedAngleDeg]).toEqual(["misdirected", "sfa", 210]);
+  });
+
+  it("judges its size in m/s² only with sizes, within 5%", () => {
+    expect(verdicts(judgeForces(sliding, [...forces, a({ magnitude: 5 })], true))).toEqual([["wrong_magnitude", "acceleration", "sfa"]]);
+    expect(judgeForces(sliding, [...forces, a({ magnitude: 5 })], false)).toEqual([]);
+    expect(judgeForces(sliding, [...forces, a({ magnitude: 3.3 })], true)).toEqual([]);
+    expect(judgeForces(sliding, [...forces, a()], true)).toEqual([]);
+  });
+
+  it("finds an `a` on a body whose forces cancel, or a second one, extra", () => {
+    const [still] = judgeForces(reference, [...forces, a()], true);
+    expect([still.kind, still.forceType, still.studentForceId, still.expectedAngleDeg]).toEqual(["extra", "acceleration", "sfa", null]);
+    expect(verdicts(judgeAccelerations(sliding, [a(), a({ id: "sfb" })], true))).toEqual([["extra", "acceleration", "sfb"]]);
+    // A motion entry with no size of its own takes the scene's; one with none at all leaves the body still.
+    expect(verdicts(judgeAccelerations({ ...sliding, acceleration: 0 }, [a()], true))).toEqual([["extra", "acceleration", "sfa"]]);
+  });
+
+  it("never takes an `a` for a force, or a force for an `a`", () => {
+    expect(verdicts(judgeForces(sliding, [a(), a({ id: "sfb", type: "gravity", angleDeg: 270 })], true)))
+      .toEqual([["missing", "normal", null]]);
   });
 });
