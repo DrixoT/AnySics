@@ -7,7 +7,7 @@ import { useSceneStore } from "../scene/store";
 import { useThemeTokens } from "../theme";
 import { redo, undo } from "../scene/history";
 import { handleCanvasKey } from "./keyboard";
-import { useStageCamera } from "./camera";
+import { resetCameraView, useCameraView, useStageCamera, zoomCameraView } from "./camera";
 import { SceneDrawing } from "./SceneDrawing";
 import { BuildLayer } from "./BuildLayer";
 import { BuildFeedback, BuildScrubbers, CanvasElementButtons, SpringAnnouncer } from "./BuildOverlay";
@@ -82,7 +82,65 @@ export function Stage({ children }: { children?: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, build, exercise]);
 
-  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop} >
+  // Moving the board: a drag that starts on empty board pans it, two fingers pan and pinch it, and a trackpad or wheel
+  // scrolls it (pinching or Ctrl zooms). Sketch keeps the board still, since the ink is drawn against it.
+  useEffect(() => { if (sketching) resetCameraView(); }, [sketching]);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ kind: "pan" | "pinch" | "maybe"; x: number; y: number; distance: number } | null>(null);
+  const local = (event: { clientX: number; clientY: number }) => { const box = hostRef.current!.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+  const pinchOf = () => { const [a, b] = [...pointers.current.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }; };
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (sketching) return;
+    const point = local(event), stage = stageRef.current;
+    pointers.current.set(event.pointerId, point);
+    if (pointers.current.size === 2 && event.pointerType === "touch") {
+      stage?.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag());
+      gesture.current = { kind: "pinch", ...pinchOf() };
+    } else if (pointers.current.size === 1 && stage && stage.content.contains(event.target as Node) && !build.tool && !stage.getIntersection(point)) {
+      gesture.current = { kind: "maybe", ...point, distance: 0 };
+    }
+  };
+  const onPointerMove = (event: React.PointerEvent) => {
+    if (!pointers.current.has(event.pointerId) || !gesture.current) return;
+    const point = local(event);
+    pointers.current.set(event.pointerId, point);
+    const now = gesture.current, view = useCameraView.getState();
+    if (now.kind === "pinch" && pointers.current.size === 2) {
+      const next = pinchOf();
+      useCameraView.setState({ x: view.x + next.x - now.x, y: view.y + next.y - now.y });
+      if (now.distance > 0) zoomCameraView(next.distance / now.distance, next.x, next.y);
+      gesture.current = { kind: "pinch", ...next };
+    } else if (now.kind !== "pinch") {
+      if (now.kind === "maybe" && Math.hypot(point.x - now.x, point.y - now.y) < 6) return;
+      if (now.kind === "maybe") hostRef.current?.setPointerCapture(event.pointerId);
+      useCameraView.setState({ x: view.x + point.x - now.x, y: view.y + point.y - now.y });
+      gesture.current = { kind: "pan", ...point, distance: 0 };
+    }
+  };
+  const onPointerEnd = (event: React.PointerEvent) => {
+    pointers.current.delete(event.pointerId);
+    if (gesture.current?.kind === "pinch" && pointers.current.size === 1) gesture.current = null;
+    if (!pointers.current.size) gesture.current = null;
+  };
+  useEffect(() => {
+    const node = hostRef.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      if (useDescribe.getState().sketching || !(event.target instanceof Node) || !stageRef.current?.content.contains(event.target)) return;
+      event.preventDefault();
+      const box = node.getBoundingClientRect();
+      if (event.ctrlKey) zoomCameraView(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
+      else { const view = useCameraView.getState(); useCameraView.setState({ x: view.x - event.deltaX, y: view.y - event.deltaY }); }
+    };
+    // Safari's own pinch would zoom the whole page.
+    const stop = (event: Event) => event.preventDefault();
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("gesturestart", stop);
+    return () => { node.removeEventListener("wheel", onWheel); node.removeEventListener("gesturestart", stop); };
+  }, []);
+
+  return <div ref={hostRef} tabIndex={0} role="region" aria-label="Canvas" className="absolute inset-0 overflow-hidden" onDragOver={build.onDragOver} onDragLeave={build.clearPreview} onDrop={build.onDrop}
+    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} >
     {/* The fluid the scene is in washes the board under the drawing. */}
     <div aria-hidden="true" className="fluid-tint" data-medium={mediumOf(scene)} />
     {size.width > 0 && <KonvaStage ref={stageRef} width={size.width} height={size.height} onMouseDown={build.onStageDown} onMouseUp={build.onStageUp} onTouchStart={build.onStageDown as never} onTouchEnd={build.onStageUp} onMouseMove={build.onMove} onMouseLeave={build.clearPreview} style={{ position: "absolute", inset: 0, cursor: build.tool ? "crosshair" : "default", opacity: sketching ? 0.25 : 1, transition: "opacity var(--dur-ui) var(--ease-out-expo)" }}>

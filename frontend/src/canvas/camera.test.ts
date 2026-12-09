@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { easeCamera, frameBox } from "./camera";
+import { easeCamera, frameBox, resetCameraView, useCameraView, zoomCameraView } from "./camera";
 
 const from = { scale: 1, offsetX: 20, offsetY: -10 };
 const to = { scale: 1.5, offsetX: -60, offsetY: 70 };
@@ -38,5 +38,24 @@ describe("camera easing", () => {
     // Within an epoch the box only grows: to the room a kept scene needs, then, once the ink has gone, to the usual room.
     expect(frameBox({ epoch: 2, box: view }, scene, 2, { view: before, fit })).toEqual(view);
     expect(frameBox({ epoch: 2, box: view }, scene, 2)).toEqual({ ...view, minY: -40 });
+  });
+});
+
+describe("moving the board", () => {
+  it("zooms about the pinch, keeping the point under the fingers still, within a quarter and four times the fit", () => {
+    resetCameraView();
+    useCameraView.setState({ x: 30, y: -10, zoom: 1 });
+    const before = { x: 200 * 1 + 30, y: 100 * 1 - 10 }; // where the fit's point (200, 100) is drawn
+    zoomCameraView(2, before.x, before.y);
+    const { x, y, zoom } = useCameraView.getState();
+    expect(zoom).toBe(2);
+    expect(200 * zoom + x).toBeCloseTo(before.x);
+    expect(100 * zoom + y).toBeCloseTo(before.y);
+    zoomCameraView(100, 0, 0);
+    expect(useCameraView.getState().zoom).toBe(4);
+    zoomCameraView(0.001, 0, 0);
+    expect(useCameraView.getState().zoom).toBe(0.25);
+    resetCameraView();
+    expect(useCameraView.getState()).toMatchObject({ x: 0, y: 0, zoom: 1 });
   });
 });
