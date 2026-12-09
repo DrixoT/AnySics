@@ -62,7 +62,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
   // its moment) instead, named or not, since an arrow with no agent named is judged on its direction alone.
   const asksAgent = () => useSceneStore.getState().exerciseStep === "forces";
   const exerciseStep = useSceneStore((state) => state.exerciseStep);
-  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent() ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
+  useEffect(() => { if (mode === "exercise") setAgentForceId(selectedStudentForceId && asksAgent() ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
