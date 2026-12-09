@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { PointerEvent } from "react";
 import { Circle, Group, Line, Rect, Text } from "react-konva";
 import { ForceArrow } from "../canvas/ForceArrow";
@@ -82,10 +83,12 @@ export function MomentChip({ value, onChange, style }: { value?: Moment; onChang
 
 export function MagnitudeScrubber({ symbol, value, onChange, style }: { symbol: string; value?: number; onChange: (value: number | undefined) => void; style: React.CSSProperties }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value === undefined ? "" : String(value)), drag = useRef<{ x: number; value: number } | null>(null), input = useRef<HTMLInputElement>(null);
-  const startEdit = () => { setDraft(value === undefined ? "" : String(value)); setEditing(true); setTimeout(() => input.current?.focus(), 0); };
+  // The input is shown and focused inside the tap itself (flushSync): a tablet opens its keyboard only for a focus made
+  // during the touch, not for one made after it. The mouse press a touch is followed by then must not take the focus back.
+  const startEdit = () => { flushSync(() => { setDraft(value === undefined ? "" : String(value)); setEditing(true); }); input.current?.focus(); };
   const commit = () => { if (draft.trim() === "") onChange(undefined); else { const parsed = Number(draft); if (Number.isFinite(parsed) && parsed >= 0) onChange(parsed); } setEditing(false); };
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => { if (editing) return; drag.current = { x: event.clientX, value: value ?? 0 }; event.currentTarget.setPointerCapture(event.pointerId); };
-  return <div role="group" aria-label="Magnitude" title="Magnitude" className="absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none" style={style} onPointerDown={pointerDown} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
-    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : value !== undefined && <><span>{value.toFixed(1)}</span><span className="text-muted">N</span></>}
+  return <div role="group" aria-label="Magnitude" title="Magnitude" className="absolute z-20 flex h-11 min-w-11 items-center gap-2 rounded-[8px] border border-hairline bg-panel px-3 font-mono text-[13px] tabular-nums text-ink shadow-sm select-none" style={style} onPointerDown={pointerDown} onMouseDown={(event) => { if (editing && event.target !== input.current) event.preventDefault(); }} onPointerMove={(event) => { if (drag.current && event.buttons) onChange(Math.max(0, Math.round((drag.current.value + (event.clientX - drag.current.x) * .1) * 10) / 10)); }} onPointerUp={(event) => { if (drag.current && Math.abs(event.clientX - drag.current.x) < 4) startEdit(); drag.current = null; }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEdit(); } }} tabIndex={0}>
+    <span>{symbol}</span>{editing ? <input ref={input} aria-label="Magnitude" inputMode="decimal" enterKeyHint="done" className="w-12 bg-transparent outline-none" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commit(); if (event.key === "Escape") setEditing(false); }} /> : value !== undefined && <><span>{value.toFixed(1)}</span><span className="text-muted">N</span></>}
   </div>;
 }
