@@ -11,11 +11,10 @@ acceleration). The thesis: a manipulable diagram is less ambiguous than a
 prompt, and an AI misreading becomes visible on the canvas instead of hidden in
 fluent prose.
 
-The repo is empty (one commit, a graft index). This plan delivers a working MVP
-of everything in Part II of the proposal, scoped by the answers below, with
-design done first in Google Stitch and execution through subagent-driven
-development. Other contributors will join, so commits stay small and plainly
-worded, with no tool or AI attribution.
+This plan started from an empty repository and delivers a working MVP of
+everything in Part II of the proposal, scoped by the answers below, with
+design done first and implementation split into small reviewed tasks. Commit
+messages stay small and plainly worded, with no tool or AI attribution.
 
 ### Decisions from the questioning round
 
@@ -27,7 +26,7 @@ worded, with no tool or AI attribution.
 | Look | "Precision instrument" base, made attractive for high-school students: expressive display type, warm-leaning neutrals, semantic force colours, one UI accent. Not clinical, not a toy. |
 | Design language | Vision-first, near-zero text. Fitts' law and Hick's law applied to every control. Visible text is limited to the product name, feedback (one line), feed-forward (one word, on demand), and physics notation. Everything else is shape, colour, icon and motion. A student should look at the canvas and recognise the diagram from class. |
 
-### Calls I am making (override any of them)
+### Decisions
 
 - English UI only.
 - Light and dark themes. Default follows `prefers-color-scheme`; a toggle in
@@ -43,8 +42,6 @@ worded, with no tool or AI attribution.
   the solver. It exists for tests and local dev without a key. The product
   path always calls Claude.
 - Model pinned to `claude-sonnet-5-5` as the proposal says, in one constant.
-- The branch is this T3 worktree's `t3/project-proposal-mvp-design`. No push
-  or PR until you ask.
 
 ## Design read and dials
 
@@ -260,60 +257,35 @@ control and a chevron glyph is its feed-forward.
 
 ## Execution
 
-Phases follow `~/.claude/skills/drixot-ui/SKILL.md`. Stitch, DESIGN.md and the
-in-repo plan copy are the first things that happen after approval, because
-plan mode forbids writes.
+Finalise the design contract and implementation plan first, then build in the
+task order below.
 
-### Phase 1: Stitch (me, immediately after approval)
+### Phase 1: Design contract
 
-1. Write `DESIGN.md` per `references/stitch-design-taste/GUIDE.md` from the
-   direction above.
-2. Stitch: `create_project "AnySics"` → `upload_design_md` →
-   `create_design_system_from_design_md` → `generate_screen_from_text` for the
-   four screens (desktop) → `generate_variants` on the Build screen (3,
-   EXPLORE, LAYOUT + COLOR_SCHEME) → `edit_screens` on the chosen Build
-   screen for its dark counterpart.
-3. **Gate:** show you the variants, you pick one. I then `edit_screens` the
-   other three to match, fold the final values back into `DESIGN.md`, and
-   commit `Add design contract`. This is the only check-in before the final
-   report.
+Finalise `DESIGN.md` from the direction above, including the light and dark
+values, typography, spacing and component rules.
 
-### Phase 2: plan copy
+### Phase 2: Implementation plan
 
-Copy this file to `docs/plans/2026-10-24-ui-anysics-mvp.md` (SDD scripts read
-tasks from it), commit `Add MVP plan`.
+Keep this file in `docs/plans/` as the implementation plan for the tasks
+below.
 
-### Phase 3: subagent-driven development
+### Phase 3: Task implementation
 
-Per `references/subagent-driven-development/GUIDE.md`: ledger under
-`.superpowers/sdd/`, `scripts/task-brief` per task, fresh implementer per
-task, task review, fix loop, final whole-branch review.
-
-Implementers are the external CLIs through
-`~/.claude/skills/drixot-ui/scripts/agent.sh` (per your CLAUDE.md; never
-Opus as a subagent): `luna` for solver, API and the interactive canvas and
-exercise work; `grok` for scaffold, theming and wiring; `gemini` for the
-second-opinion visual review against Stitch screenshots. Task reviewers run
-on the `Agent` tool with `model: sonnet`. Final review: `luna`.
-
-Tracks run in parallel where files are disjoint: backend tasks 3 and 4 in a
-second worktree while frontend tasks 5 to 8 run here; merge the backend
-branch before task 8. Never two implementers in one worktree.
-
-Every implementer prompt carries: `DESIGN.md` path ("visual contract, do not
-invent tokens"), `references/taste/GUIDE.md` §4 and §9 as banned output,
-`references/impeccable/reference/craft-floor.md`, the task's Stitch screen
-id, and "reuse existing components and tokens; no new dependency".
+Work through the tasks below in dependency order. Backend and frontend tasks
+may run in parallel where their files do not overlap, but the backend contract
+lands before frontend tasks that depend on it. Each task keeps its acceptance
+checks green and reuses existing components, tokens and dependencies; add no
+new dependency without a review.
 
 ### Global Constraints (binding for every task and reviewer)
 
 - Commit messages: short imperative subject describing the change, no body
   unless necessary, no Claude / AI / tool attribution, no co-author trailers.
   One commit per task is the norm; two if a task has a natural seam.
-- Comments: as few as possible. A `ponytail:` comment only where a real
-  ceiling is cut on purpose.
-- No new dependency beyond the stack list above without a ruling in the
-  ledger.
+- Comments: as few as possible. Add a short comment only where a deliberate
+  simplification has a known ceiling.
+- No new dependency beyond the stack list above without review.
 - Visible text follows the zero-text rules above: wordmark, one feedback
   line, one-word tooltips on demand, physics notation. No labels,
   headings, helper text or empty-state copy. Every control has an
@@ -551,24 +523,20 @@ notation, numbers with units and at most one feedback line. Events table
 has rows afterwards.
 Commit: `Log client events and add smoke test`.
 
-### Phase 4: craft gates (me, on the whole branch)
+### Phase 4: Design and accessibility review
 
-Impeccable `audit` then `polish`; WCAG 2.2 AA pass on the four screens,
-with special attention to icon-only controls (every one has an
-`aria-label`, a tooltip on focus, and a 3:1 stroke contrast); ux-copy pass
-on every feedback line and tooltip word; make-interfaces-feel-better pass;
-a text census of every mode in both themes against the zero-text rules;
-taste §14 pre-flight with each box ticked or its non-applicability written
-down (marketing-only boxes do not apply to a tool). Fixes land as
-`Polish ...` commits.
+Run a WCAG 2.2 AA pass on the four screens, with special attention to
+icon-only controls (every one has an `aria-label`, a tooltip on focus, and a
+3:1 stroke contrast); review feedback and tooltip copy; check interaction
+polish; and run a text census of every mode in both themes against the
+zero-text rules. Fix findings in focused `Polish ...` commits.
 
-### Phase 5: prove
+### Phase 5: Visual verification
 
-Run both servers. Screenshot Build, Exercise (with a flag open), Analyze
+Run both servers. Capture Build, Exercise (with a flag open), Analyze
 (mid-motion) and the key dialog at 1280 and 768 in light and dark, plus the
-375 notice, with the T3 preview tools or chrome-devtools. Place each next to its Stitch
-`get_screen` reference. One batched inspection pass, fix everything it
-shows, one confirm pass, stop.
+375 notice. Compare each against its Stitch reference. Inspect the set once,
+fix everything it shows, and confirm again.
 
 ## Verification
 
