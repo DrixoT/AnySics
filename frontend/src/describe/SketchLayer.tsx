@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, ArrowRight, HandPointing, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowCounterClockwise, ArrowRight, CaretDown, PencilSimple, Square, TextT, Trash, X } from "@phosphor-icons/react";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Skeleton } from "../components/ui/skeleton";
-import { useCameraView, type StageTransform } from "../canvas/camera";
+import type { StageTransform } from "../canvas/camera";
 import { useSceneStore } from "../scene/store";
 import { MAX_TEXT, sendDrawing, stopDescription, useDescribe } from "./describe";
 import { FONT_FAMILY, LABEL_FONT, paint, thin, toDrawing, useFingerDraws, useSketchPad, type Label, type Point } from "./sketchPage";
@@ -24,11 +25,17 @@ const INK_FADE = 900;
 export function SketchLayer({ transform, size }: { transform: StageTransform; size: { width: number; height: number } }) {
   const { sketching, status, error, inkFading, setSketching } = useDescribe();
   const { strokes, labels, order, caption, addStroke, addLabel, undo, clear, setCaption } = useSketchPad();
+  const sceneEpoch = useSceneStore((state) => state.sceneEpoch);
   const [tool, setTool] = useState<"pen" | "text">("pen");
+  const [penMenu, setPenMenu] = useState(false);
+  const fingerLabelId = useId(), fingerHintId = useId();
   /** A label being typed: where it starts on the board, in world units. */
   const [draft, setDraft] = useState<{ x: number; y: number; text: string } | null>(null);
+  /** Visible stage height when an on-screen keyboard shrinks the visual viewport during label entry. */
+  const [viewH, setViewH] = useState<number | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null), panel = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
-  const live = useRef<Point[] | null>(null), frame = useRef(0), touches = useRef(new Set<number>());
+  const live = useRef<{ id: number; type: string; points: Point[] } | null>(null), pen = useRef<number | null>(null), frame = useRef(0), touches = useRef(new Set<number>());
+  const lastEpoch = useRef(sceneEpoch);
   const finger = useFingerDraws();
   const sending = status === "sending", empty = !strokes.length && !labels.length, shown = sketching || inkFading;
 
@@ -39,7 +46,7 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, node.width, node.height);
     const ink = getComputedStyle(node).getPropertyValue("--ink").trim() || "#1C1F1D";
-    paint(context, live.current ? [...strokes, live.current] : strokes, labels, ink,
+    paint(context, live.current ? [...strokes, live.current.points] : strokes, labels, ink,
       { scale: transform.scale * ratio, x0: transform.offsetX * ratio, y0: transform.offsetY * ratio }, 3 * ratio);
   }, [strokes, labels, transform]);
 
@@ -63,13 +70,37 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     const timer = window.setTimeout(() => useDescribe.setState({ inkFading: false }), INK_FADE);
     return () => { window.clearTimeout(timer); useSceneStore.getState().releaseFrame(); };
   }, [inkFading]);
-  useEffect(() => { if (sketching) panel.current?.focus({ preventScroll: true }); else setDraft(null); }, [sketching]);
+  useEffect(() => {
+    if (sketching) panel.current?.focus({ preventScroll: true });
+    else { live.current = null; pen.current = null; touches.current.clear(); cancelAnimationFrame(frame.current); setDraft(null); setPenMenu(false); }
+  }, [sketching]);
+  // Loading another scene (such as a preset) closes Sketch and drops its old ink; Make the board keeps its frame and fades.
+  useEffect(() => {
+    if (sceneEpoch === lastEpoch.current) return;
+    lastEpoch.current = sceneEpoch;
+    if (useSceneStore.getState().keptEpoch === sceneEpoch) return;
+    const { sketching: open, inkFading: fading } = useDescribe.getState();
+    if (open) { stopDescription(); setDraft(null); setSketching(false); }
+    else if (fading) useDescribe.setState({ inkFading: false });
+    clear();
+  }, [sceneEpoch, setSketching, clear]);
+  // Keep a typed label's input inside the visible stage when an on-screen keyboard shrinks the viewport.
+  const drafting = draft !== null;
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!drafting || !viewport) { setViewH(null); return; }
+    const sync = () => setViewH(Math.max(0, viewport.offsetTop + viewport.height - (root.current?.getBoundingClientRect().top ?? 0)));
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => { viewport.removeEventListener("resize", sync); viewport.removeEventListener("scroll", sync); };
+  }, [drafting]);
 
   const commitDraft = useCallback(() => {
     if (draft) addLabel({ ...draft, size: LABEL_FONT / transform.scale });
     setDraft(null);
   }, [draft, addLabel, transform.scale]);
-  const close = useCallback(() => { stopDescription(); setDraft(null); setSketching(false); }, [setSketching]);
+  const close = useCallback(() => { stopDescription(); setDraft(null); setPenMenu(false); setSketching(false); }, [setSketching]);
   const send = useCallback(() => {
     if (sending) return;
     if (draft?.text.trim()) addLabel({ ...draft, size: LABEL_FONT / transform.scale });
@@ -82,8 +113,8 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       context.font = `${label.size}px ${FONT_FAMILY}`;
       return context.measureText(label.text).width;
     };
-    // The drawing is read at the fit's scale, however far the student has zoomed, so the reader's sizes keep their meaning.
-    void sendDrawing(toDrawing(all, written, measure, transform.scale / useCameraView.getState().zoom), useSketchPad.getState().caption);
+    // The drawing is read at the scale it was drawn on screen, so a stroke means the same at any zoom; the frame maps it back.
+    void sendDrawing(toDrawing(all, written, measure, transform.scale), useSketchPad.getState().caption);
   }, [sending, draft, addLabel, transform.scale]);
 
   // Keys while sketching, wherever the focus is: Ctrl+Z takes back the last stroke or value (not the board's last
@@ -95,14 +126,17 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !typing) {
         event.preventDefault();
         if (!sending) undo();
-      } else if (event.key === "Escape" && !(event.target instanceof HTMLInputElement && event.target.dataset.label !== undefined)) {
+      } else if (event.key === "Escape" && !penMenu && !(event.target instanceof HTMLInputElement && event.target.dataset.label !== undefined)) {
         event.preventDefault();
         if (sending) stopDescription(); else close();
       }
     };
+    const onPenEnd = (event: PointerEvent) => { if (pen.current === event.pointerId) pen.current = null; };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [sketching, sending, undo, close]);
+    window.addEventListener("pointerup", onPenEnd);
+    window.addEventListener("pointercancel", onPenEnd);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerup", onPenEnd); window.removeEventListener("pointercancel", onPenEnd); };
+  }, [sketching, sending, undo, close, penMenu]);
 
   if (!shown) return null;
 
@@ -111,13 +145,17 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     return [point.x, point.y];
   };
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (penMenu) { setPenMenu(false); return; }
+    if (event.pointerType === "pen") pen.current = event.pointerId;
     if (event.pointerType === "touch") {
       // A finger draws only when Finger is on, and a second finger turns the stroke into a pinch: the board takes it.
       // A gesture's first finger starts the count afresh (a pan the board took ends where this layer doesn't hear it).
+      // A touch never disturbs a pen or mouse stroke already under way.
       if (event.isPrimary) touches.current.clear();
       touches.current.add(event.pointerId);
+      if (pen.current !== null || live.current && live.current.type !== "touch") return;
       if (!finger.on || touches.current.size > 1) {
-        if (live.current) { live.current = null; cancelAnimationFrame(frame.current); redraw(); }
+        if (live.current?.type === "touch") { live.current = null; cancelAnimationFrame(frame.current); redraw(); }
         return;
       }
     }
@@ -125,29 +163,43 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
     event.preventDefault();
     if (tool === "text") { commitDraft(); const [x, y] = at(event); setDraft({ x, y, text: "" }); return; }
     event.currentTarget.setPointerCapture(event.pointerId);
-    live.current = [at(event)];
+    cancelAnimationFrame(frame.current);
+    live.current = { id: event.pointerId, type: event.pointerType, points: [at(event)] };
     redraw();
   };
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!live.current) return;
+    if (live.current?.id !== event.pointerId) return;
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    for (const sample of samples.length ? samples : [event.nativeEvent]) live.current.push(at(sample));
+    for (const sample of samples.length ? samples : [event.nativeEvent]) live.current.points.push(at(sample));
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(redraw);
   };
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     touches.current.delete(event.pointerId);
-    if (!live.current) return;
+    if (pen.current === event.pointerId) pen.current = null;
+    if (live.current?.id !== event.pointerId) return;
     // A frame still waiting from the last move would paint the page as it was before this stroke.
     cancelAnimationFrame(frame.current);
-    const stroke = thin(live.current, 2 / transform.scale);
+    const stroke = thin(live.current.points, 2 / transform.scale);
     live.current = null;
     if (stroke.length >= 2) addStroke(stroke); else redraw();
   };
+  const onPointerCancel = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    touches.current.delete(event.pointerId);
+    if (pen.current === event.pointerId) pen.current = null;
+    if (live.current?.id !== event.pointerId) return;
+    cancelAnimationFrame(frame.current);
+    live.current = null;
+    redraw();
+  };
   const draftAt = draft && transform.worldToScreen(draft.x, draft.y);
+  const maxH = viewH === null ? size.height : Math.min(size.height, viewH);
+  const draftLeft = draftAt && Math.max(8, Math.min(draftAt.x - 4, Math.max(8, size.width - 136)));
+  const draftTop = draftAt && Math.max(8, Math.min(draftAt.y - LABEL_FONT / 2 - 5, Math.max(8, maxH - 40)));
 
-  return <div ref={root} className="absolute inset-0 z-40">
-    <canvas ref={canvas} aria-label="Drawing area" role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+  const touch = navigator.maxTouchPoints > 0;
+  return <div ref={root} className={`absolute inset-0 z-40 ${sketching ? "" : "pointer-events-none"}`}>
+    <canvas ref={canvas} aria-label="Drawing area" role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       className={`absolute inset-0 h-full w-full touch-none ${sketching ? "pointer-events-auto" : "sketch-ink-out pointer-events-none"} ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`} />
     {sketching && draft && draftAt && <input data-label="" autoFocus aria-label="Label" value={draft.text} placeholder="2 kg" maxLength={40}
       onChange={(event) => setDraft({ ...draft, text: event.target.value })}
@@ -156,19 +208,54 @@ export function SketchLayer({ transform, size }: { transform: StageTransform; si
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }}
       onBlur={commitDraft}
-      style={{ left: draftAt.x - 4, top: draftAt.y - LABEL_FONT / 2 - 5, font: `${LABEL_FONT}px ${FONT_FAMILY}` }}
+      style={{ left: draftLeft!, top: draftTop!, font: `${LABEL_FONT}px ${FONT_FAMILY}` }}
       className="pointer-events-auto absolute w-32 rounded-[4px] border border-accent bg-panel px-1 py-0.5 text-ink outline-none" />}
     {sketching && <div ref={panel} role="dialog" aria-label="Sketch" aria-modal="false" tabIndex={-1}
       className="animate-ui-state pointer-events-auto absolute top-4 left-1/2 flex w-[min(760px,calc(100%-32px))] -translate-x-1/2 flex-col gap-1 rounded-[8px] border border-hairline bg-panel p-1.5 shadow-[0_12px_32px_color-mix(in_srgb,var(--ink)_12%,transparent)] outline-none" data-state="open">
       <div className="flex items-center gap-1">
         <div role="radiogroup" aria-label="Tool" className="flex items-center gap-1 rounded-[8px] border border-hairline p-0.5">
-          {([["pen", "Pen", PencilSimple], ["text", "Text", TextT]] as const).map(([value, name, Glyph]) =>
-            <button key={value} type="button" role="radio" aria-checked={tool === value} onClick={() => { commitDraft(); setTool(value); }}
-              className={`${toolButton} ${tool === value ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><Glyph size={16} aria-hidden="true" />{name}</button>)}
+          <Popover open={touch && penMenu} onOpenChange={setPenMenu}>
+            <PopoverAnchor asChild>
+              <div className={`inline-flex h-9 items-center rounded-[6px] transition-colors ${tool === "pen" ? "bg-accent text-on-accent" : "text-ink"}`}>
+                <button type="button" role="radio" aria-checked={tool === "pen"} onClick={() => { commitDraft(); setTool("pen"); }}
+                  className={`${toolButton} ${touch ? "rounded-r-none pr-1.5" : ""} ${tool === "pen" ? "" : "hover:bg-ink/5"}`}><PencilSimple size={16} aria-hidden="true" />Pen</button>
+                {touch && <>
+                  <span aria-hidden="true" className={`h-4 w-px shrink-0 ${tool === "pen" ? "bg-on-accent/25" : "bg-hairline"}`} />
+                  {/* Separate 44px-tall hit target inside the Pen segment for touch devices; the inner span keeps the 36px visual pill aligned with Text. */}
+                  <PopoverTrigger asChild>
+                    <button type="button" aria-label="Pen options"
+                      className="group relative -my-1 inline-flex h-11 w-8 items-center justify-center rounded-r-[6px] focus-visible:outline-none">
+                      <span className={`relative inline-flex h-9 w-full items-center justify-center rounded-r-[6px] transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-0 group-focus-visible:outline-accent ${tool === "pen" ? "group-hover:bg-on-accent/15 group-data-[state=open]:bg-on-accent/15" : "group-hover:bg-ink/5 group-data-[state=open]:bg-ink/5"}`}>
+                        <CaretDown size={12} weight="bold" aria-hidden="true" className={`transition-transform duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${penMenu ? "rotate-180" : ""}`} />
+                        {finger.on && <span aria-hidden="true" data-finger-dot="" className={`absolute top-1.5 right-1 h-1.5 w-1.5 rounded-full ${tool === "pen" ? "bg-on-accent" : "bg-accent"}`} />}
+                      </span>
+                    </button>
+                  </PopoverTrigger>
+                </>}
+              </div>
+            </PopoverAnchor>
+            {touch && <PopoverContent side="bottom" align="start" sideOffset={8}
+              onPointerDown={(event) => event.stopPropagation()}
+              onEscapeKeyDown={(event) => event.stopPropagation()}
+              className="w-[344px] max-w-[calc(100vw-32px)] origin-[var(--radix-popover-content-transform-origin)] p-1.5 shadow-[var(--shadow-panel)]">
+              <button type="button" role="switch" aria-checked={finger.on} aria-labelledby={fingerLabelId} aria-describedby={fingerHintId}
+                onClick={() => finger.set(!finger.on)}
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[6px] px-2.5 py-2 text-left transition-colors hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                <span className="min-w-0 flex-1">
+                  <span id={fingerLabelId} className="block font-sans text-[14px] font-medium leading-tight text-ink">Draw with finger</span>
+                  <span id={fingerHintId} className="mt-0.5 block font-sans text-[12px] leading-snug text-muted">
+                    {finger.on ? "Two fingers still move the board" : "Only the pencil draws; fingers move the board"}
+                  </span>
+                </span>
+                <span aria-hidden="true" className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-[6px] border p-0.5 transition-[background-color,border-color] duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${finger.on ? "border-accent bg-accent" : "border-hairline bg-paper"}`}>
+                  <span className={`block h-[18px] w-[18px] rounded-[4px] transition-transform duration-[var(--dur-ui)] ease-[var(--ease-out-expo)] ${finger.on ? "translate-x-4 bg-on-accent" : "translate-x-0 bg-muted"}`} />
+                </span>
+              </button>
+            </PopoverContent>}
+          </Popover>
+          <button type="button" role="radio" aria-checked={tool === "text"} onClick={() => { commitDraft(); setTool("text"); }}
+            className={`${toolButton} ${tool === "text" ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><TextT size={16} aria-hidden="true" />Text</button>
         </div>
-        {navigator.maxTouchPoints > 0 && <button type="button" aria-pressed={finger.on} onClick={() => finger.set(!finger.on)}
-          title={finger.on ? "A finger draws; two fingers move the board" : "Only the pencil draws; fingers move the board"}
-          className={`${toolButton} rounded-[8px] border border-hairline ${finger.on ? "bg-accent text-on-accent" : "text-ink hover:bg-ink/5"}`}><HandPointing size={16} aria-hidden="true" />Finger</button>}
         <button type="button" aria-label="Undo the last stroke" title="Undo the last stroke (Ctrl+Z)" disabled={!order.length || sending} onClick={undo} className={ghost}><ArrowCounterClockwise size={16} /></button>
         <button type="button" aria-label="Clear the drawing" title="Clear the drawing" disabled={empty || sending} onClick={() => { clear(); setDraft(null); }} className={ghost}><Trash size={16} /></button>
         <input aria-label="Anything to add" placeholder="Anything to add, such as “μ = 0.3 on the incline” (optional)" value={caption} maxLength={MAX_TEXT} readOnly={sending}

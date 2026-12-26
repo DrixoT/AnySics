@@ -31,7 +31,7 @@ import { atCentre } from "../exercise/points";
 /** How close (screen px) a dragged surface's start comes to another's end, or its end to another's start, to join it. */
 const JOIN_REACH = 16;
 
-function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default", onHover, children }: { x: number; y: number; active: boolean; cursor?: string; idleCursor?: string; onHover?: (hovered: boolean) => void; children: React.ReactNode }) {
+function ScaleInGroup({ x, y, active, name, cursor = "default", idleCursor = "default", onHover, children }: { x: number; y: number; active: boolean; name?: string; cursor?: string; idleCursor?: string; onHover?: (hovered: boolean) => void; children: React.ReactNode }) {
   const ref = useRef<Konva.Group>(null);
   useEffect(() => {
     if (!active || !ref.current) return;
@@ -42,7 +42,7 @@ function ScaleInGroup({ x, y, active, cursor = "default", idleCursor = "default"
     tween.play();
     return () => { tween.destroy(); node.scale({ x: 1, y: 1 }); };
   }, [active]);
-  return <Group ref={ref} x={x} y={y} offsetX={x} offsetY={y} onMouseEnter={(event) => { onHover?.(true); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = cursor; }} onMouseLeave={(event) => { onHover?.(false); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = idleCursor; }}>{children}</Group>;
+  return <Group ref={ref} name={name} x={x} y={y} offsetX={x} offsetY={y} onMouseEnter={(event) => { onHover?.(true); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = cursor; }} onMouseLeave={(event) => { onHover?.(false); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = idleCursor; }}>{children}</Group>;
 }
 
 /** Grows its children 12% and back once whenever `pulse` turns on (static under reduced motion). */
@@ -113,7 +113,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {motionScene.bodies.map((body) => {
       const pose = bodyPose(motionScene, body);
       const valid = tool === "rope" ? validRopePick(scene, ropePicks, { kind: "body", id: body.id }) : tool === "spring" ? canSpring(scene, body) : canPush(body);
-      return <ScaleInGroup cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} labelLift={centred === body.id && !isCar(body) ? 11 : 0} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
+      return <ScaleInGroup name={mode === "build" && tool === "applied" && canPush(body) ? "push-target" : undefined} cursor={cursor} idleCursor={tool ? "crosshair" : "default"} key={body.id} x={pose.x} y={pose.y} active={enteringId === body.id} onHover={(hovered) => setHoverId(hovered ? body.id : null)}><BlockElement body={body} scene={motionScene} tokens={tokens} selected={selectionId === body.id} invalid={issue?.elementId === body.id} highlighted={picking && valid} opacity={!picking || valid ? 1 : .4} draggable={mode === "build" && !tool} labelLift={centred === body.id && !isCar(body) ? 11 : 0} onSelect={() => build.clickBody(body)} onDown={() => { if (mode === "build" && tool === "applied" && canPush(body)) setForceStart({ bodyId: body.id, ...bodyPose(scene, body) }); }} onDragStart={() => build.setDraggedBodyId(body.id)} onMove={(x, y) => build.moveBody(body, x, y)} onDragEnd={(x, y) => build.finishBodyDrag(body, x, y)} /></ScaleInGroup>;
     })}
     {mode === "analyze" && analyzePush && scene.appliedForces.map((force) => {
       const body = scene.bodies.find((item) => item.id === force.bodyId), pose = body ? bodyPose(scene, body) : { x: 0, y: 0 };
@@ -140,7 +140,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {analyzeLayer}
     {scene.surfaces.map((surface) => {
       const end = surfaceEnd(surface), covered = scene.pulleys.some((pulley) => Math.hypot(pulley.x - end.x, pulley.y - end.y) < pulleyRadius(scene, pulley) + 8), active = selectionId === surface.id || hoverId === surface.id;
-      return mode === "build" && !tool && <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active && !covered ? .8 : 0} listening={!covered} hitStrokeWidth={44 / transform.scale} draggable={mode === "build" && !tool && !covered} onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
+      return mode === "build" && !tool && <Circle key={`${surface.id}-handle`} x={end.x} y={end.y} radius={12} fill={tokens.accent} opacity={active && !covered ? .8 : 0} listening={active && !covered} hitStrokeWidth={44 / transform.scale} draggable={mode === "build" && !tool && !covered} onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={(event) => { beginGesture(); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
         const p = event.target.position(), dx = p.x - surface.x, dy = surface.y - p.y, now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!;
         if (isSeesaw(now)) {
@@ -162,7 +162,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {/* A seesaw's pivot slides along its plank. */}
     {mode === "build" && !tool && scene.surfaces.filter(isSeesaw).map((surface) => {
       const at = pointOnSurface(surface, surface.pivot!), active = selectionId === surface.id || hoverId === surface.id;
-      return <Circle key={`${surface.id}-pivot`} x={at.x} y={at.y} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "ew-resize"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={() => { beginGesture(); useSceneStore.getState().select(surface.id); }} onDragMove={(event) => {
+      return <Circle key={`${surface.id}-pivot`} x={at.x} y={at.y} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} listening={active} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(surface.id); event.target.getStage()!.container().style.cursor = "ew-resize"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(surface.id)} onTap={() => useSceneStore.getState().select(surface.id)} onDragStart={() => { beginGesture(); useSceneStore.getState().select(surface.id); }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
         const now = useSceneStore.getState().scene.surfaces.find((item) => item.id === surface.id)!, p = event.target.position(), unit = slopeUnit(now);
         const pivot = Math.min(.95, Math.max(.05, ((p.x - now.x) * unit.x + (p.y - now.y) * unit.y) / now.length));
@@ -175,7 +175,7 @@ export function BuildLayer({ build, scene, motionScene, mode, tokens, transform,
     {/* A pendulum's hook carries it whole: the stand, the rope and the ball move with it. */}
     {mode === "build" && !tool && scene.tethers.filter(isPendulum).map((tether) => {
       const active = [selectionId, hoverId].some((id) => id === tether.id || id === tether.bodyId);
-      return <Circle key={`${tether.id}-hook`} x={tether.hookX!} y={tether.hookY!} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(tether.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(tether.id)} onTap={() => useSceneStore.getState().select(tether.id)} onDragStart={(event) => { beginGesture(); useSceneStore.getState().select(tether.id); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
+      return <Circle key={`${tether.id}-hook`} x={tether.hookX!} y={tether.hookY!} radius={9} fill={tokens.accent} opacity={active ? .8 : 0} listening={active} hitStrokeWidth={44 / transform.scale} draggable onMouseEnter={(event) => { setHoverId(tether.id); event.target.getStage()!.container().style.cursor = "grab"; }} onMouseLeave={(event) => { setHoverId(null); if (!useHistory.getState().gesture) event.target.getStage()!.container().style.cursor = "default"; }} onClick={() => useSceneStore.getState().select(tether.id)} onTap={() => useSceneStore.getState().select(tether.id)} onDragStart={(event) => { beginGesture(); useSceneStore.getState().select(tether.id); event.target.getStage()!.container().style.cursor = "grabbing"; }} onDragMove={(event) => {
         if (!useHistory.getState().gesture) return;
         const store = useSceneStore.getState(), now = store.scene.tethers.find(({ id }) => id === tether.id), bob = now && store.scene.bodies.find(({ id }) => id === now.bodyId);
         if (!now || !bob) return;

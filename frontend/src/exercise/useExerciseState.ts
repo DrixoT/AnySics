@@ -67,7 +67,7 @@ export function useExerciseState({ scene, mode, hostRef }: { scene: Scene; mode:
     return store.exerciseStep === "forces" && !!force && !isAcceleration(force);
   };
   const exerciseStep = useSceneStore((state) => state.exerciseStep);
-  useEffect(() => { if (mode === "exercise" && selectedStudentForceId) setAgentForceId(asksAgent(selectedStudentForceId) ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
+  useEffect(() => { if (mode === "exercise") setAgentForceId(selectedStudentForceId && asksAgent(selectedStudentForceId) ? selectedStudentForceId : null); }, [mode, selectedStudentForceId, exerciseStep]);
   useEffect(() => {
     if (ringBodyId && !scene.bodies.some(({ id }) => id === ringBodyId)) setRingBodyId(null);
     if (agentForceId && !studentForces.some(({ id }) => id === agentForceId)) setAgentForceId(null);
